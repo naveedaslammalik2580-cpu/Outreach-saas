@@ -39,10 +39,6 @@ const LEAD_FIELDS: Array<{ value: LeadField; label: string }> = [
   { value: 'channelUrl',  label: 'Channel URL' },
 ]
 
-const FIELD_LABEL = Object.fromEntries(
-  LEAD_FIELDS.map((f) => [f.value, f.label]),
-) as Record<LeadField, string>
-
 // ─── Template CSV ─────────────────────────────────────────────────────────────
 
 const TEMPLATE_CSV = [
