@@ -306,7 +306,7 @@ export function CsvImportModal({ isOpen, onClose, onSuccess }: CsvImportModalPro
   const previewRows = mappedLeads.slice(0, 5)
 
   const getPreviewCell = (lead: CreateLeadData, field: LeadField): string => {
-    const val = (lead as Record<string, unknown>)[field]
+    const val = (lead as unknown as Record<string, unknown>)[field]
     if (val === null || val === undefined || val === '') return '—'
     return String(val)
   }

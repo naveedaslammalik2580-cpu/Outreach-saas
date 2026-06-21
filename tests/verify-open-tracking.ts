@@ -1,17 +1,20 @@
 /**
- * End-to-end verification of the open-tracking pipeline (Links 2+3).
+ * TODO(post-deploy): This open-tracking verification test is misaligned with
+ * production in two ways and is NOT a reliable check until both are addressed:
  *
- * Usage (dev server must be running on localhost:3000):
- *   npx ts-node --compiler-options '{"module":"CommonJS"}' scripts/verify-open-tracking.ts
+ *   1. EmailLog has no providerMessageId column in prisma/schema.prisma. The
+ *      provider message IDs returned by Resend/Brevo are not persisted on
+ *      EmailLog, so opens cannot be resolved back to the originating email
+ *      via the provider's ID. Add the column + persist it in sender.ts before
+ *      relying on hosted open tracking.
  *
- * What it does:
- *   1. Finds an existing workspace + user + lead to satisfy FK constraints.
- *   2. Creates a throwaway Campaign and EmailLog (providerMessageId = 'test-open-<ts>').
- *   3. POSTs a fake Resend email.opened webhook (signature bypassed in dev).
- *   4. Asserts status=OPENED, openedAt set, Campaign.opened incremented by 1.
- *   5. POSTs the same webhook again — asserts it's a no-op (idempotency).
- *   6. Deletes both throwaway rows.
- *   7. Prints PASS/FAIL per assertion.
+ *   2. The test posts { data: { email_id: ... } } but lib/webhooks/processor.ts
+ *      reads payload['emailId'] at the top level. Align these once the schema
+ *      gap above is closed.
+ *
+ * This test currently exists as a placeholder. It compiles but does not
+ * verify open tracking end-to-end. See lib/webhooks/processor.ts for the
+ * actual current resolution path (internal EmailLog.id from webhook payload).
  */
 
 import 'dotenv/config'
@@ -89,7 +92,6 @@ async function main() {
       leadId: lead.id,
       sentById: user.id,
       campaignId: campaign.id,
-      providerMessageId,
     },
   })
 

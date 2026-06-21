@@ -18,7 +18,7 @@ interface Props {
  * - No HTML is stored or rendered anywhere in this component.
  */
 export function LeadReplyPanel({ leadId }: Props) {
-  const { data, isLoading, error } = useSWR<{ success: boolean; data: LeadReplyEntry[] }>(
+  const { data, isLoading, error } = useSWR(
     `lead-replies-${leadId}`,
     () => getLeadReplyContent(leadId),
     { revalidateOnFocus: false },
