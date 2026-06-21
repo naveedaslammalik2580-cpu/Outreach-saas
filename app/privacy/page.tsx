@@ -1,0 +1,97 @@
+import Link from 'next/link'
+
+export default function PrivacyPage() {
+  return (
+    <div className="min-h-screen bg-[#0a0a0f] text-[#f0f0f8]">
+      <div className="max-w-3xl mx-auto px-6 py-12">
+        <div className="mb-8">
+          <Link href="/" className="text-2xl font-extrabold tracking-tight">
+            out<span className="text-[#4f8ef7]">reach</span>
+          </Link>
+        </div>
+
+        <h1 className="text-3xl font-bold mb-2">Privacy Policy</h1>
+        <p className="text-sm text-[#7a7a8c] mb-10">Last updated: May 2026</p>
+
+        <div className="space-y-8 text-sm leading-relaxed text-[#c0c0d0]">
+
+          <section>
+            <h2 className="text-base font-bold text-[#f0f0f8] mb-3">1. What Data We Collect</h2>
+            <p className="mb-2">We collect the following categories of data when you use Outreach:</p>
+            <ul className="list-disc pl-5 space-y-1">
+              <li><strong className="text-[#f0f0f8]">Account data:</strong> name, email address, password (stored as a bcrypt hash), workspace name, and role.</li>
+              <li><strong className="text-[#f0f0f8]">Lead data:</strong> contact information you upload, including names, email addresses, company, phone numbers, and notes.</li>
+              <li><strong className="text-[#f0f0f8]">Email activity:</strong> sent emails, open events, click events, reply events, and bounce notifications received from your email provider.</li>
+              <li><strong className="text-[#f0f0f8]">SMTP credentials:</strong> sender account credentials you provide, stored encrypted using AES-256-GCM.</li>
+              <li><strong className="text-[#f0f0f8]">Usage data:</strong> activity logs, session tokens, and IP addresses for security and rate-limiting purposes.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h2 className="text-base font-bold text-[#f0f0f8] mb-3">2. How We Use It</h2>
+            <p className="mb-2">We use the data we collect to:</p>
+            <ul className="list-disc pl-5 space-y-1">
+              <li>Provide and operate the Service, including sending emails on your behalf.</li>
+              <li>Authenticate your identity and maintain your session.</li>
+              <li>Display analytics and metrics about your outreach campaigns.</li>
+              <li>Detect and prevent abuse, fraud, and unauthorized access.</li>
+              <li>Improve and develop new features of the Service.</li>
+              <li>Comply with legal obligations.</li>
+            </ul>
+            <p className="mt-2">We do not sell your data or your leads' data to third parties.</p>
+          </section>
+
+          <section>
+            <h2 className="text-base font-bold text-[#f0f0f8] mb-3">3. Email Sending and Unsubscribe Rights</h2>
+            <p className="mb-2">You are responsible for ensuring that you have the legal right to contact everyone in your lead lists. Outreach provides built-in unsubscribe handling:</p>
+            <ul className="list-disc pl-5 space-y-1">
+              <li>Any lead who unsubscribes is immediately blocked from receiving future emails through Outreach.</li>
+              <li>Unsubscribe status is permanent and workspace-scoped.</li>
+              <li>You must honour unsubscribe requests from your recipients in compliance with CAN-SPAM and GDPR.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h2 className="text-base font-bold text-[#f0f0f8] mb-3">4. Data Retention</h2>
+            <p>We retain your data for as long as your account is active. Upon account deletion, we will delete your personal data, workspace data, and lead data within 30 days, except where retention is required by law. Email activity logs may be retained in anonymized form for security and fraud prevention purposes.</p>
+          </section>
+
+          <section>
+            <h2 className="text-base font-bold text-[#f0f0f8] mb-3">5. Your Rights (GDPR)</h2>
+            <p className="mb-2">If you are located in the European Economic Area (EEA), you have the following rights under GDPR:</p>
+            <ul className="list-disc pl-5 space-y-1">
+              <li><strong className="text-[#f0f0f8]">Access:</strong> Request a copy of the personal data we hold about you.</li>
+              <li><strong className="text-[#f0f0f8]">Rectification:</strong> Ask us to correct inaccurate or incomplete data.</li>
+              <li><strong className="text-[#f0f0f8]">Erasure:</strong> Request deletion of your personal data ("right to be forgotten").</li>
+              <li><strong className="text-[#f0f0f8]">Portability:</strong> Receive your data in a structured, machine-readable format.</li>
+              <li><strong className="text-[#f0f0f8]">Restriction:</strong> Ask us to limit how we process your data.</li>
+              <li><strong className="text-[#f0f0f8]">Objection:</strong> Object to processing of your data for certain purposes.</li>
+            </ul>
+            <p className="mt-2">To exercise any of these rights, contact us at the address below.</p>
+          </section>
+
+          <section>
+            <h2 className="text-base font-bold text-[#f0f0f8] mb-3">6. Security</h2>
+            <p>We take reasonable technical and organizational measures to protect your data, including TLS encryption in transit, AES-256-GCM encryption for sensitive credentials at rest, bcrypt password hashing, and httpOnly cookie-based session management. No system is perfectly secure; we will notify you of any breach that affects your data as required by applicable law.</p>
+          </section>
+
+          <section>
+            <h2 className="text-base font-bold text-[#f0f0f8] mb-3">7. Cookies</h2>
+            <p>We use essential cookies only: an httpOnly access token cookie (15-minute expiry) and a refresh token cookie (7-day expiry) to maintain your session. We do not use tracking or advertising cookies.</p>
+          </section>
+
+          <section>
+            <h2 className="text-base font-bold text-[#f0f0f8] mb-3">8. Contact Information</h2>
+            <p>For privacy-related enquiries, data access requests, or to report a concern, please contact us at: <span className="text-[#4f8ef7]">privacy@outreach.app</span>. We aim to respond within 30 days.</p>
+          </section>
+
+        </div>
+
+        <div className="mt-12 pt-6 border-t border-[rgba(255,255,255,0.07)] text-xs text-[#7a7a8c] flex gap-4">
+          <Link href="/terms" className="hover:text-[#4f8ef7]">Terms of Service</Link>
+          <Link href="/login" className="hover:text-[#4f8ef7]">Sign In</Link>
+        </div>
+      </div>
+    </div>
+  )
+}

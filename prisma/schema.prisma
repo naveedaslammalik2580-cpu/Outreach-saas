@@ -1,0 +1,411 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum Plan {
+  FREE
+  PRO
+  ENTERPRISE
+}
+
+enum Stage {
+  NEW
+  CONTACTED
+  REPLIED
+  MEETING
+  CLOSED
+}
+
+enum CampaignStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  COMPLETED
+}
+
+enum CampaignLeadStatus {
+  PENDING
+  SENT
+  REPLIED
+  UNSUBSCRIBED
+  BOUNCED
+}
+
+enum EmailStatus {
+  SCHEDULED
+  SENT
+  OPENED
+  REPLIED
+  CLICKED
+  BOUNCED
+  FAILED
+}
+
+enum WarmupStatus {
+  COLD
+  WARMING
+  WARM
+}
+
+model Workspace {
+  id             String          @id @default(uuid())
+  name           String
+  slug           String          @unique
+  plan           Plan            @default(FREE)
+  emailProvider  String          @default("auto")
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  users          User[]
+  leads          Lead[]
+  campaigns      Campaign[]
+  senderAccounts SenderAccount[]
+  emailTemplates EmailTemplate[]
+  activityLogs   ActivityLog[]
+  suppressions   EmailSuppression[]
+  leadReplies    LeadReply[]
+}
+
+model User {
+  id                 String          @id @default(uuid())
+  email              String          @unique
+  passwordHash       String
+  name               String
+  role               Role            @default(USER)
+  workspaceId        String
+  workspace          Workspace       @relation(fields: [workspaceId], references: [id])
+  leads              Lead[]
+  campaigns          Campaign[]
+  emailLogs          EmailLog[]
+  followUps          FollowUp[]
+  activityLogs       ActivityLog[]
+  senderAccounts     SenderAccount[]
+  emailTemplates     EmailTemplate[]
+  refreshTokens      RefreshToken[]
+  resetToken         String?
+  resetTokenExpiry   DateTime?
+  emailVerified      Boolean         @default(false)
+  verifyToken        String?
+  verifyTokenExpiry  DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  @@index([workspaceId])
+}
+
+model SenderAccount {
+  id           String       @id @default(uuid())
+  email        String       @unique
+  name         String
+  warmupStatus WarmupStatus @default(COLD)
+  dailySent    Int          @default(0)
+  dailyLimit   Int          @default(50)
+  isActive     Boolean      @default(true)
+  ownerId      String
+  owner        User         @relation(fields: [ownerId], references: [id])
+  workspaceId  String
+  workspace    Workspace    @relation(fields: [workspaceId], references: [id])
+  campaigns    Campaign[]
+  emailLogs    EmailLog[]
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([ownerId])
+  @@index([workspaceId])
+}
+
+model EmailTemplate {
+  id          String     @id @default(uuid())
+  name        String
+  subject     String
+  body        String
+  variables   String[]
+  ownerId     String
+  owner       User       @relation(fields: [ownerId], references: [id])
+  workspaceId String
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id])
+  campaigns   Campaign[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([ownerId])
+  @@index([workspaceId])
+}
+
+model Lead {
+  id             String         @id @default(uuid())
+  firstName      String
+  lastName       String
+  email          String         @unique
+  company        String
+  phone          String?
+  linkedinUrl    String?
+  notes          String?
+  country        String?
+  subscribers    Int?
+  channelUrl     String?
+  stage          Stage          @default(NEW)
+  score          Int            @default(50)
+  tags           String[]       @default([])
+  lastContact    DateTime?
+  unsubscribed   Boolean        @default(false)
+  unsubscribedAt DateTime?
+  emailStatus    String         @default("ok")
+  repliedAt      DateTime?
+  replyHandled   Boolean        @default(false)
+  ownerId        String
+  owner          User           @relation(fields: [ownerId], references: [id])
+  workspaceId    String
+  workspace      Workspace      @relation(fields: [workspaceId], references: [id])
+  emailLogs      EmailLog[]
+  followUps      FollowUp[]
+  campaignLeads  CampaignLead[]
+  leadReplies    LeadReply[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([ownerId])
+  @@index([stage])
+  @@index([workspaceId])
+  @@index([unsubscribed])
+  @@index([emailStatus])
+  @@index([workspaceId, repliedAt])
+}
+
+model Campaign {
+  id                String             @id @default(uuid())
+  name              String
+  subject           String
+  body              String
+  status            CampaignStatus     @default(DRAFT)
+  dailyLimit        Int                @default(50)
+  followUpDays      Int                @default(3)
+  fromEmail         String
+  sent              Int                @default(0)
+  opened            Int                @default(0)
+  replied           Int                @default(0)
+  bounced           Int                @default(0)
+  senderAccountId   String?
+  senderAccount     SenderAccount?     @relation(fields: [senderAccountId], references: [id])
+  templateId        String?
+  template          EmailTemplate?     @relation(fields: [templateId], references: [id])
+  ownerId           String
+  owner             User               @relation(fields: [ownerId], references: [id])
+  workspaceId       String
+  workspace         Workspace          @relation(fields: [workspaceId], references: [id])
+  emailLogs         EmailLog[]
+  campaignLeads     CampaignLead[]
+  followUpSequences FollowUpSequence[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  @@index([ownerId])
+  @@index([workspaceId])
+  @@index([status])
+}
+
+model CampaignLead {
+  id         String             @id @default(uuid())
+  campaignId String
+  campaign   Campaign           @relation(fields: [campaignId], references: [id])
+  leadId     String
+  lead       Lead               @relation(fields: [leadId], references: [id])
+  status     CampaignLeadStatus @default(PENDING)
+  addedAt    DateTime           @default(now())
+
+  @@unique([campaignId, leadId])
+  @@index([campaignId])
+  @@index([leadId])
+}
+
+model EmailLog {
+  id              String         @id @default(uuid())
+  to              String
+  from            String?
+  subject         String
+  body            String
+  status          EmailStatus    @default(SENT)
+  openedAt        DateTime?
+  repliedAt       DateTime?
+  clickedAt       DateTime?
+  bouncedAt       DateTime?
+  scheduledAt     DateTime?
+  leadId          String
+  lead            Lead           @relation(fields: [leadId], references: [id])
+  campaignId      String?
+  campaign        Campaign?      @relation(fields: [campaignId], references: [id])
+  sentById        String
+  sentBy          User           @relation(fields: [sentById], references: [id])
+  senderAccountId String?
+  senderAccount   SenderAccount? @relation(fields: [senderAccountId], references: [id])
+  unsubscribeToken String?       @unique
+  retries         EmailRetry[]
+  createdAt       DateTime       @default(now())
+
+  @@index([leadId])
+  @@index([sentById])
+  @@index([campaignId])
+  @@index([status])
+  @@index([senderAccountId])
+}
+
+model FollowUpSequence {
+  id         String     @id @default(uuid())
+  campaignId String
+  campaign   Campaign   @relation(fields: [campaignId], references: [id])
+  stepNumber Int
+  delayDays  Int
+  subject    String
+  body       String
+  followUps  FollowUp[]
+  createdAt  DateTime   @default(now())
+
+  @@unique([campaignId, stepNumber])
+  @@index([campaignId])
+}
+
+model FollowUp {
+  id          String            @id @default(uuid())
+  scheduledAt DateTime
+  note        String?
+  done        Boolean           @default(false)
+  completedAt DateTime?
+  leadId      String
+  lead        Lead              @relation(fields: [leadId], references: [id])
+  userId      String
+  user        User              @relation(fields: [userId], references: [id])
+  sequenceId  String?
+  sequence    FollowUpSequence? @relation(fields: [sequenceId], references: [id])
+  createdAt   DateTime          @default(now())
+
+  @@index([userId])
+  @@index([leadId])
+  @@index([done])
+  @@index([scheduledAt])
+}
+
+model ActivityLog {
+  id          String    @id @default(uuid())
+  action      String
+  description String
+  userId      String
+  user        User      @relation(fields: [userId], references: [id])
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id])
+  leadId      String?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId])
+  @@index([workspaceId])
+  @@index([createdAt])
+}
+
+model WebhookEvent {
+  id         String   @id @default(uuid())
+  provider   String
+  eventType  String
+  payload    Json
+  processed  Boolean  @default(false)
+  emailId    String?
+  receivedAt DateTime @default(now())
+
+  @@index([processed])
+  @@index([eventType])
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model EmailRetry {
+  id            String    @id @default(uuid())
+  emailLogId    String
+  emailLog      EmailLog  @relation(fields: [emailLogId], references: [id], onDelete: Cascade)
+  attemptNumber Int
+  scheduledAt   DateTime
+  triedAt       DateTime?
+  success       Boolean   @default(false)
+  error         String?
+  createdAt     DateTime  @default(now())
+
+  @@index([emailLogId])
+  @@index([scheduledAt])
+  @@index([success])
+}
+
+model EmailUsage {
+  id        String   @id @default(uuid())
+  provider  String
+  periodKey String
+  count     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([provider, periodKey])
+  @@index([provider, periodKey])
+}
+
+model EmailSuppression {
+  id          String    @id @default(uuid())
+  email       String
+  reason      String
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id])
+  createdAt   DateTime  @default(now())
+
+  @@unique([workspaceId, email])
+  @@index([workspaceId])
+  @@index([email])
+}
+
+// Plain-text reply bodies for admin review only — HTML is never stored.
+model LeadReply {
+  id                String    @id @default(uuid())
+  workspaceId       String
+  workspace         Workspace @relation(fields: [workspaceId], references: [id])
+  leadId            String
+  lead              Lead      @relation(fields: [leadId], references: [id])
+  fromEmail         String
+  subject           String?
+  bodyText          String    // plain text only — no HTML field exists
+  receivedAt        DateTime
+  providerMessageId String    @unique  // dedup: same Resend email_id must not create two rows
+  createdAt         DateTime  @default(now())
+
+  @@index([workspaceId, leadId])
+}
+
+model WebhookLog {
+  id          String    @id @default(uuid())
+  provider    String
+  eventType   String
+  payload     Json
+  emailId     String?
+  processed   Boolean   @default(false)
+  processorMs Int?
+  error       String?
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+
+  @@index([processed])
+  @@index([provider])
+  @@index([eventType])
+  @@index([receivedAt])
+}

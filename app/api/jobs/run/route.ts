@@ -1,0 +1,65 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { withAuth } from '@/middleware/auth'
+import type { AuthContext } from '@/middleware/auth'
+import { getUserById } from '@/lib/db'
+import { Role } from '@/lib/db/types'
+import { sendCampaignsJob } from '@/lib/jobs/send-campaigns'
+import { sendFollowUpsJob } from '@/lib/jobs/send-followups'
+import { resetDailyLimitsJob } from '@/lib/jobs/reset-daily-limits'
+import { processWebhooksJob } from '@/lib/jobs/process-webhooks'
+import { warmupCheckerJob } from '@/lib/jobs/warmup-checker'
+import { retryEmailsJob } from '@/lib/jobs/retry-emails'
+import { successResponse, errorResponse, forbiddenResponse } from '@/lib/api/response'
+import { z } from 'zod'
+import type { JobContext } from '@/lib/jobs/types'
+
+const jobSchema = z.object({
+  job: z.enum(['send-campaigns', 'send-followups', 'reset-daily', 'process-webhooks', 'warmup-checker', 'retry-emails']),
+})
+
+export async function POST(request: NextRequest): Promise<NextResponse> {
+  return withAuth(async (_req, ctx: AuthContext) => {
+    try {
+      const user = await getUserById(ctx.userId)
+      if (!user || user.role !== Role.ADMIN) return forbiddenResponse()
+
+      const body: unknown = await request.json()
+      const parsed = jobSchema.safeParse(body)
+      if (!parsed.success) {
+        return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid job name')
+      }
+
+      const jobCtx: JobContext = {
+        triggeredBy: 'manual',
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      }
+
+      let result
+      switch (parsed.data.job) {
+        case 'send-campaigns':
+          result = await sendCampaignsJob(jobCtx)
+          break
+        case 'send-followups':
+          result = await sendFollowUpsJob(jobCtx)
+          break
+        case 'reset-daily':
+          result = await resetDailyLimitsJob(jobCtx)
+          break
+        case 'process-webhooks':
+          result = await processWebhooksJob(jobCtx)
+          break
+        case 'warmup-checker':
+          result = await warmupCheckerJob(jobCtx)
+          break
+        case 'retry-emails':
+          result = await retryEmailsJob(jobCtx)
+          break
+      }
+
+      return successResponse(result)
+    } catch {
+      return errorResponse('Failed to run job', 500)
+    }
+  })(request)
+}

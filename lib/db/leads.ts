@@ -1,0 +1,265 @@
+import { prisma } from './client'
+import { createActivity } from './activity'
+import type { CreateLeadInput, UpdateLeadInput } from './types'
+import type { Stage } from '@prisma/client'
+
+export async function getLeadById(id: string) {
+  try {
+    return await prisma.lead.findUnique({
+      where: { id },
+      include: {
+        owner: { select: { name: true, email: true } },
+        _count: { select: { emailLogs: true, followUps: true } },
+      },
+    })
+  } catch (error) {
+    console.error('[leads:getLeadById]', error)
+    return null
+  }
+}
+
+export async function getLeadsByOwner(ownerId: string) {
+  try {
+    return await prisma.lead.findMany({
+      where: { ownerId },
+      include: { _count: { select: { emailLogs: true } } },
+    })
+  } catch (error) {
+    console.error('[leads:getLeadsByOwner]', error)
+    return null
+  }
+}
+
+export async function getLeadsByWorkspace(workspaceId: string) {
+  try {
+    return await prisma.lead.findMany({
+      where: { workspaceId },
+      include: { owner: { select: { name: true } } },
+    })
+  } catch (error) {
+    console.error('[leads:getLeadsByWorkspace]', error)
+    return null
+  }
+}
+
+export async function createLead(data: CreateLeadInput) {
+  try {
+    return await prisma.lead.create({ data })
+  } catch (error) {
+    console.error('[leads:createLead]', error)
+    return null
+  }
+}
+
+export async function updateLead(id: string, data: UpdateLeadInput) {
+  try {
+    return await prisma.lead.update({ where: { id }, data })
+  } catch (error) {
+    console.error('[leads:updateLead]', error)
+    return null
+  }
+}
+
+export async function updateLeadStage(id: string, stage: Stage) {
+  try {
+    const lead = await prisma.lead.update({
+      where: { id },
+      data: { stage },
+    })
+
+    await createActivity({
+      action: 'lead_stage_updated',
+      description: `Lead moved to ${stage}`,
+      userId: lead.ownerId,
+      workspaceId: lead.workspaceId,
+      leadId: id,
+    })
+
+    return lead
+  } catch (error) {
+    console.error('[leads:updateLeadStage]', error)
+    return null
+  }
+}
+
+export async function deleteLead(id: string) {
+  try {
+    return await prisma.lead.delete({ where: { id } })
+  } catch (error) {
+    console.error('[leads:deleteLead]', error)
+    return null
+  }
+}
+
+export async function searchLeads(workspaceId: string, query: string) {
+  try {
+    return await prisma.lead.findMany({
+      where: {
+        workspaceId,
+        OR: [
+          { firstName: { contains: query, mode: 'insensitive' } },
+          { lastName: { contains: query, mode: 'insensitive' } },
+          { email: { contains: query, mode: 'insensitive' } },
+          { company: { contains: query, mode: 'insensitive' } },
+        ],
+      },
+    })
+  } catch (error) {
+    console.error('[leads:searchLeads]', error)
+    return null
+  }
+}
+
+export async function getLeadsByStage(workspaceId: string, stage: Stage) {
+  try {
+    return await prisma.lead.findMany({ where: { workspaceId, stage } })
+  } catch (error) {
+    console.error('[leads:getLeadsByStage]', error)
+    return null
+  }
+}
+
+export async function unsubscribeLead(id: string) {
+  try {
+    return await prisma.lead.update({
+      where: { id },
+      data: { unsubscribed: true, unsubscribedAt: new Date() },
+    })
+  } catch (error) {
+    console.error('[leads:unsubscribeLead]', error)
+    return null
+  }
+}
+
+export async function getLeadsPage(
+  workspaceId: string,
+  skip: number,
+  take: number,
+  search?: string,
+  stage?: Stage,
+) {
+  try {
+    const where = {
+      workspaceId,
+      ...(stage && { stage }),
+      ...(search && {
+        OR: [
+          { firstName: { contains: search, mode: 'insensitive' as const } },
+          { lastName: { contains: search, mode: 'insensitive' as const } },
+          { email: { contains: search, mode: 'insensitive' as const } },
+          { company: { contains: search, mode: 'insensitive' as const } },
+        ],
+      }),
+    }
+    const [items, total] = await Promise.all([
+      prisma.lead.findMany({
+        where,
+        skip,
+        take,
+        include: { owner: { select: { name: true } } },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.lead.count({ where }),
+    ])
+    return { items, total }
+  } catch (error) {
+    console.error('[leads:getLeadsPage]', error)
+    return null
+  }
+}
+
+// Stage order for "do not downgrade" logic
+const STAGE_ORDER: Record<string, number> = {
+  NEW: 0, CONTACTED: 1, REPLIED: 2, MEETING: 3, CLOSED: 4,
+}
+
+export async function markLeadReplied(id: string) {
+  try {
+    const lead = await prisma.lead.findUnique({ where: { id }, select: { stage: true } })
+    if (!lead) return null
+    const shouldUpgradeStage = (STAGE_ORDER[lead.stage] ?? 0) < STAGE_ORDER['REPLIED']!
+    return await prisma.lead.update({
+      where: { id },
+      data: {
+        repliedAt: new Date(),
+        replyHandled: false,
+        ...(shouldUpgradeStage && { stage: 'REPLIED' as const }),
+      },
+    })
+  } catch (error) {
+    console.error('[leads:markLeadReplied]', error)
+    return null
+  }
+}
+
+export async function markLeadHandled(id: string) {
+  try {
+    return await prisma.lead.update({
+      where: { id },
+      data: { replyHandled: true },
+    })
+  } catch (error) {
+    console.error('[leads:markLeadHandled]', error)
+    return null
+  }
+}
+
+export async function getRepliesPage(
+  workspaceId: string,
+  ownerId: string | null,
+  skip: number,
+  take: number,
+) {
+  try {
+    const where = {
+      workspaceId,
+      repliedAt: { not: null },
+      replyHandled: false,
+      ...(ownerId && { ownerId }),
+    }
+    const [items, total] = await Promise.all([
+      prisma.lead.findMany({
+        where,
+        skip,
+        take,
+        orderBy: { repliedAt: 'desc' },
+        include: { owner: { select: { name: true } } },
+      }),
+      prisma.lead.count({ where }),
+    ])
+    return { items, total }
+  } catch (error) {
+    console.error('[leads:getRepliesPage]', error)
+    return null
+  }
+}
+
+export async function getUnhandledReplyCount(
+  workspaceId: string,
+  ownerId: string | null,
+): Promise<number> {
+  try {
+    return await prisma.lead.count({
+      where: {
+        workspaceId,
+        repliedAt: { not: null },
+        replyHandled: false,
+        ...(ownerId && { ownerId }),
+      },
+    })
+  } catch {
+    return 0
+  }
+}
+
+export async function getLeadsForCampaign(campaignId: string) {
+  try {
+    return await prisma.campaignLead.findMany({
+      where: { campaignId },
+      include: { lead: true },
+    })
+  } catch (error) {
+    console.error('[leads:getLeadsForCampaign]', error)
+    return null
+  }
+}

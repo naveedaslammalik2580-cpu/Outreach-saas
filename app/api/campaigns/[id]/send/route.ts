@@ -1,0 +1,52 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { withAuth } from '@/middleware/auth'
+import type { AuthContext } from '@/middleware/auth'
+import { getCampaignById, createActivity } from '@/lib/db'
+import { dispatchCampaign } from '@/lib/email/dispatcher'
+import { successResponse, errorResponse, notFoundResponse, forbiddenResponse } from '@/lib/api/response'
+import { consumeRateLimit } from '@/lib/security/rate-limiter'
+
+export async function POST(
+  request: NextRequest,
+  { params }: { params: { id: string } },
+): Promise<NextResponse> {
+  return withAuth(async (_req, ctx: AuthContext) => {
+    try {
+      const rl = await consumeRateLimit('email-send', ctx.userId)
+      if (!rl.allowed) {
+        const retryAfter = Math.ceil(rl.msBeforeNext / 1000)
+        const res = NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+        res.headers.set('Retry-After', String(retryAfter))
+        return res
+      }
+
+      const campaign = await getCampaignById(params.id)
+      if (!campaign) return notFoundResponse('Campaign')
+      if (campaign.workspaceId !== ctx.workspaceId) return forbiddenResponse()
+
+      if (campaign.status !== 'ACTIVE') {
+        return errorResponse('Campaign must be ACTIVE to send', 400)
+      }
+
+      if (!campaign.senderAccountId) {
+        return errorResponse('No sender account assigned to campaign', 400)
+      }
+
+      const result = await dispatchCampaign(params.id, ctx.userId)
+
+      await createActivity({
+        action: 'campaign_sent',
+        description: `Campaign dispatched: ${result.sent} sent, ${result.failed} failed, ${result.skipped} skipped`,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      })
+
+      return successResponse(result)
+    } catch (err) {
+      if (err instanceof Error) {
+        return errorResponse(err.message, 400)
+      }
+      return errorResponse('Failed to dispatch campaign', 500)
+    }
+  })(request)
+}

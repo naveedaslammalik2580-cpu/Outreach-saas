@@ -1,0 +1,352 @@
+'use client'
+
+import { useState, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
+import useSWR from 'swr'
+import { format } from 'date-fns'
+import { DashboardLayout } from '@/components/layout/DashboardLayout'
+import { PageHeader } from '@/components/ui/PageHeader'
+import { Button } from '@/components/ui/Button'
+import { Input } from '@/components/ui/Input'
+import { Badge } from '@/components/ui/Badge'
+import { Table, type Column } from '@/components/ui/Table'
+import { Modal } from '@/components/ui/Modal'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { useAuth } from '@/lib/context/auth-context'
+import {
+  getWorkspace,
+  updateWorkspace,
+  getMembers,
+  inviteMember,
+  deleteMember,
+  type WorkspaceMember,
+} from '@/lib/client/workspace'
+import toast from 'react-hot-toast'
+
+type Tab = 'workspace' | 'members'
+
+const MEMBER_COLUMNS: Column<Record<string, unknown>>[] = [
+  { key: 'name', header: 'Name' },
+  { key: 'email', header: 'Email' },
+  { key: 'role', header: 'Role' },
+  { key: 'joined', header: 'Joined' },
+  { key: 'actions', header: '' },
+]
+
+interface AddMemberForm {
+  name: string
+  email: string
+  password: string
+  role: 'USER' | 'ADMIN'
+}
+
+const emptyForm: AddMemberForm = { name: '', email: '', password: '', role: 'USER' }
+
+function validateField(name: string, value: string): string {
+  if (!value.trim()) return 'Required'
+  if (name === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return 'Invalid email address'
+  if (name === 'password' && value.length < 8) return 'At least 8 characters required'
+  return ''
+}
+
+export default function SettingsPage() {
+  const router = useRouter()
+  const { user, loading, isAdmin } = useAuth()
+  const [activeTab, setActiveTab] = useState<Tab>('workspace')
+  const [workspaceName, setWorkspaceName] = useState('')
+  const [emailProvider, setEmailProvider] = useState<'auto' | 'brevo' | 'resend'>('auto')
+  const [saving, setSaving] = useState(false)
+  const [modalOpen, setModalOpen] = useState(false)
+  const [form, setForm] = useState<AddMemberForm>(emptyForm)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const [addingMember, setAddingMember] = useState(false)
+  const [confirmState, setConfirmState] = useState<{
+    open: boolean; id: string | null; name: string; loading: boolean
+  }>({ open: false, id: null, name: '', loading: false })
+
+  const { data: workspaceData, mutate: mutateWorkspace } = useSWR('workspace', getWorkspace)
+  const { data: membersData, isLoading: membersLoading, mutate: mutateMembers } = useSWR(
+    activeTab === 'members' ? 'workspace/members' : null,
+    getMembers,
+  )
+
+  useEffect(() => {
+    if (!loading && !isAdmin) {
+      router.replace('/dashboard')
+    }
+  }, [loading, isAdmin, router])
+
+  useEffect(() => {
+    if (workspaceData?.data?.name) {
+      setWorkspaceName(workspaceData.data.name)
+    }
+    if (workspaceData?.data?.emailProvider) {
+      setEmailProvider(workspaceData.data.emailProvider as 'auto' | 'brevo' | 'resend')
+    }
+  }, [workspaceData?.data?.name, workspaceData?.data?.emailProvider])
+
+  const blurField = (name: string, value: string) => {
+    const err = validateField(name, value)
+    setFieldErrors((prev) =>
+      err ? { ...prev, [name]: err } : Object.fromEntries(Object.entries(prev).filter(([k]) => k !== name)),
+    )
+  }
+
+  const handleSaveWorkspace = async () => {
+    if (!workspaceName.trim()) {
+      toast.error('Workspace name is required')
+      return
+    }
+    setSaving(true)
+    const { error } = await updateWorkspace({ name: workspaceName.trim(), emailProvider })
+    setSaving(false)
+    if (error) { toast.error(error); return }
+    toast.success('Workspace settings saved')
+    void mutateWorkspace()
+  }
+
+  const handleAddMember = async () => {
+    const newErrors: Record<string, string> = {}
+    ;(['name', 'email', 'password'] as const).forEach((f) => {
+      const err = validateField(f, form[f])
+      if (err) newErrors[f] = err
+    })
+    if (Object.keys(newErrors).length > 0) {
+      setFieldErrors(newErrors)
+      return
+    }
+
+    setAddingMember(true)
+    const { error } = await inviteMember(form)
+    setAddingMember(false)
+    if (error) { setFieldErrors({ _form: error }); return }
+    toast.success(`${form.name} added to workspace`)
+    setModalOpen(false)
+    setForm(emptyForm)
+    setFieldErrors({})
+    void mutateMembers()
+  }
+
+  const handleConfirmRemoveMember = async () => {
+    if (!confirmState.id) return
+    setConfirmState((s) => ({ ...s, loading: true }))
+    const { error } = await deleteMember(confirmState.id)
+    if (error) {
+      toast.error(error)
+      setConfirmState({ open: false, id: null, name: '', loading: false })
+      return
+    }
+    toast.success(`${confirmState.name} removed from workspace`)
+    setConfirmState({ open: false, id: null, name: '', loading: false })
+    void mutateMembers()
+  }
+
+  const memberRows = (membersData?.data ?? []).map((m: WorkspaceMember) => ({
+    id: m.id,
+    name: <span className="font-semibold text-[#f0f0f8]">{m.name}</span>,
+    email: <span className="text-muted font-mono text-xs">{m.email}</span>,
+    role: <Badge variant={m.role === 'ADMIN' ? 'warning' : 'info'} label={m.role} />,
+    joined: format(new Date(m.createdAt), 'MMM d, yyyy'),
+    actions: m.id === user?.id ? (
+      <span className="text-xs text-muted px-4">You</span>
+    ) : (
+      <div className="flex justify-end" onClick={(e) => e.stopPropagation()}>
+        <Button
+          variant="danger"
+          size="sm"
+          onClick={() => setConfirmState({ open: true, id: m.id, name: m.name, loading: false })}
+        >
+          Remove
+        </Button>
+      </div>
+    ),
+    _raw: m,
+  })) as Record<string, unknown>[]
+
+  const workspace = workspaceData?.data
+
+  const planVariant = (plan: string): 'success' | 'info' | 'warning' => {
+    if (plan === 'ENTERPRISE') return 'warning'
+    if (plan === 'PRO') return 'success'
+    return 'info'
+  }
+
+  if (loading) return null
+
+  return (
+    <DashboardLayout title="Settings">
+      <PageHeader title="Settings" subtitle="Manage your workspace and team" />
+
+      <div className="flex gap-1 mb-6 border-b border-[rgba(255,255,255,0.07)]">
+        {(['workspace', 'members'] as Tab[]).map((tab) => (
+          <button
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            className={`px-4 py-2.5 text-sm font-medium capitalize transition-colors border-b-2 -mb-px ${
+              activeTab === tab
+                ? 'border-accent text-accent'
+                : 'border-transparent text-muted hover:text-[#f0f0f8]'
+            }`}
+          >
+            {tab === 'workspace' ? 'Workspace' : 'Members'}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'workspace' && (
+        <div className="max-w-lg space-y-5">
+          <Input
+            label="Workspace Name"
+            required
+            value={workspaceName}
+            onChange={(v) => setWorkspaceName(v)}
+          />
+
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[11px] font-bold text-muted uppercase tracking-wider">Email Provider</label>
+            <select
+              value={emailProvider}
+              onChange={(e) => setEmailProvider(e.target.value as 'auto' | 'brevo' | 'resend')}
+              className="w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent"
+            >
+              <option value="auto">Auto (Brevo → Resend fallback)</option>
+              <option value="brevo">Brevo only</option>
+              <option value="resend">Resend only</option>
+            </select>
+            <p className="text-[11px] text-muted leading-relaxed">
+              Auto tries Brevo first within daily limits, then falls back to Resend. Force a single provider for testing.
+            </p>
+          </div>
+
+          {workspace && (
+            <>
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[11px] font-bold text-muted uppercase tracking-wider">Plan</span>
+                <div>
+                  <Badge variant={planVariant(workspace.plan)} label={workspace.plan} />
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[11px] font-bold text-muted uppercase tracking-wider">Created</span>
+                <span className="text-sm text-[#f0f0f8]">
+                  {format(new Date(workspace.createdAt), 'MMMM d, yyyy')}
+                </span>
+              </div>
+            </>
+          )}
+
+          <div className="pt-2">
+            <Button loading={saving} onClick={() => void handleSaveWorkspace()}>
+              Save Changes
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'members' && (
+        <>
+          <div className="flex justify-between items-center mb-4">
+            <p className="text-sm text-muted">
+              {membersData?.data?.length ?? 0} member{membersData?.data?.length !== 1 ? 's' : ''}
+            </p>
+            <Button
+              onClick={() => {
+                setForm(emptyForm)
+                setFieldErrors({})
+                setModalOpen(true)
+              }}
+            >
+              + Add Member
+            </Button>
+          </div>
+
+          {!membersLoading && memberRows.length === 0 ? (
+            <EmptyState
+              icon="👥"
+              title="No team members yet"
+              description="Add your first team member to collaborate on leads and campaigns."
+              action={{ label: '+ Add Member', onClick: () => { setForm(emptyForm); setFieldErrors({}); setModalOpen(true) } }}
+            />
+          ) : (
+            <Table
+              columns={MEMBER_COLUMNS}
+              data={memberRows}
+              loading={membersLoading}
+              emptyMessage="No members found."
+            />
+          )}
+        </>
+      )}
+
+      <Modal
+        isOpen={modalOpen}
+        onClose={() => { setModalOpen(false); setFieldErrors({}) }}
+        title="Add Team Member"
+      >
+        <div className="space-y-4">
+          <Input
+            label="Full Name"
+            required
+            value={form.name}
+            onChange={(v) => setForm((f) => ({ ...f, name: v }))}
+            onBlur={() => blurField('name', form.name)}
+            error={fieldErrors.name}
+          />
+          <Input
+            label="Email"
+            type="email"
+            required
+            value={form.email}
+            onChange={(v) => setForm((f) => ({ ...f, email: v }))}
+            onBlur={() => blurField('email', form.email)}
+            error={fieldErrors.email}
+          />
+          <Input
+            label="Password"
+            type="password"
+            required
+            value={form.password}
+            onChange={(v) => setForm((f) => ({ ...f, password: v }))}
+            onBlur={() => blurField('password', form.password)}
+            error={fieldErrors.password}
+          />
+
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[11px] font-bold text-muted uppercase tracking-wider">Role</label>
+            <select
+              value={form.role}
+              onChange={(e) => setForm((f) => ({ ...f, role: e.target.value as 'USER' | 'ADMIN' }))}
+              className="w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent"
+            >
+              <option value="USER">User</option>
+              <option value="ADMIN">Admin</option>
+            </select>
+          </div>
+
+          {fieldErrors._form && <p className="text-sm text-danger">{fieldErrors._form}</p>}
+
+          <div className="flex gap-3 pt-2">
+            <Button variant="ghost" onClick={() => { setModalOpen(false); setFieldErrors({}) }} className="flex-1">
+              Cancel
+            </Button>
+            <Button loading={addingMember} onClick={() => void handleAddMember()} className="flex-1">
+              Add Member
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        isOpen={confirmState.open}
+        onClose={() => setConfirmState({ open: false, id: null, name: '', loading: false })}
+        onConfirm={() => void handleConfirmRemoveMember()}
+        loading={confirmState.loading}
+        title="Remove team member?"
+        message={`This will remove ${confirmState.name} from the workspace. They will lose access immediately.`}
+        confirmLabel="Remove Member"
+      />
+    </DashboardLayout>
+  )
+}

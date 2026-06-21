@@ -1,0 +1,125 @@
+'use client'
+
+import { useEffect } from 'react'
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
+import { useAuth } from '@/lib/context/auth-context'
+import { ReplyCountBadge } from './ReplyCountBadge'
+import type { Route } from 'next'
+
+const NAV_ITEMS = [
+  { href: '/dashboard', label: 'Dashboard', icon: '⊞' },
+  { href: '/leads', label: 'Leads', icon: '👤' },
+  { href: '/replies', label: 'Replies', icon: '💬' },
+  { href: '/campaigns', label: 'Campaigns', icon: '📨' },
+  { href: '/followups', label: 'Follow-ups', icon: '🔔' },
+  { href: '/templates', label: 'Templates', icon: '📝' },
+  { href: '/sender-accounts', label: 'Sender Accounts', icon: '📧' },
+  { href: '/activity', label: 'Activity', icon: '📋' },
+]
+
+const ADMIN_ITEMS = [
+  { href: '/settings', label: 'Settings', icon: '⚙' },
+]
+
+interface SidebarProps {
+  isOpen: boolean
+  onClose: () => void
+}
+
+export function Sidebar({ isOpen, onClose }: SidebarProps) {
+  const pathname = usePathname()
+  const { user, logout, isAdmin } = useAuth()
+
+  const items = isAdmin ? [...NAV_ITEMS, ...ADMIN_ITEMS] : NAV_ITEMS
+
+  // Lock body scroll on mobile when drawer is open
+  useEffect(() => {
+    if (isOpen) {
+      document.body.style.overflow = 'hidden'
+    } else {
+      document.body.style.overflow = ''
+    }
+    return () => { document.body.style.overflow = '' }
+  }, [isOpen])
+
+  return (
+    <>
+      {/* Backdrop — mobile only, fades in/out */}
+      <div
+        className={`
+          fixed inset-0 z-40 bg-black/60 backdrop-blur-sm
+          transition-opacity duration-200
+          md:hidden
+          ${isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}
+        `}
+        onClick={onClose}
+        aria-hidden="true"
+      />
+
+      {/* Sidebar panel */}
+      <aside
+        className={`
+          fixed top-0 left-0 h-full w-[220px] z-50
+          bg-bg2 border-r border-[#353071]
+          flex flex-col
+          transition-transform duration-200 ease-in-out
+          md:translate-x-0
+          ${isOpen ? 'translate-x-0' : '-translate-x-full'}
+        `}
+        aria-label="Sidebar"
+      >
+        <div className="px-6 py-7 border-b border-[#353071]">
+          <span className="text-lg font-extrabold tracking-tight text-[#F2F1FA]">
+            iSkill<span className="text-accent">Spot</span>
+          </span>
+        </div>
+
+        <nav
+          className="flex-1 overflow-y-auto py-5 px-3 flex flex-col gap-1"
+          aria-label="Main navigation"
+        >
+          {items.map((item) => {
+            const active =
+              pathname === item.href ||
+              (item.href !== '/dashboard' && pathname.startsWith(item.href))
+            return (
+              <Link
+                key={item.href}
+                href={item.href as Route}
+                onClick={onClose}
+                className={`
+                  flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] font-medium
+                  min-h-[44px] transition-all duration-150
+                  ${active
+                    ? 'bg-accent/10 text-accent'
+                    : 'text-muted hover:bg-bg3 hover:text-[#F2F1FA]'
+                  }
+                `}
+              >
+                <span className="text-base leading-none" aria-hidden="true">{item.icon}</span>
+                {item.label}
+                {item.href === '/replies' && <ReplyCountBadge />}
+              </Link>
+            )
+          })}
+        </nav>
+
+        <div className="px-5 py-4 border-t border-[#353071]">
+          {user && (
+            <div className="mb-3">
+              <p className="text-[12px] font-semibold text-[#F2F1FA] truncate">{user.name}</p>
+              <p className="text-[11px] text-muted font-mono truncate">{user.email}</p>
+            </div>
+          )}
+          <button
+            onClick={() => void logout()}
+            className="w-full text-left text-[11px] text-muted hover:text-danger transition-colors min-h-[44px] flex items-center"
+          >
+            Sign out
+          </button>
+        </div>
+      </aside>
+    </>
+  )
+}

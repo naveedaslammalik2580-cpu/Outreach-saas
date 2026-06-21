@@ -1,0 +1,304 @@
+'use client'
+
+import { useState } from 'react'
+import useSWR from 'swr'
+import { format, isPast } from 'date-fns'
+import { DashboardLayout } from '@/components/layout/DashboardLayout'
+import { PageHeader } from '@/components/ui/PageHeader'
+import { Button } from '@/components/ui/Button'
+import { Badge } from '@/components/ui/Badge'
+import { Modal } from '@/components/ui/Modal'
+import { Input } from '@/components/ui/Input'
+import { FollowUpRowSkeleton } from '@/components/ui/Skeleton'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import {
+  getFollowUps,
+  createFollowUp,
+  deleteFollowUp as apiDeleteFollowUp,
+  markFollowUpDone,
+  type FollowUp,
+  type CreateFollowUpData,
+} from '@/lib/client/followups'
+import { listLeads } from '@/lib/client/leads'
+import toast from 'react-hot-toast'
+
+type Tab = 'pending' | 'completed'
+
+interface CreateForm {
+  leadId: string
+  scheduledAt: string
+  note: string
+}
+
+const emptyForm: CreateForm = { leadId: '', scheduledAt: '', note: '' }
+
+export default function FollowUpsPage() {
+  const [tab, setTab] = useState<Tab>('pending')
+  const [modalOpen, setModalOpen] = useState(false)
+  const [form, setForm] = useState<CreateForm>(emptyForm)
+  const [saving, setSaving] = useState(false)
+  const [markingId, setMarkingId] = useState<string | null>(null)
+  const [confirmState, setConfirmState] = useState<{ open: boolean; id: string | null; loading: boolean }>({
+    open: false, id: null, loading: false,
+  })
+
+  const { data: pendingData, isLoading: pendingLoading, mutate: mutatePending } = useSWR(
+    'followups-pending',
+    () => getFollowUps(false),
+  )
+
+  const { data: completedData, isLoading: completedLoading, mutate: mutateCompleted } = useSWR(
+    tab === 'completed' ? 'followups-completed' : null,
+    () => getFollowUps(true),
+  )
+
+  const { data: leadsData } = useSWR('leads-all', () => listLeads())
+
+  const pendingFollowUps = pendingData?.data ?? []
+  const completedFollowUps = completedData?.data ?? []
+  const leads = leadsData?.data?.items ?? []
+
+  const overdueCount = pendingFollowUps.filter((f) => isPast(new Date(f.scheduledAt))).length
+
+  const handleCreate = async () => {
+    if (!form.leadId || !form.scheduledAt) {
+      toast.error('Lead and scheduled date are required')
+      return
+    }
+    setSaving(true)
+    const { error } = await createFollowUp({
+      leadId: form.leadId,
+      scheduledAt: new Date(form.scheduledAt).toISOString(),
+      note: form.note || undefined,
+    } as CreateFollowUpData)
+    setSaving(false)
+    if (error) { toast.error(error); return }
+    toast.success('Follow-up created')
+    setModalOpen(false)
+    setForm(emptyForm)
+    void mutatePending()
+  }
+
+  const handleMarkDone = async (id: string) => {
+    setMarkingId(id)
+    const { error } = await markFollowUpDone(id)
+    setMarkingId(null)
+    if (error) { toast.error(error); return }
+    toast.success('Marked as done')
+    void mutatePending()
+    void mutateCompleted()
+  }
+
+  const handleConfirmDelete = async () => {
+    if (!confirmState.id) return
+    setConfirmState((s) => ({ ...s, loading: true }))
+    const { error } = await apiDeleteFollowUp(confirmState.id)
+    if (error) {
+      toast.error(error)
+      setConfirmState({ open: false, id: null, loading: false })
+      return
+    }
+    toast.success('Follow-up deleted')
+    setConfirmState({ open: false, id: null, loading: false })
+    void mutatePending()
+    void mutateCompleted()
+  }
+
+  return (
+    <DashboardLayout title="Follow-ups">
+      <PageHeader
+        title="Follow-ups"
+        subtitle={`${pendingFollowUps.length} pending · ${overdueCount} overdue`}
+        actions={<Button onClick={() => setModalOpen(true)}>+ New Follow-up</Button>}
+      />
+
+      <div className="flex gap-1 mb-5 border-b border-[rgba(255,255,255,0.07)]">
+        {(['pending', 'completed'] as Tab[]).map((t) => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            className={`px-4 py-2.5 text-sm font-medium capitalize transition-colors border-b-2 -mb-px ${
+              tab === t
+                ? 'border-accent text-accent'
+                : 'border-transparent text-muted hover:text-[#f0f0f8]'
+            }`}
+          >
+            {t}
+            {t === 'pending' && pendingFollowUps.length > 0 && (
+              <span className="ml-1.5 text-xs bg-[rgba(79,142,247,0.15)] text-accent px-1.5 py-0.5 rounded-full">
+                {pendingFollowUps.length}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'pending' && (
+        <>
+          {pendingLoading && (
+            <div className="space-y-2">
+              {Array.from({ length: 3 }).map((_, i) => <FollowUpRowSkeleton key={i} />)}
+            </div>
+          )}
+          {!pendingLoading && pendingFollowUps.length === 0 && (
+            <EmptyState
+              icon="🔔"
+              title="No pending follow-ups"
+              description="Schedule a follow-up and it will appear here when it's due."
+            />
+          )}
+          {!pendingLoading && pendingFollowUps.length > 0 && (
+            <div className="space-y-2">
+              {pendingFollowUps.map((f) => (
+                <FollowUpRow
+                  key={f.id}
+                  followUp={f}
+                  overdue={isPast(new Date(f.scheduledAt))}
+                  loading={markingId === f.id}
+                  onDone={() => void handleMarkDone(f.id)}
+                  onDelete={() => setConfirmState({ open: true, id: f.id, loading: false })}
+                />
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {tab === 'completed' && (
+        <>
+          {completedLoading && (
+            <div className="space-y-2">
+              {Array.from({ length: 3 }).map((_, i) => <FollowUpRowSkeleton key={i} />)}
+            </div>
+          )}
+          {!completedLoading && completedFollowUps.length === 0 && (
+            <EmptyState
+              icon="✓"
+              title="No completed follow-ups yet"
+              description="Follow-ups you mark as done will appear here."
+            />
+          )}
+          {!completedLoading && completedFollowUps.length > 0 && (
+            <div className="space-y-2">
+              {completedFollowUps.map((f) => (
+                <FollowUpRow key={f.id} followUp={f} overdue={false} done />
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      <Modal
+        isOpen={modalOpen}
+        onClose={() => { setModalOpen(false); setForm(emptyForm) }}
+        title="New Follow-up"
+      >
+        <div className="space-y-4">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[11px] font-bold text-muted uppercase tracking-wider">Lead</label>
+            <select
+              value={form.leadId}
+              onChange={(e) => setForm((f) => ({ ...f, leadId: e.target.value }))}
+              className="w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent"
+            >
+              <option value="">Select a lead…</option>
+              {leads.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.firstName} {l.lastName} — {l.company}
+                </option>
+              ))}
+            </select>
+          </div>
+          <Input
+            label="Scheduled Date & Time"
+            type="datetime-local"
+            value={form.scheduledAt}
+            onChange={(v) => setForm((f) => ({ ...f, scheduledAt: v }))}
+            required
+          />
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[11px] font-bold text-muted uppercase tracking-wider">
+              Note <span className="text-muted font-normal normal-case">(optional)</span>
+            </label>
+            <textarea
+              value={form.note}
+              onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
+              rows={3}
+              placeholder="What do you need to follow up on?"
+              className="w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] placeholder-muted outline-none focus:border-accent resize-y"
+            />
+          </div>
+          <div className="flex gap-3 pt-1">
+            <Button variant="ghost" onClick={() => { setModalOpen(false); setForm(emptyForm) }} className="flex-1">
+              Cancel
+            </Button>
+            <Button loading={saving} onClick={() => void handleCreate()} className="flex-1">
+              Create Follow-up
+            </Button>
+          </div>
+        </div>
+      </Modal>
+      <ConfirmDialog
+        isOpen={confirmState.open}
+        onClose={() => setConfirmState({ open: false, id: null, loading: false })}
+        onConfirm={() => void handleConfirmDelete()}
+        loading={confirmState.loading}
+        title="Delete follow-up?"
+        message="This will permanently remove this follow-up. This cannot be undone."
+        confirmLabel="Delete Follow-up"
+      />
+    </DashboardLayout>
+  )
+}
+
+interface FollowUpRowProps {
+  followUp: FollowUp
+  overdue: boolean
+  loading?: boolean
+  done?: boolean
+  onDone?: () => void
+  onDelete?: () => void
+}
+
+function FollowUpRow({
+  followUp,
+  overdue,
+  loading = false,
+  done = false,
+  onDone,
+  onDelete,
+}: FollowUpRowProps) {
+  const leadName = `${followUp.lead.firstName} ${followUp.lead.lastName}`
+  const dateLabel = done && followUp.completedAt
+    ? `Completed ${format(new Date(followUp.completedAt), 'MMM d, yyyy · h:mm a')}`
+    : format(new Date(followUp.scheduledAt), 'MMM d, yyyy · h:mm a')
+
+  return (
+    <div className="bg-[#111118] border border-[rgba(255,255,255,0.07)] rounded-xl px-5 py-4 flex items-start gap-4">
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2 flex-wrap mb-1">
+          <span className="text-sm font-semibold text-[#f0f0f8]">{leadName}</span>
+          <span className="text-xs text-muted">·</span>
+          <span className="text-xs text-muted">{followUp.lead.company}</span>
+          {overdue && <Badge variant="danger" label="Overdue" />}
+          {done && <Badge variant="success" label="Done" />}
+        </div>
+        {followUp.note && (
+          <p className="text-xs text-muted leading-relaxed line-clamp-2 mb-1.5">{followUp.note}</p>
+        )}
+        <p className="text-[11px] font-mono text-muted">{dateLabel}</p>
+      </div>
+      {!done && (
+        <div className="flex gap-2 shrink-0">
+          <Button size="sm" loading={loading} onClick={onDone}>
+            Mark Done
+          </Button>
+          <Button size="sm" variant="danger" loading={loading} onClick={onDelete}>
+            Delete
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}

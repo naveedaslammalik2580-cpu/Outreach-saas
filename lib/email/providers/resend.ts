@@ -1,0 +1,37 @@
+import { Resend } from 'resend'
+import type { ProviderSendOptions, ProviderSendResult } from './brevo'
+
+export type { ProviderSendOptions, ProviderSendResult }
+
+let _resend: Resend | null = null
+
+function getResend(): Resend {
+  const key = process.env.RESEND_API_KEY
+  if (!key) throw new Error('RESEND_API_KEY is not configured')
+  if (!_resend) _resend = new Resend(key)
+  return _resend
+}
+
+export async function sendViaResend(opts: ProviderSendOptions): Promise<ProviderSendResult> {
+  try {
+    const { data, error } = await getResend().emails.send({
+      from: opts.from,
+      to: opts.to,
+      subject: opts.subject,
+      html: opts.html,
+      text: opts.text,
+      ...(opts.replyTo && { reply_to: opts.replyTo }),
+    })
+
+    if (error) {
+      console.error('[resend:sendViaResend]', error)
+      return { success: false, error: error.message }
+    }
+
+    return { success: true, providerMessageId: data?.id }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Resend send failed'
+    console.error('[resend:sendViaResend]', err)
+    return { success: false, error: message }
+  }
+}

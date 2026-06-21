@@ -1,0 +1,103 @@
+import { API_ROUTES } from '@/lib/api/routes'
+
+export interface ApiResponse<T> {
+  data: T | null
+  error: string | null
+}
+
+export interface Pagination {
+  page: number
+  limit: number
+  total: number
+  totalPages: number
+}
+
+export interface PaginatedResult<T> {
+  items: T[]
+  pagination: Pagination
+}
+
+let _accessToken: string | null = null
+
+export function setAccessToken(token: string | null): void {
+  _accessToken = token
+}
+
+export function getAccessToken(): string | null {
+  return _accessToken
+}
+
+interface ServerResponse<T> {
+  success: boolean
+  data?: T
+  error?: string
+}
+
+async function doRequest(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<Response> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  }
+  const token = _accessToken
+  if (token) headers['Authorization'] = `Bearer ${token}`
+
+  return fetch(path, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    credentials: 'include',
+  })
+}
+
+async function attemptRefresh(): Promise<boolean> {
+  try {
+    const res = await fetch(API_ROUTES.auth.refresh, {
+      method: 'POST',
+      credentials: 'include',
+    })
+    if (!res.ok) return false
+    const json = (await res.json()) as { accessToken?: string }
+    if (json.accessToken) {
+      setAccessToken(json.accessToken)
+      return true
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
+export async function apiRequest<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<ApiResponse<T>> {
+  try {
+    let res = await doRequest(method, path, body)
+
+    if (res.status === 401) {
+      const refreshed = await attemptRefresh()
+      if (refreshed) {
+        res = await doRequest(method, path, body)
+      } else {
+        setAccessToken(null)
+        if (typeof window !== 'undefined') window.location.href = '/login'
+        return { data: null, error: 'Session expired' }
+      }
+    }
+
+    const json = (await res.json()) as ServerResponse<T>
+
+    if (!res.ok || json.success === false) {
+      return { data: null, error: json.error ?? `Request failed (${res.status})` }
+    }
+
+    return { data: (json.data as T) ?? null, error: null }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Network error'
+    return { data: null, error: message }
+  }
+}

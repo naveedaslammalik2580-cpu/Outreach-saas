@@ -1,0 +1,121 @@
+import pLimit from 'p-limit'
+import { prisma } from '@/lib/db/client'
+import { sendEmail } from './sender'
+import type { SendEmailResult } from './sender'
+
+export type DispatchResult = {
+  campaignId: string
+  total: number
+  sent: number
+  skipped: number
+  failed: number
+  results: Array<{
+    leadId: string
+    email: string
+    result: SendEmailResult
+  }>
+}
+
+export async function dispatchCampaign(
+  campaignId: string,
+  sentById: string,
+): Promise<DispatchResult> {
+  const campaign = await prisma.campaign.findUnique({
+    where: { id: campaignId },
+    include: { senderAccount: true },
+  })
+
+  if (!campaign) {
+    throw new Error('Campaign not found')
+  }
+
+  if (!campaign.senderAccountId || !campaign.senderAccount) {
+    throw new Error('Campaign has no sender account assigned')
+  }
+
+  if (campaign.status !== 'ACTIVE') {
+    throw new Error('Campaign must be ACTIVE to dispatch')
+  }
+
+  const campaignLeads = await prisma.campaignLead.findMany({
+    where: { campaignId, status: 'PENDING' },
+    include: { lead: true },
+  })
+
+  const result: DispatchResult = {
+    campaignId,
+    total: campaignLeads.length,
+    sent: 0,
+    skipped: 0,
+    failed: 0,
+    results: [],
+  }
+
+  if (campaignLeads.length === 0) {
+    return result
+  }
+
+  const senderAccount = campaign.senderAccount
+  const headroom = senderAccount.dailyLimit - senderAccount.dailySent
+
+  if (headroom <= 0) {
+    result.skipped = campaignLeads.length
+    return result
+  }
+
+  const toSend = campaignLeads.slice(0, headroom)
+  const limit = pLimit(3)
+
+  const tasks = toSend.map((cl) =>
+    limit(async () => {
+      const lead = cl.lead
+
+      if (lead.unsubscribed) {
+        result.skipped++
+        await prisma.campaignLead.update({
+          where: { id: cl.id },
+          data: { status: 'UNSUBSCRIBED' },
+        })
+        return
+      }
+
+      const sendResult = await sendEmail({
+        to: lead.email,
+        senderAccountId: campaign.senderAccountId!,
+        subject: campaign.subject,
+        body: campaign.body,
+        leadId: lead.id,
+        sentById,
+        campaignId,
+      })
+
+      result.results.push({
+        leadId: lead.id,
+        email: lead.email,
+        result: sendResult,
+      })
+
+      if (sendResult.success) {
+        result.sent++
+        await prisma.campaignLead.update({
+          where: { id: cl.id },
+          data: { status: 'SENT' },
+        })
+      } else {
+        result.failed++
+        if (
+          sendResult.error?.includes('bounce') ||
+          sendResult.error?.includes('invalid')
+        ) {
+          await prisma.campaignLead.update({
+            where: { id: cl.id },
+            data: { status: 'BOUNCED' },
+          })
+        }
+      }
+    }),
+  )
+
+  await Promise.all(tasks)
+  return result
+}
