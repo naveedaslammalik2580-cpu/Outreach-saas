@@ -98,6 +98,21 @@ export type CreateFollowUpInput = {
   sequenceId?: string
 }
 
+export type CreateSequenceInput = {
+  campaignId: string
+  stepNumber: number
+  delayDays: number
+  subject: string
+  body: string
+}
+
+export type UpdateSequenceInput = {
+  stepNumber?: number
+  delayDays?: number
+  subject?: string
+  body?: string
+}
+
 export type CreateSenderAccountInput = {
   email: string
   name: string

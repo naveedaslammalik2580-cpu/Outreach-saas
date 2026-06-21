@@ -104,6 +104,21 @@ export const updateFollowUpSchema = z.object({
   note: sanitisedText(),
 })
 
+export const createSequenceSchema = z.object({
+  campaignId: z.string(),
+  stepNumber: z.number().int().positive(),
+  delayDays: z.number().int().positive(),
+  subject: sanitisedString(),
+  body: z.string().min(1).transform((v) => sanitiseString(v)),
+})
+
+export const updateSequenceSchema = z.object({
+  stepNumber: z.number().int().positive().optional(),
+  delayDays: z.number().int().positive().optional(),
+  subject: sanitisedString().optional(),
+  body: z.string().min(1).transform((v) => sanitiseString(v)).optional(),
+})
+
 export const createTemplateSchema = z.object({
   name: sanitisedString(),
   subject: sanitisedString(),
