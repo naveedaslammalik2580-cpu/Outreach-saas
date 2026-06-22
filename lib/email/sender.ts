@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db/client'
 import { getSenderAccountById } from '@/lib/db/senderAccounts'
 import { renderTemplate, buildLeadVariables } from './renderer'
 import { sendEmail as dispatchEmail } from './sendEmail'
+import { normalizeProviderMessageId } from './messageId'
 import type { Provider } from './sendEmail'
 
 export type SendEmailOptions = {
@@ -135,6 +136,7 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
         senderAccountId,
         scheduledAt: options.scheduledAt ?? null,
         unsubscribeToken,
+        providerMessageId: normalizeProviderMessageId(dispatchResult.providerMessageId),
       },
     })
 

@@ -248,8 +248,9 @@ model EmailLog {
   sentBy          User           @relation(fields: [sentById], references: [id])
   senderAccountId String?
   senderAccount   SenderAccount? @relation(fields: [senderAccountId], references: [id])
-  unsubscribeToken String?       @unique
-  retries         EmailRetry[]
+  unsubscribeToken  String?       @unique
+  providerMessageId String?
+  retries           EmailRetry[]
   createdAt       DateTime       @default(now())
 
   @@index([leadId])

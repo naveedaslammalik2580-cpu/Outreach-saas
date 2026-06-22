@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import crypto from 'crypto'
 import { suppressAddress, resolveWorkspaceForEmail } from '@/lib/email/suppression'
 import { verifyResendWebhook } from '@/lib/webhooks/verifyResend'
+import { markEmailOpenedByProviderMessageId } from '@/lib/db/emails'
 
 // ─── Signature verification ───────────────────────────────────────────────────
 
@@ -9,18 +10,19 @@ function verifyBrevoSignature(request: NextRequest): boolean {
   const secret = process.env.BREVO_WEBHOOK_SECRET
   if (!secret) {
     if (process.env.NODE_ENV !== 'development') {
-      console.error(
-        '[verifyBrevoSignature] No BREVO_WEBHOOK_SECRET configured in production — rejecting request. ' +
-        'Set BREVO_WEBHOOK_SECRET in your environment.',
-      )
+      console.error('[verifyBrevoSignature] No BREVO_WEBHOOK_SECRET configured in production — rejecting request.')
       return false
     }
-    // development only: accept without verification
-    return true
+    return true // development only
   }
-  const header = request.headers.get('X-Brevo-Webhook-Secret')
-  if (!header) return false
-  return crypto.timingSafeEqual(Buffer.from(header), Buffer.from(secret))
+  const provided =
+    request.headers.get('X-Brevo-Webhook-Secret') ??
+    request.nextUrl.searchParams.get('token')
+  if (!provided) return false
+  const a = Buffer.from(provided)
+  const b = Buffer.from(secret)
+  if (a.length !== b.length) return false
+  return crypto.timingSafeEqual(a, b)
 }
 
 // ─── Payload parsing ──────────────────────────────────────────────────────────
@@ -81,6 +83,32 @@ function parseResendPayload(payload: unknown): ParsedEvent | null {
   return null
 }
 
+async function handleOpenEvent(provider: string | null, payload: unknown): Promise<boolean> {
+  if (!payload || typeof payload !== 'object') return false
+  const p = payload as Record<string, unknown>
+  let providerMessageId: string | null = null
+
+  if (provider === 'resend') {
+    if (p.type !== 'email.opened') return false
+    const data = p.data && typeof p.data === 'object' ? (p.data as Record<string, unknown>) : {}
+    providerMessageId = typeof data.email_id === 'string' ? data.email_id : null
+  } else if (provider === 'brevo') {
+    const event = typeof p.event === 'string' ? p.event : ''
+    if (event !== 'opened' && event !== 'unique_opened') return false
+    const mid = p['message-id']
+    providerMessageId = typeof mid === 'string' ? mid : null
+  } else {
+    return false
+  }
+
+  if (providerMessageId) {
+    await markEmailOpenedByProviderMessageId(providerMessageId)
+  } else {
+    console.warn('[webhook/email] open event with no provider message id', provider)
+  }
+  return true
+}
+
 // ─── Route handler ────────────────────────────────────────────────────────────
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -117,6 +145,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch {
     console.warn('[webhook/email] Invalid JSON from', provider)
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
+  }
+
+  // Open tracking (both providers) — handle and return before bounce parsing
+  if (await handleOpenEvent(provider, payload)) {
+    return NextResponse.json({ ok: true, opened: true })
   }
 
   const parsed =

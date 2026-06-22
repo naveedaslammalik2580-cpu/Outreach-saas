@@ -1,5 +1,6 @@
 import { prisma } from './client'
 import { incrementDailySent } from './senderAccounts'
+import { normalizeProviderMessageId } from '@/lib/email/messageId'
 import type { CreateEmailLogInput } from './types'
 
 export async function getEmailLogById(id: string) {
@@ -159,5 +160,32 @@ export async function markEmailFailed(id: string) {
   } catch (error) {
     console.error('[emails:markEmailFailed]', error)
     return null
+  }
+}
+
+export async function markEmailOpenedByProviderMessageId(providerMessageId: string) {
+  const normalized = normalizeProviderMessageId(providerMessageId)
+  if (!normalized) return
+
+  try {
+    const result = await prisma.emailLog.updateMany({
+      where: { providerMessageId: normalized, openedAt: null },
+      data: { status: 'OPENED', openedAt: new Date() },
+    })
+
+    if (result.count > 0) {
+      const log = await prisma.emailLog.findFirst({
+        where: { providerMessageId: normalized },
+        select: { campaignId: true },
+      })
+      if (log?.campaignId) {
+        await prisma.campaign.update({
+          where: { id: log.campaignId },
+          data: { opened: { increment: 1 } },
+        })
+      }
+    }
+  } catch (error) {
+    console.error('[emails:markEmailOpenedByProviderMessageId]', error)
   }
 }
