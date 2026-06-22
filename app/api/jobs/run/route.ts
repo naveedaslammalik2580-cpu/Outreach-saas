@@ -6,7 +6,6 @@ import { Role } from '@/lib/db/types'
 import { sendCampaignsJob } from '@/lib/jobs/send-campaigns'
 import { sendFollowUpsJob } from '@/lib/jobs/send-followups'
 import { resetDailyLimitsJob } from '@/lib/jobs/reset-daily-limits'
-import { processWebhooksJob } from '@/lib/jobs/process-webhooks'
 import { warmupCheckerJob } from '@/lib/jobs/warmup-checker'
 import { retryEmailsJob } from '@/lib/jobs/retry-emails'
 import { successResponse, errorResponse, forbiddenResponse } from '@/lib/api/response'
@@ -14,7 +13,7 @@ import { z } from 'zod'
 import type { JobContext } from '@/lib/jobs/types'
 
 const jobSchema = z.object({
-  job: z.enum(['send-campaigns', 'send-followups', 'reset-daily', 'process-webhooks', 'warmup-checker', 'retry-emails']),
+  job: z.enum(['send-campaigns', 'send-followups', 'reset-daily', 'warmup-checker', 'retry-emails']),
 })
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -45,9 +44,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           break
         case 'reset-daily':
           result = await resetDailyLimitsJob(jobCtx)
-          break
-        case 'process-webhooks':
-          result = await processWebhooksJob(jobCtx)
           break
         case 'warmup-checker':
           result = await warmupCheckerJob(jobCtx)

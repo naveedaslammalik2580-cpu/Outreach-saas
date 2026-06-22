@@ -63,11 +63,6 @@
  * Activity
  *   GET    /api/activity               — activity log (?limit=50; admin sees workspace-wide)
  *
- * Webhooks
- *   POST   /api/webhooks               PUBLIC — ingest provider webhook events
- *   GET    /api/webhooks/unprocessed   ADMIN — list unprocessed events
- *   POST   /api/webhooks/:id/processed ADMIN — mark event processed
- *
  * Workspace
  *   GET    /api/workspace              — get workspace + users
  *   PATCH  /api/workspace              — update workspace name
@@ -139,11 +134,6 @@ export const API_ROUTES = {
   onboarding: '/api/onboarding',
   metrics: '/api/metrics',
   activity: '/api/activity',
-  webhooks: {
-    ingest: '/api/webhooks',
-    unprocessed: '/api/webhooks/unprocessed',
-    markProcessed: (id: string) => `/api/webhooks/${id}/processed`,
-  },
   workspace: {
     get: '/api/workspace',
     update: '/api/workspace',
