@@ -14,10 +14,15 @@ export async function sendFollowUpsJob(ctx: JobContext) {
     let totalSkipped = 0
 
     for (const workspace of workspaces) {
-      const result = await dispatchDueFollowUps(workspace.id)
-      totalSent += result.sent
-      totalFailed += result.failed
-      totalSkipped += result.skipped
+      try {
+        const result = await dispatchDueFollowUps(workspace.id)
+        totalSent += result.sent
+        totalFailed += result.failed
+        totalSkipped += result.skipped
+      } catch (err) {
+        console.error(`[job:send-followups] Workspace ${workspace.id} failed:`, err)
+        totalFailed++
+      }
     }
 
     return {

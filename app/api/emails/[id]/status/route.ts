@@ -28,16 +28,15 @@ export async function PATCH(
         return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid input')
       }
 
-      let updated
       switch (parsed.data.status) {
-        case 'OPENED': updated = await markEmailOpened(params.id); break
-        case 'REPLIED': updated = await markEmailReplied(params.id); break
-        case 'CLICKED': updated = await markEmailClicked(params.id); break
-        case 'BOUNCED': updated = await markEmailBounced(params.id); break
-        case 'FAILED': updated = await markEmailFailed(params.id); break
+        case 'OPENED': await markEmailOpened(params.id); break
+        case 'REPLIED': await markEmailReplied(params.id); break
+        case 'CLICKED': await markEmailClicked(params.id); break
+        case 'BOUNCED': await markEmailBounced(params.id); break
+        case 'FAILED': await markEmailFailed(params.id); break
       }
 
-      return successResponse(updated)
+      return successResponse({ ok: true })
     } catch {
       return errorResponse('Failed to update email status', 500)
     }

@@ -50,6 +50,10 @@ export async function dispatchDueFollowUps(workspaceId: string): Promise<FollowU
     })
 
     if (!senderAccount) {
+      console.warn(
+        `[followup-dispatcher] No active sender account for user ${followUp.userId}; ` +
+        `follow-up ${followUp.id} stays pending until one is added.`,
+      )
       result.skipped++
       continue
     }

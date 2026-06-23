@@ -95,13 +95,14 @@ export async function createEmailLog(data: CreateEmailLogInput) {
 
 export async function markEmailOpened(id: string) {
   try {
-    return await prisma.emailLog.update({
+    const result = await prisma.emailLog.updateMany({
       where: { id, openedAt: null },
       data: { status: 'OPENED', openedAt: new Date() },
     })
+    return result.count
   } catch (error) {
     console.error('[emails:markEmailOpened]', error)
-    return null
+    return 0
   }
 }
 
@@ -129,13 +130,14 @@ export async function markEmailReplied(id: string) {
 
 export async function markEmailClicked(id: string) {
   try {
-    return await prisma.emailLog.update({
-      where: { id },
+    const result = await prisma.emailLog.updateMany({
+      where: { id, clickedAt: null },
       data: { status: 'CLICKED', clickedAt: new Date() },
     })
+    return result.count
   } catch (error) {
     console.error('[emails:markEmailClicked]', error)
-    return null
+    return 0
   }
 }
 
