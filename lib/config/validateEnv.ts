@@ -8,6 +8,7 @@ export function validateEnv(): void {
   //   RESEND_API_KEY      → transactional.ts (verify/reset/welcome) exclusively uses Resend
   //   RESEND_FROM_EMAIL   → silently sends from Resend sandbox (onboarding@resend.dev)
   //   RESEND_WEBHOOK_SECRET → webhook handler rejects every Resend event in prod without it
+  //   BREVO_API_KEY       → brevo.ts throws at send time; missing key silently drops campaigns
   //   INBOUND_EMAIL_ADDRESS → Reply-To silently omitted; inbound reply tracking broken
   const required = [
     'DATABASE_URL',
@@ -17,6 +18,7 @@ export function validateEnv(): void {
     'RESEND_API_KEY',
     'RESEND_FROM_EMAIL',
     'RESEND_WEBHOOK_SECRET',
+    'BREVO_API_KEY',
     'INBOUND_EMAIL_ADDRESS',
   ]
 

@@ -1,11 +1,20 @@
 import type { JobResult, JobContext } from './types'
 
+const inFlight = new Set<string>()
+
 export async function runJob(
   name: string,
   ctx: JobContext,
   fn: (ctx: JobContext) => Promise<Record<string, unknown>>,
 ): Promise<JobResult> {
   const startedAt = new Date()
+
+  if (inFlight.has(name)) {
+    console.warn(`[job:${name}] Skipping tick — previous run still in flight`)
+    return { jobName: name, startedAt, finishedAt: startedAt, durationMs: 0, success: true, data: { skipped: 'in-flight' } }
+  }
+
+  inFlight.add(name)
   console.log(`[job:${name}] Starting — triggered by ${ctx.triggeredBy}`)
 
   try {
@@ -38,5 +47,7 @@ export async function runJob(
       success: false,
       error: message,
     }
+  } finally {
+    inFlight.delete(name)
   }
 }

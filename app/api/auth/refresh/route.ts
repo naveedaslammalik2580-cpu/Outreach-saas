@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyRefreshToken, generateAccessToken, generateRefreshToken } from '@/lib/auth/jwt'
-import { validateRefreshToken, deleteRefreshToken, saveRefreshToken } from '@/lib/auth/session'
+import { validateRefreshToken } from '@/lib/auth/session'
 import { getUserById } from '@/lib/db/users'
+import { prisma } from '@/lib/db/client'
 
 const REFRESH_TOKEN_MAX_AGE = 7 * 24 * 60 * 60
 
@@ -41,15 +42,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     // ── Rotation: invalidate the consumed token, issue a fresh pair ──────────
-    await deleteRefreshToken(rawToken)
-
+    // Generate tokens first (pure CPU), then atomically swap in the DB so a
+    // mid-rotation crash can't leave the user with no valid token.
     const accessToken = generateAccessToken({
       userId: user.id,
       workspaceId: user.workspaceId,
       email: user.email,
     })
     const newRefreshToken = generateRefreshToken({ userId: user.id })
-    await saveRefreshToken(user.id, newRefreshToken)
+    const expiresAt = new Date(Date.now() + REFRESH_TOKEN_MAX_AGE * 1000)
+    await prisma.$transaction([
+      prisma.refreshToken.delete({ where: { token: rawToken } }),
+      prisma.refreshToken.create({ data: { token: newRefreshToken, userId: user.id, expiresAt } }),
+    ])
 
     const cookieBase = {
       httpOnly: true,
