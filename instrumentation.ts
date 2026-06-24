@@ -1,8 +1,11 @@
 export async function register() {
-  if (process.env.NEXT_RUNTIME === 'nodejs') {
-    // C-05: validate all required environment variables at startup.
-    // validateEnv() throws in production if any required variable is missing,
-    // so a misconfigured deployment fails fast at boot instead of mid-request.
+  // Skip during `next build` — static-generation workers call register() with
+  // NEXT_RUNTIME='nodejs', but secrets aren't available at build time.
+  // validateEnv() and job schedulers should only run on the live server.
+  if (
+    process.env.NEXT_RUNTIME === 'nodejs' &&
+    process.env.NEXT_PHASE !== 'phase-production-build'
+  ) {
     const { validateEnv } = await import('./lib/config/validateEnv')
     validateEnv()
 
