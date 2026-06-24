@@ -19,6 +19,7 @@ import {
   deleteTemplate,
   type Template,
 } from '@/lib/client/templates'
+import { useAuth } from '@/lib/context/auth-context'
 import toast from 'react-hot-toast'
 
 const COLUMNS: Column<Record<string, unknown>>[] = [
@@ -41,6 +42,7 @@ function validateField(_name: string, value: string): string {
 }
 
 export default function TemplatesPage() {
+  const { isAdmin } = useAuth()
   const [page, setPage] = useState(1)
   const [modalOpen, setModalOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -136,7 +138,7 @@ export default function TemplatesPage() {
         ))
       : <span className="text-muted text-xs">—</span>,
     createdAt: format(new Date(t.createdAt), 'MMM d, yyyy'),
-    actions: (
+    actions: isAdmin ? (
       <div className="flex gap-2 justify-end" onClick={(e) => e.stopPropagation()}>
         <Button variant="ghost" size="sm" onClick={() => openEdit(t)}>Edit</Button>
         <Button
@@ -147,7 +149,7 @@ export default function TemplatesPage() {
           Delete
         </Button>
       </div>
-    ),
+    ) : null,
     _raw: t,
   })) as Record<string, unknown>[]
 
@@ -163,7 +165,7 @@ export default function TemplatesPage() {
       <PageHeader
         title="Templates"
         subtitle={`${data?.data?.pagination?.total ?? 0} templates`}
-        actions={<Button onClick={openCreate}>+ New Template</Button>}
+        actions={isAdmin ? <Button onClick={openCreate}>+ New Template</Button> : undefined}
       />
 
       {error && <p className="text-danger text-sm mb-4">Failed to load templates.</p>}
@@ -173,7 +175,7 @@ export default function TemplatesPage() {
           icon="📝"
           title="No templates yet"
           description="Build a reusable email template to use across your campaigns."
-          action={{ label: '+ New Template', onClick: openCreate }}
+          action={isAdmin ? { label: '+ New Template', onClick: openCreate } : undefined}
         />
       ) : (
         <Table columns={COLUMNS} data={tableRows} loading={isLoading} emptyMessage="No templates found." />

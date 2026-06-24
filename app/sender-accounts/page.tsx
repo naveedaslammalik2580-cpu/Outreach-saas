@@ -18,6 +18,7 @@ import {
   deleteSenderAccount,
   verifySenderAccount,
 } from '@/lib/client/senderAccounts'
+import { useAuth } from '@/lib/context/auth-context'
 import toast from 'react-hot-toast'
 
 const warmupBadge = (status: string) => {
@@ -51,6 +52,7 @@ function validateField(name: string, value: string): string {
 }
 
 export default function SenderAccountsPage() {
+  const { isAdmin } = useAuth()
   const [page, setPage] = useState(1)
   const [modalOpen, setModalOpen] = useState(false)
   const [form, setForm] = useState<AccountForm>(emptyForm)
@@ -145,7 +147,7 @@ export default function SenderAccountsPage() {
         </div>
       ),
       status: <Badge variant={a.isActive ? 'success' : 'neutral'} label={a.isActive ? 'Active' : 'Inactive'} />,
-      actions: (
+      actions: isAdmin ? (
         <div className="flex gap-2 justify-end" onClick={(e) => e.stopPropagation()}>
           <Button
             variant="ghost"
@@ -163,7 +165,7 @@ export default function SenderAccountsPage() {
             Delete
           </Button>
         </div>
-      ),
+      ) : null,
       _raw: a,
     }
   }) as Record<string, unknown>[]
@@ -181,9 +183,11 @@ export default function SenderAccountsPage() {
         title="Sender Accounts"
         subtitle={`${data?.data?.pagination?.total ?? 0} accounts`}
         actions={
-          <Button onClick={() => { setForm(emptyForm); setFieldErrors({}); setModalOpen(true) }}>
-            + Add Account
-          </Button>
+          isAdmin ? (
+            <Button onClick={() => { setForm(emptyForm); setFieldErrors({}); setModalOpen(true) }}>
+              + Add Account
+            </Button>
+          ) : undefined
         }
       />
 
@@ -194,7 +198,7 @@ export default function SenderAccountsPage() {
           icon="📧"
           title="No sender accounts"
           description="Add a sender identity to start sending outreach emails via Brevo and Resend."
-          action={{ label: '+ Add Account', onClick: () => { setForm(emptyForm); setFieldErrors({}); setModalOpen(true) } }}
+          action={isAdmin ? { label: '+ Add Account', onClick: () => { setForm(emptyForm); setFieldErrors({}); setModalOpen(true) } } : undefined}
         />
       ) : (
         <Table

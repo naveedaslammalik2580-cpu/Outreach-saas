@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
-import { getTemplatesPage, createTemplate } from '@/lib/db'
-import { successResponse, errorResponse } from '@/lib/api/response'
+import { getTemplatesPage, createTemplate, getUserById } from '@/lib/db'
+import { Role } from '@prisma/client'
+import { successResponse, errorResponse, forbiddenResponse } from '@/lib/api/response'
 import { createTemplateSchema } from '@/lib/api/validation'
 
 const DEFAULT_LIMIT = 20
@@ -29,6 +30,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 export async function POST(request: NextRequest): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
+      const user = await getUserById(ctx.userId)
+      if (!user) return errorResponse('User not found', 404)
+      if (user.role !== Role.ADMIN) return forbiddenResponse()
+
       const body: unknown = await request.json()
       const parsed = createTemplateSchema.safeParse(body)
       if (!parsed.success) {

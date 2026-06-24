@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
-import { getSenderAccountById, updateWarmupStatus } from '@/lib/db'
+import { getSenderAccountById, updateWarmupStatus, getUserById } from '@/lib/db'
+import { Role } from '@prisma/client'
 import { successResponse, errorResponse, notFoundResponse, forbiddenResponse } from '@/lib/api/response'
 import { z } from 'zod'
 import { WarmupStatus } from '@/lib/db/types'
@@ -14,6 +15,10 @@ export async function PATCH(
 ): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
+      const user = await getUserById(ctx.userId)
+      if (!user) return errorResponse('User not found', 404)
+      if (user.role !== Role.ADMIN) return forbiddenResponse()
+
       const existing = await getSenderAccountById(params.id)
       if (!existing) return notFoundResponse('Sender account')
       if (existing.workspaceId !== ctx.workspaceId) return forbiddenResponse()

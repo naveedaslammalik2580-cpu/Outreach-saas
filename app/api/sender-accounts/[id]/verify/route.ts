@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
 import { getSenderAccountById } from '@/lib/db/senderAccounts'
+import { getUserById } from '@/lib/db'
+import { Role } from '@prisma/client'
 import { successResponse, errorResponse, notFoundResponse, forbiddenResponse } from '@/lib/api/response'
 
 export async function POST(
@@ -10,6 +12,10 @@ export async function POST(
 ): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
+      const user = await getUserById(ctx.userId)
+      if (!user) return errorResponse('User not found', 404)
+      if (user.role !== Role.ADMIN) return forbiddenResponse()
+
       const account = await getSenderAccountById(params.id)
       if (!account) return notFoundResponse('Sender account')
       if (account.workspaceId !== ctx.workspaceId) return forbiddenResponse()
