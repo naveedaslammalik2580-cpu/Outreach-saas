@@ -72,6 +72,7 @@ export async function getAllEmailLogs(
         ...(sentById && { sentById }),
         ...(leadId && { leadId }),
       },
+      include: { sentBy: { select: { name: true } } },
       orderBy: { createdAt: 'desc' },
       take: limit,
       skip,

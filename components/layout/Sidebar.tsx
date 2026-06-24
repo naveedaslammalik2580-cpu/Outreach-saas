@@ -19,6 +19,7 @@ const NAV_ITEMS = [
 ]
 
 const ADMIN_ITEMS = [
+  { href: '/emails', label: 'Email Logs', icon: '📬' },
   { href: '/settings', label: 'Settings', icon: '⚙' },
 ]
 

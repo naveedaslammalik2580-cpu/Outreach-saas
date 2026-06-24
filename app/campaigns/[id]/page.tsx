@@ -44,7 +44,7 @@ export default function CampaignDetailPage() {
   const { data: leadsData } = useSWR(addLeadModal ? ['leads-search', leadSearch] : null, () => listLeads({ search: leadSearch }))
 
   const campaign = campaignData?.data
-  const campaignEmails = (emailsData?.data ?? []).filter((e) => e.campaignId === id)
+  const campaignEmails = (emailsData?.data?.items ?? []).filter((e) => e.campaignId === id)
 
   const handleSend = async () => {
     setSending(true)

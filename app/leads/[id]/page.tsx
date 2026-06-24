@@ -52,7 +52,7 @@ export default function LeadDetailPage() {
   )
 
   const lead = leadData?.data
-  const emails = emailsData?.data ?? []
+  const emails = emailsData?.data?.items ?? []
 
   const handleStageChange = async (stage: string) => {
     setUpdatingStage(true)

@@ -10,6 +10,8 @@ export interface EmailLog {
   leadId: string
   campaignId?: string
   senderAccountId?: string
+  sentById?: string
+  sentBy?: { name: string }
   sentAt?: string
   openedAt?: string
   repliedAt?: string
@@ -17,9 +19,15 @@ export interface EmailLog {
   createdAt: string
 }
 
-export function listEmails(limit = 100, leadId?: string): Promise<ApiResponse<EmailLog[]>> {
-  const url = `${API_ROUTES.emails.list}?limit=${limit}${leadId ? `&leadId=${leadId}` : ''}`
-  return apiRequest<EmailLog[]>('GET', url)
+export function listEmails(
+  limit = 200,
+  leadId?: string,
+  sentById?: string,
+): Promise<ApiResponse<{ items: EmailLog[]; pagination: { page: number; limit: number } }>> {
+  const params = new URLSearchParams({ limit: String(limit) })
+  if (leadId)   params.set('leadId', leadId)
+  if (sentById) params.set('sentById', sentById)
+  return apiRequest('GET', `${API_ROUTES.emails.list}?${params.toString()}`)
 }
 
 export function getEmail(id: string): Promise<ApiResponse<EmailLog>> {

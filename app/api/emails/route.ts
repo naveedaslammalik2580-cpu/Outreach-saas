@@ -17,7 +17,14 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       const skip = (page - 1) * limit
       const user = await getUserById(ctx.userId)
       if (!user) return errorResponse('User not found', 404)
-      const sentById = user.role === Role.ADMIN ? undefined : ctx.userId
+      let sentById: string | undefined
+      if (user.role === Role.ADMIN) {
+        // admin: optional filter; undefined = all users in workspace
+        sentById = searchParams.get('sentById') ?? undefined
+      } else {
+        // non-admin: always locked to self, ignore any sentById param
+        sentById = ctx.userId
+      }
       const leadId = searchParams.get('leadId') ?? undefined
       const logs = await getAllEmailLogs(ctx.workspaceId, limit, skip, sentById, leadId)
       return successResponse({ items: logs, pagination: { page, limit } })
