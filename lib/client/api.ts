@@ -33,6 +33,14 @@ interface ServerResponse<T> {
   error?: string
 }
 
+function readCookie(name: string): string | null {
+  if (typeof document === 'undefined') return null
+  const match = document.cookie
+    .split('; ')
+    .find((row) => row.startsWith(name + '='))
+  return match ? decodeURIComponent(match.split('=').slice(1).join('=')) : null
+}
+
 async function doRequest(
   method: string,
   path: string,
@@ -43,6 +51,12 @@ async function doRequest(
   }
   const token = _accessToken
   if (token) headers['Authorization'] = `Bearer ${token}`
+
+  const method_upper = method.toUpperCase()
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method_upper)) {
+    const csrf = readCookie('csrf_token')
+    if (csrf) headers['x-csrf-token'] = csrf
+  }
 
   return fetch(path, {
     method,
