@@ -26,11 +26,13 @@ export type SendEmailResult = {
   provider?: Provider
 }
 
+const FREE_PROVIDER_DOMAINS = new Set([
+  'gmail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'icloud.com',
+])
+
 export async function sendEmail(options: SendEmailOptions): Promise<SendEmailResult> {
   const { to, senderAccountId, subject, body, leadId, sentById, campaignId, variables = {} } =
     options
-
-  const FREE_PROVIDER_DOMAINS = new Set(['gmail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'icloud.com'])
 
   try {
     const senderAccount = await getSenderAccountById(senderAccountId)
@@ -43,6 +45,9 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
       return { success: false, error: 'Sender account is inactive' }
     }
 
+    // C-07: re-read the current dailySent inside the transaction below, but do
+    // a cheap pre-flight check here to avoid building the email for obviously
+    // over-limit accounts (reduces unnecessary work, not the authoritative check).
     if (senderAccount.dailySent >= senderAccount.dailyLimit) {
       return { success: false, error: `Daily limit reached (${senderAccount.dailyLimit})` }
     }
@@ -65,7 +70,6 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
       return { success: false, error: 'Lead is unsubscribed' }
     }
 
-    // Resolve workspace email provider preference
     const workspace = await prisma.workspace.findUnique({
       where: { id: senderAccount.workspaceId },
       select: { emailProvider: true },
@@ -104,6 +108,7 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
     })
 
     if (!dispatchResult.success) {
+      // Log the failure without incrementing dailySent
       const failedLog = await prisma.emailLog.create({
         data: {
           to,
@@ -124,25 +129,42 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
       }
     }
 
-    const emailLog = await prisma.emailLog.create({
-      data: {
-        to,
-        subject: renderedSubject,
-        body: renderedBody,
-        status: 'SENT',
-        leadId,
-        sentById,
-        campaignId: campaignId ?? null,
-        senderAccountId,
-        scheduledAt: options.scheduledAt ?? null,
-        unsubscribeToken,
-        providerMessageId: normalizeProviderMessageId(dispatchResult.providerMessageId),
-      },
-    })
+    // C-07: wrap email log creation + dailySent increment in a single transaction.
+    // Previously these were two separate DB writes; a crash between them left
+    // the counter un-incremented, causing double-sends on retry.
+    const emailLog = await prisma.$transaction(async (tx) => {
+      // Re-check the limit inside the transaction for correctness under concurrent sends
+      const fresh = await tx.senderAccount.findUnique({
+        where: { id: senderAccountId },
+        select: { dailySent: true, dailyLimit: true },
+      })
 
-    await prisma.senderAccount.update({
-      where: { id: senderAccountId },
-      data: { dailySent: { increment: 1 } },
+      if (!fresh || fresh.dailySent >= fresh.dailyLimit) {
+        throw new Error(`Daily limit reached (${fresh?.dailyLimit ?? senderAccount.dailyLimit})`)
+      }
+
+      const log = await tx.emailLog.create({
+        data: {
+          to,
+          subject: renderedSubject,
+          body: renderedBody,
+          status: 'SENT',
+          leadId,
+          sentById,
+          campaignId: campaignId ?? null,
+          senderAccountId,
+          scheduledAt: options.scheduledAt ?? null,
+          unsubscribeToken,
+          providerMessageId: normalizeProviderMessageId(dispatchResult.providerMessageId),
+        },
+      })
+
+      await tx.senderAccount.update({
+        where: { id: senderAccountId },
+        data: { dailySent: { increment: 1 } },
+      })
+
+      return log
     })
 
     return {

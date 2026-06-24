@@ -58,14 +58,16 @@ enum WarmupStatus {
   WARM
 }
 
+// ─── Core tenant models ───────────────────────────────────────────────────────
+
 model Workspace {
-  id             String          @id @default(uuid())
+  id             String             @id @default(uuid())
   name           String
-  slug           String          @unique
-  plan           Plan            @default(FREE)
-  emailProvider  String          @default("auto")
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  slug           String             @unique
+  plan           Plan               @default(FREE)
+  emailProvider  String             @default("auto")
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
   users          User[]
   leads          Lead[]
   campaigns      Campaign[]
@@ -77,44 +79,48 @@ model Workspace {
 }
 
 model User {
-  id                 String          @id @default(uuid())
-  email              String          @unique
-  passwordHash       String
-  name               String
-  role               Role            @default(USER)
-  workspaceId        String
-  workspace          Workspace       @relation(fields: [workspaceId], references: [id])
-  leads              Lead[]
-  campaigns          Campaign[]
-  emailLogs          EmailLog[]
-  followUps          FollowUp[]
-  activityLogs       ActivityLog[]
-  senderAccounts     SenderAccount[]
-  emailTemplates     EmailTemplate[]
-  refreshTokens      RefreshToken[]
-  resetToken         String?
-  resetTokenExpiry   DateTime?
-  emailVerified      Boolean         @default(false)
-  verifyToken        String?
-  verifyTokenExpiry  DateTime?
-  createdAt          DateTime        @default(now())
-  updatedAt          DateTime        @updatedAt
+  id                String          @id @default(uuid())
+  email             String          @unique
+  passwordHash      String
+  name              String
+  role              Role            @default(USER)
+  workspaceId       String
+  // C-10: cascade — deleting a workspace removes all its users
+  workspace         Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  leads             Lead[]
+  campaigns         Campaign[]
+  emailLogs         EmailLog[]
+  followUps         FollowUp[]
+  activityLogs      ActivityLog[]
+  senderAccounts    SenderAccount[]
+  emailTemplates    EmailTemplate[]
+  refreshTokens     RefreshToken[]
+  resetToken        String?
+  resetTokenExpiry  DateTime?
+  emailVerified     Boolean         @default(false)
+  verifyToken       String?
+  verifyTokenExpiry DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
 
   @@index([workspaceId])
 }
 
 model SenderAccount {
   id           String       @id @default(uuid())
-  email        String       @unique
+  // H-11: scoped to workspace — two workspaces can share a from-address
+  email        String
   name         String
   warmupStatus WarmupStatus @default(COLD)
   dailySent    Int          @default(0)
   dailyLimit   Int          @default(50)
   isActive     Boolean      @default(true)
   ownerId      String
-  owner        User         @relation(fields: [ownerId], references: [id])
+  // C-10: cascade — removing user removes their sender accounts
+  owner        User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   workspaceId  String
-  workspace    Workspace    @relation(fields: [workspaceId], references: [id])
+  // C-10: cascade — removing workspace removes its sender accounts
+  workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   campaigns    Campaign[]
   emailLogs    EmailLog[]
   createdAt    DateTime     @default(now())
@@ -122,6 +128,10 @@ model SenderAccount {
 
   @@index([ownerId])
   @@index([workspaceId])
+  // H-11: unique per workspace, not globally
+  @@unique([workspaceId, email])
+  // H-12: active senders lookup
+  @@index([workspaceId, isActive])
 }
 
 model EmailTemplate {
@@ -131,9 +141,11 @@ model EmailTemplate {
   body        String
   variables   String[]
   ownerId     String
-  owner       User       @relation(fields: [ownerId], references: [id])
+  // C-10
+  owner       User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   workspaceId String
-  workspace   Workspace  @relation(fields: [workspaceId], references: [id])
+  // C-10
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   campaigns   Campaign[]
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
@@ -143,36 +155,39 @@ model EmailTemplate {
 }
 
 model Lead {
-  id             String         @id @default(uuid())
-  firstName      String
-  lastName       String
-  email          String         @unique
-  company        String
-  phone          String?
-  linkedinUrl    String?
-  notes          String?
-  country        String?
-  subscribers    Int?
-  channelUrl     String?
-  stage          Stage          @default(NEW)
-  score          Int            @default(50)
-  tags           String[]       @default([])
-  lastContact    DateTime?
-  unsubscribed   Boolean        @default(false)
+  id            String         @id @default(uuid())
+  firstName     String
+  lastName      String
+  // C-11: scoped uniqueness — two workspaces can have the same lead email
+  email         String
+  company       String
+  phone         String?
+  linkedinUrl   String?
+  notes         String?
+  country       String?
+  subscribers   Int?
+  channelUrl    String?
+  stage         Stage          @default(NEW)
+  score         Int            @default(50)
+  tags          String[]       @default([])
+  lastContact   DateTime?
+  unsubscribed  Boolean        @default(false)
   unsubscribedAt DateTime?
-  emailStatus    String         @default("ok")
-  repliedAt      DateTime?
-  replyHandled   Boolean        @default(false)
-  ownerId        String
-  owner          User           @relation(fields: [ownerId], references: [id])
-  workspaceId    String
-  workspace      Workspace      @relation(fields: [workspaceId], references: [id])
-  emailLogs      EmailLog[]
-  followUps      FollowUp[]
-  campaignLeads  CampaignLead[]
-  leadReplies    LeadReply[]
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  emailStatus   String         @default("ok")
+  repliedAt     DateTime?
+  replyHandled  Boolean        @default(false)
+  ownerId       String
+  // C-10
+  owner         User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  workspaceId   String
+  // C-10
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  emailLogs     EmailLog[]
+  followUps     FollowUp[]
+  campaignLeads CampaignLead[]
+  leadReplies   LeadReply[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 
   @@index([ownerId])
   @@index([stage])
@@ -180,6 +195,12 @@ model Lead {
   @@index([unsubscribed])
   @@index([emailStatus])
   @@index([workspaceId, repliedAt])
+  // C-11: one email per workspace (not globally unique)
+  @@unique([workspaceId, email])
+  // H-12: pipeline view
+  @@index([workspaceId, stage])
+  // H-12: compliance queries
+  @@index([workspaceId, unsubscribed])
 }
 
 model Campaign {
@@ -196,13 +217,17 @@ model Campaign {
   replied           Int                @default(0)
   bounced           Int                @default(0)
   senderAccountId   String?
-  senderAccount     SenderAccount?     @relation(fields: [senderAccountId], references: [id])
+  // C-10: SetNull — campaign survives sender account deletion
+  senderAccount     SenderAccount?     @relation(fields: [senderAccountId], references: [id], onDelete: SetNull)
   templateId        String?
-  template          EmailTemplate?     @relation(fields: [templateId], references: [id])
+  // C-10: SetNull — campaign survives template deletion
+  template          EmailTemplate?     @relation(fields: [templateId], references: [id], onDelete: SetNull)
   ownerId           String
-  owner             User               @relation(fields: [ownerId], references: [id])
+  // C-10
+  owner             User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   workspaceId       String
-  workspace         Workspace          @relation(fields: [workspaceId], references: [id])
+  // C-10
+  workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   emailLogs         EmailLog[]
   campaignLeads     CampaignLead[]
   followUpSequences FollowUpSequence[]
@@ -212,14 +237,18 @@ model Campaign {
   @@index([ownerId])
   @@index([workspaceId])
   @@index([status])
+  // H-12: active campaigns per workspace
+  @@index([workspaceId, status])
 }
 
 model CampaignLead {
   id         String             @id @default(uuid())
   campaignId String
-  campaign   Campaign           @relation(fields: [campaignId], references: [id])
+  // C-10: cascade — remove junction when campaign deleted
+  campaign   Campaign           @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   leadId     String
-  lead       Lead               @relation(fields: [leadId], references: [id])
+  // C-10: cascade — remove junction when lead deleted
+  lead       Lead               @relation(fields: [leadId], references: [id], onDelete: Cascade)
   status     CampaignLeadStatus @default(PENDING)
   addedAt    DateTime           @default(now())
 
@@ -229,41 +258,53 @@ model CampaignLead {
 }
 
 model EmailLog {
-  id              String         @id @default(uuid())
-  to              String
-  from            String?
-  subject         String
-  body            String
-  status          EmailStatus    @default(SENT)
-  openedAt        DateTime?
-  repliedAt       DateTime?
-  clickedAt       DateTime?
-  bouncedAt       DateTime?
-  scheduledAt     DateTime?
-  leadId          String
-  lead            Lead           @relation(fields: [leadId], references: [id])
-  campaignId      String?
-  campaign        Campaign?      @relation(fields: [campaignId], references: [id])
-  sentById        String
-  sentBy          User           @relation(fields: [sentById], references: [id])
-  senderAccountId String?
-  senderAccount   SenderAccount? @relation(fields: [senderAccountId], references: [id])
-  unsubscribeToken  String?       @unique
+  id                String         @id @default(uuid())
+  to                String
+  from              String?
+  subject           String
+  body              String
+  status            EmailStatus    @default(SENT)
+  openedAt          DateTime?
+  repliedAt         DateTime?
+  clickedAt         DateTime?
+  bouncedAt         DateTime?
+  scheduledAt       DateTime?
+  leadId            String
+  // C-10: cascade — delete logs when lead is deleted (campaign stats preserved)
+  lead              Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  campaignId        String?
+  // C-10: SetNull — keep log for audit even if campaign deleted
+  campaign          Campaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  sentById          String
+  // C-10: cascade — delete logs when user is deleted
+  sentBy            User           @relation(fields: [sentById], references: [id], onDelete: Cascade)
+  senderAccountId   String?
+  // C-10: SetNull — keep log even if sender account deleted
+  senderAccount     SenderAccount? @relation(fields: [senderAccountId], references: [id], onDelete: SetNull)
+  unsubscribeToken  String?        @unique
   providerMessageId String?
   retries           EmailRetry[]
-  createdAt       DateTime       @default(now())
+  deadLetter        EmailDeadLetter?
+  createdAt         DateTime       @default(now())
 
   @@index([leadId])
   @@index([sentById])
   @@index([campaignId])
   @@index([status])
   @@index([senderAccountId])
+  // H-12: lead history by status
+  @@index([leadId, status])
+  // H-12: campaign analytics
+  @@index([campaignId, status])
+  // H-12: webhook open/click lookup — heavily queried
+  @@index([providerMessageId])
 }
 
 model FollowUpSequence {
   id         String     @id @default(uuid())
   campaignId String
-  campaign   Campaign   @relation(fields: [campaignId], references: [id])
+  // C-10: cascade — delete sequences when campaign deleted
+  campaign   Campaign   @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   stepNumber Int
   delayDays  Int
   subject    String
@@ -282,17 +323,22 @@ model FollowUp {
   done        Boolean           @default(false)
   completedAt DateTime?
   leadId      String
-  lead        Lead              @relation(fields: [leadId], references: [id])
+  // C-10: cascade
+  lead        Lead              @relation(fields: [leadId], references: [id], onDelete: Cascade)
   userId      String
-  user        User              @relation(fields: [userId], references: [id])
+  // C-10: cascade
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   sequenceId  String?
-  sequence    FollowUpSequence? @relation(fields: [sequenceId], references: [id])
+  // C-10: SetNull — follow-up can exist without a sequence
+  sequence    FollowUpSequence? @relation(fields: [sequenceId], references: [id], onDelete: SetNull)
   createdAt   DateTime          @default(now())
 
   @@index([userId])
   @@index([leadId])
   @@index([done])
   @@index([scheduledAt])
+  // H-12: dispatch query — pending follow-ups due now
+  @@index([done, scheduledAt])
 }
 
 model ActivityLog {
@@ -300,11 +346,15 @@ model ActivityLog {
   action      String
   description String
   userId      String
-  user        User      @relation(fields: [userId], references: [id])
+  // C-10: cascade
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   workspaceId String
-  workspace   Workspace @relation(fields: [workspaceId], references: [id])
+  // C-10: cascade
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   leadId      String?
-  createdAt   DateTime  @default(now())
+
+  @@index([leadId])
+  createdAt DateTime @default(now())
 
   @@index([userId])
   @@index([workspaceId])
@@ -351,6 +401,20 @@ model EmailRetry {
   @@index([success])
 }
 
+// H-06: dead-letter queue for emails that exhausted all retries
+model EmailDeadLetter {
+  id         String   @id @default(uuid())
+  emailLogId String   @unique
+  emailLog   EmailLog @relation(fields: [emailLogId], references: [id], onDelete: Cascade)
+  lastError  String
+  attempts   Int
+  failedAt   DateTime @default(now())
+  notified   Boolean  @default(false)
+
+  @@index([failedAt])
+  @@index([notified])
+}
+
 model EmailUsage {
   id        String   @id @default(uuid())
   provider  String
@@ -368,7 +432,8 @@ model EmailSuppression {
   email       String
   reason      String
   workspaceId String
-  workspace   Workspace @relation(fields: [workspaceId], references: [id])
+  // C-10: cascade
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   createdAt   DateTime  @default(now())
 
   @@unique([workspaceId, email])
@@ -380,14 +445,16 @@ model EmailSuppression {
 model LeadReply {
   id                String    @id @default(uuid())
   workspaceId       String
-  workspace         Workspace @relation(fields: [workspaceId], references: [id])
+  // C-10: cascade
+  workspace         Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   leadId            String
-  lead              Lead      @relation(fields: [leadId], references: [id])
+  // C-10: cascade
+  lead              Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
   fromEmail         String
   subject           String?
-  bodyText          String    // plain text only — no HTML field exists
+  bodyText          String
   receivedAt        DateTime
-  providerMessageId String    @unique  // dedup: same Resend email_id must not create two rows
+  providerMessageId String    @unique
   createdAt         DateTime  @default(now())
 
   @@index([workspaceId, leadId])
@@ -409,4 +476,24 @@ model WebhookLog {
   @@index([provider])
   @@index([eventType])
   @@index([receivedAt])
+}
+
+// C-03: distributed job locking — prevents duplicate cron execution across instances
+model JobLock {
+  name      String   @id
+  lockedAt  DateTime @default(now())
+  expiresAt DateTime
+  lockedBy  String   @default("")
+
+  @@index([expiresAt])
+}
+
+// H-02: database-backed rate limiting — works across multiple app instances
+model RateLimit {
+  key       String   @id   // "{limiter_name}:{subject}"
+  points    Int      @default(0)
+  resetAt   DateTime
+  updatedAt DateTime @updatedAt
+
+  @@index([resetAt])
 }

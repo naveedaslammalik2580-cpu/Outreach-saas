@@ -68,7 +68,13 @@ export async function dispatchCampaign(
 
   const tasks = toSend.map((cl) =>
     limit(async () => {
+      // H-16: guard against a null lead (deleted after campaignLeads was fetched).
+      // Without this check, `lead.unsubscribed` crashes the entire batch.
       const lead = cl.lead
+      if (!lead) {
+        result.skipped++
+        return
+      }
 
       if (lead.unsubscribed) {
         result.skipped++
@@ -117,5 +123,25 @@ export async function dispatchCampaign(
   )
 
   await Promise.all(tasks)
+
+  // H-05: update campaign aggregate counters after dispatch completes.
+  // Previously these were never written, so the dashboard always showed 0 for
+  // sent/bounced regardless of actual delivery.
+  if (result.sent > 0 || result.failed > 0) {
+    const bouncedCount = result.results.filter(
+      (r) => !r.result.success && (r.result.error?.includes('bounce') || r.result.error?.includes('invalid')),
+    ).length
+
+    await prisma.campaign.update({
+      where: { id: campaignId },
+      data: {
+        sent: { increment: result.sent },
+        ...(bouncedCount > 0 ? { bounced: { increment: bouncedCount } } : {}),
+      },
+    }).catch((err) => {
+      console.error('[dispatcher] Failed to update campaign counters:', err)
+    })
+  }
+
   return result
 }

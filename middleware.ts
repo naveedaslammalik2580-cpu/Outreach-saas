@@ -2,7 +2,12 @@ import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { jwtVerify } from 'jose'
 
-const secret = new TextEncoder().encode(process.env.JWT_ACCESS_SECRET ?? 'fallback-dev-secret')
+// H-04: never fall back to a hardcoded secret — a missing env var in production
+// would silently accept any token signed with 'fallback-dev-secret'.
+if (!process.env.JWT_ACCESS_SECRET) {
+  throw new Error('JWT_ACCESS_SECRET environment variable is not set')
+}
+const secret = new TextEncoder().encode(process.env.JWT_ACCESS_SECRET)
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl

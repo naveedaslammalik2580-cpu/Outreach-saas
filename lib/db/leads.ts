@@ -18,11 +18,18 @@ export async function getLeadById(id: string) {
   }
 }
 
-export async function getLeadsByOwner(ownerId: string) {
+// H-07: all list functions cap at `take` rows (default 500) to prevent loading
+// the entire leads table when a workspace has tens of thousands of records.
+// Callers that need full iteration should switch to getLeadsPage() instead.
+
+export async function getLeadsByOwner(ownerId: string, take = 500, skip = 0) {
   try {
     return await prisma.lead.findMany({
       where: { ownerId },
       include: { _count: { select: { emailLogs: true } } },
+      orderBy: { createdAt: 'desc' },
+      take,
+      skip,
     })
   } catch (error) {
     console.error('[leads:getLeadsByOwner]', error)
@@ -30,11 +37,14 @@ export async function getLeadsByOwner(ownerId: string) {
   }
 }
 
-export async function getLeadsByWorkspace(workspaceId: string) {
+export async function getLeadsByWorkspace(workspaceId: string, take = 500, skip = 0) {
   try {
     return await prisma.lead.findMany({
       where: { workspaceId },
       include: { owner: { select: { name: true } } },
+      orderBy: { createdAt: 'desc' },
+      take,
+      skip,
     })
   } catch (error) {
     console.error('[leads:getLeadsByWorkspace]', error)
@@ -91,7 +101,7 @@ export async function deleteLead(id: string) {
   }
 }
 
-export async function searchLeads(workspaceId: string, query: string) {
+export async function searchLeads(workspaceId: string, query: string, take = 100, skip = 0) {
   try {
     return await prisma.lead.findMany({
       where: {
@@ -103,6 +113,9 @@ export async function searchLeads(workspaceId: string, query: string) {
           { company: { contains: query, mode: 'insensitive' } },
         ],
       },
+      orderBy: { createdAt: 'desc' },
+      take,
+      skip,
     })
   } catch (error) {
     console.error('[leads:searchLeads]', error)
@@ -110,9 +123,14 @@ export async function searchLeads(workspaceId: string, query: string) {
   }
 }
 
-export async function getLeadsByStage(workspaceId: string, stage: Stage) {
+export async function getLeadsByStage(workspaceId: string, stage: Stage, take = 500, skip = 0) {
   try {
-    return await prisma.lead.findMany({ where: { workspaceId, stage } })
+    return await prisma.lead.findMany({
+      where: { workspaceId, stage },
+      orderBy: { createdAt: 'desc' },
+      take,
+      skip,
+    })
   } catch (error) {
     console.error('[leads:getLeadsByStage]', error)
     return null
@@ -137,10 +155,12 @@ export async function getLeadsPage(
   take: number,
   search?: string,
   stage?: Stage,
+  ownerId?: string,
 ) {
   try {
     const where = {
       workspaceId,
+      ...(ownerId && { ownerId }),
       ...(stage && { stage }),
       ...(search && {
         OR: [

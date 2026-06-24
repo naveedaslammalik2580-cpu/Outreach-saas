@@ -35,13 +35,6 @@ export function validateCsrfToken(request: NextRequest): boolean {
   }
 }
 
-type CsrfHandler = (request: NextRequest) => Promise<NextResponse>
-
-export function withCsrf(handler: CsrfHandler): CsrfHandler {
-  return async (request: NextRequest): Promise<NextResponse> => {
-    if (!validateCsrfToken(request)) {
-      return NextResponse.json({ error: 'Invalid CSRF token' }, { status: 403 })
-    }
-    return handler(request)
-  }
-}
+// L-03: withCsrf wrapper removed — CSRF validation is applied centrally in
+// middleware/auth.ts (withAuth) for all cookie-authenticated mutating requests.
+// Keeping a second, unused wrapper would only create maintenance confusion.

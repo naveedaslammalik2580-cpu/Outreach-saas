@@ -4,15 +4,8 @@ import { prisma } from '@/lib/db/client'
 import { consumeRateLimit } from '@/lib/security/rate-limiter'
 import { applySecurityHeaders } from '@/lib/security/headers'
 import { sendPasswordResetEmail } from '@/lib/email/transactional'
+import { getClientIp } from '@/lib/utils/request'
 import crypto from 'crypto'
-
-function getClientIp(request: NextRequest): string {
-  return (
-    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
-    request.headers.get('x-real-ip') ??
-    'unknown'
-  )
-}
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
@@ -58,8 +51,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     try {
       await sendPasswordResetEmail({ to: user.email, resetUrl: fullResetUrl, name: user.name })
     } catch (emailErr) {
-      console.error('[auth:forgot-password] email failed:', emailErr)
-      console.log('[fallback] Reset URL:', fullResetUrl)
+      // M-04: never log the full reset URL — it is a valid credential.
+      // If email delivery fails, the user must re-submit the form.
+      console.error('[auth:forgot-password] email delivery failed:', emailErr)
     }
 
     return applySecurityHeaders(

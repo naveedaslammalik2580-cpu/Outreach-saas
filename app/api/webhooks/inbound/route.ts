@@ -171,48 +171,55 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ ok: true, skipped: true })
   }
 
-  // 8. Match lead — Lead.email is globally @@unique, so no cross-workspace risk
+  // 8. Match leads — after C-11 the same email can exist in multiple workspaces.
+  //    We process all of them so every workspace sees the reply.
   try {
-    const lead = await prisma.lead.findFirst({
+    const leads = await prisma.lead.findMany({
       where: { email: { equals: fromEmail, mode: 'insensitive' } },
       select: { id: true, workspaceId: true, firstName: true, lastName: true },
     })
 
-    if (!lead) {
+    if (leads.length === 0) {
       console.info('[webhook/inbound] No lead matched for:', fromEmail, '— ignoring (not a lead)')
       await finaliseLog(logId, true, 'no-lead-match', t0)
       return NextResponse.json({ ok: true, noMatch: true })
     }
 
-    // 9. Flag the lead — reuses EXACT Stage 1 logic (repliedAt, replyHandled=false, stage upgrade-if-earlier)
-    const updated = await markLeadReplied(lead.id)
+    const bodyText = emailId
+      ? sanitizeBodyText(
+          typeof data.text === 'string' ? data.text : undefined,
+          typeof data.html === 'string' ? data.html : undefined,
+        )
+      : ''
+    const subject = typeof data.subject === 'string' ? data.subject : null
+    const receivedAt = payload.created_at ? new Date(payload.created_at) : new Date()
 
-    if (updated) {
-      console.info(
-        `[webhook/inbound] Flagged lead ${lead.firstName} ${lead.lastName} (${fromEmail}) in workspace ${lead.workspaceId}`,
-        { leadId: lead.id, stage: updated.stage },
-      )
-    }
+    for (const lead of leads) {
+      // 9. Flag the lead — repliedAt, replyHandled=false, stage upgrade-if-earlier
+      const updated = await markLeadReplied(lead.id)
+      if (updated) {
+        console.info(
+          `[webhook/inbound] Flagged lead ${lead.firstName} ${lead.lastName} (${fromEmail}) in workspace ${lead.workspaceId}`,
+          { leadId: lead.id, stage: updated.stage },
+        )
+      }
 
-    // 10. Store plain-text reply body for admin review (only when we have a stable dedup ID).
-    //     The flag above fires for everyone; this storage is additive and best-effort.
-    if (emailId) {
-      const bodyText = sanitizeBodyText(
-        typeof data.text === 'string' ? data.text : undefined,
-        typeof data.html === 'string' ? data.html : undefined,
-      )
-      const subject = typeof data.subject === 'string' ? data.subject : null
-      const receivedAt = payload.created_at ? new Date(payload.created_at) : new Date()
-
-      await createLeadReplyIdempotent({
-        workspaceId: lead.workspaceId,
-        leadId: lead.id,
-        fromEmail,
-        subject,
-        bodyText,
-        receivedAt,
-        providerMessageId: emailId,
-      })
+      // 10. Store plain-text reply body per workspace (idempotent on providerMessageId).
+      //     LeadReply.providerMessageId is globally @unique, so when the same email
+      //     address exists in multiple workspaces only the first iteration stores the
+      //     body — subsequent calls hit the upsert no-op path. The lead flag above
+      //     fires for all workspaces regardless.
+      if (emailId) {
+        await createLeadReplyIdempotent({
+          workspaceId: lead.workspaceId,
+          leadId: lead.id,
+          fromEmail,
+          subject,
+          bodyText,
+          receivedAt,
+          providerMessageId: emailId,
+        })
+      }
     }
 
     await finaliseLog(logId, true, null, t0)

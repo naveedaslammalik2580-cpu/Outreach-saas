@@ -20,6 +20,9 @@ export function validateEnv(): void {
     'RESEND_WEBHOOK_SECRET',
     'BREVO_API_KEY',
     'INBOUND_EMAIL_ADDRESS',
+    // M-09: ENCRYPTION_KEY is required by lib/security/encryption.ts — absence
+    // causes AES-256-GCM encrypt/decrypt to throw at runtime.
+    'ENCRYPTION_KEY',
   ]
 
   const missing: string[] = required.filter((v) => !process.env[v])

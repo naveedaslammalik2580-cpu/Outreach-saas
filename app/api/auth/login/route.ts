@@ -1,20 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getUserByEmail } from '@/lib/db/users'
 import { comparePassword } from '@/lib/auth/password'
-import { generateAccessToken, generateRefreshToken } from '@/lib/auth/jwt'
+import { generateAccessToken, generateRefreshToken, ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS } from '@/lib/auth/jwt'
 import { saveRefreshToken } from '@/lib/auth/session'
 import { consumeRateLimit } from '@/lib/security/rate-limiter'
 import { applySecurityHeaders } from '@/lib/security/headers'
-
-const REFRESH_TOKEN_MAX_AGE = 7 * 24 * 60 * 60
-
-function getClientIp(request: NextRequest): string {
-  return (
-    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
-    request.headers.get('x-real-ip') ??
-    'unknown'
-  )
-}
+import { generateCsrfToken, setCsrfCookie } from '@/lib/security/csrf'
+import { getClientIp } from '@/lib/utils/request'
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
@@ -62,22 +54,25 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     await saveRefreshToken(user.id, refreshToken)
 
+    // C-06: include role so the client AuthContext can derive isAdmin correctly.
+    // H-01: accessToken is set as an httpOnly cookie below — do NOT return it
+    //       in the JSON body to prevent capture by response-logging proxies.
     const response = NextResponse.json({
       user: {
         id: user.id,
         name: user.name,
         email: user.email,
         workspaceId: user.workspaceId,
+        role: user.role,
         emailVerified: user.emailVerified,
       },
-      accessToken,
     })
 
     response.cookies.set('refresh_token', refreshToken, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
-      maxAge: REFRESH_TOKEN_MAX_AGE,
+      maxAge: REFRESH_TOKEN_TTL_SECONDS,
       path: '/',
     })
 
@@ -85,9 +80,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
-      maxAge: 15 * 60,
+      maxAge: ACCESS_TOKEN_TTL_SECONDS,
       path: '/',
     })
+
+    // H-09: set a CSRF token cookie on login so the client can send it back
+    // as a header on mutating requests (double-submit cookie pattern).
+    setCsrfCookie(response, generateCsrfToken())
 
     return applySecurityHeaders(response)
   } catch (error) {

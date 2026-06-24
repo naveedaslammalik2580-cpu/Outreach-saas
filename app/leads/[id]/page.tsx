@@ -48,11 +48,11 @@ export default function LeadDetailPage() {
 
   const { data: emailsData } = useSWR(
     `lead-emails-${id}`,
-    () => listEmails(50),
+    () => listEmails(50, id),
   )
 
   const lead = leadData?.data
-  const emails = (emailsData?.data ?? []).filter((e) => e.leadId === id)
+  const emails = emailsData?.data ?? []
 
   const handleStageChange = async (stage: string) => {
     setUpdatingStage(true)

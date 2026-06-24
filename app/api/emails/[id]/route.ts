@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
-import { prisma } from '@/lib/db'
+import { prisma, getUserById } from '@/lib/db'
+import { Role } from '@prisma/client'
 import { successResponse, errorResponse, notFoundResponse, forbiddenResponse } from '@/lib/api/response'
 
 export async function GET(
@@ -19,6 +20,9 @@ export async function GET(
       })
       if (!log) return notFoundResponse('Email log')
       if (log.sentBy.workspaceId !== ctx.workspaceId) return forbiddenResponse()
+      const user = await getUserById(ctx.userId)
+      if (!user) return errorResponse('User not found', 404)
+      if (user.role === Role.USER && log.sentById !== ctx.userId) return forbiddenResponse()
       return successResponse(log)
     } catch {
       return errorResponse('Failed to fetch email log', 500)

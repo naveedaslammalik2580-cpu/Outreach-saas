@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db/client'
 import { hashPassword } from '@/lib/auth/password'
 import { deleteAllUserTokens } from '@/lib/auth/session'
 import { applySecurityHeaders } from '@/lib/security/headers'
+import { validatePasswordComplexity } from '@/lib/auth/password-policy'
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
@@ -15,9 +16,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       )
     }
 
-    if (newPassword.length < 8) {
+    // M-05: enforce complexity via shared policy so rules stay consistent
+    const policy = validatePasswordComplexity(newPassword)
+    if (!policy.valid) {
       return applySecurityHeaders(
-        NextResponse.json({ error: 'Password must be at least 8 characters' }, { status: 400 }),
+        NextResponse.json({ error: policy.message }, { status: 400 }),
       )
     }
 

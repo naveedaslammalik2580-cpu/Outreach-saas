@@ -49,14 +49,19 @@ export async function suppressAddress(
   return { suppressed: true, leadUpdated, alreadyExisted: Boolean(existing) }
 }
 
-/** Look up which workspaceId owns a given recipient email (via Lead.email). */
-export async function resolveWorkspaceForEmail(
+/**
+ * Returns all workspaceIds that contain a lead with this email address.
+ * After C-11 the same email can appear in multiple workspaces, so callers must
+ * suppress the address in every workspace — not just the first one found.
+ */
+export async function resolveWorkspacesForEmail(
   email: string,
-): Promise<string | null> {
+): Promise<string[]> {
   const normalised = email.toLowerCase().trim()
-  const lead = await prisma.lead.findFirst({
+  const leads = await prisma.lead.findMany({
     where: { email: { equals: normalised, mode: 'insensitive' } },
     select: { workspaceId: true },
+    distinct: ['workspaceId'],
   })
-  return lead?.workspaceId ?? null
+  return leads.map((l) => l.workspaceId)
 }

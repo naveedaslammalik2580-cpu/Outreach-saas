@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
-import { getAllEmailLogs, createEmailLog } from '@/lib/db'
+import { getAllEmailLogs, createEmailLog, getUserById } from '@/lib/db'
+import { Role } from '@prisma/client'
 import { successResponse, errorResponse } from '@/lib/api/response'
 import { createEmailLogSchema } from '@/lib/api/validation'
 
@@ -10,8 +11,16 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     try {
       const { searchParams } = new URL(request.url)
       const limit = Math.min(parseInt(searchParams.get('limit') ?? '100', 10), 500)
-      const logs = await getAllEmailLogs(ctx.workspaceId, limit)
-      return successResponse(logs)
+      // M-06: accept a page param so clients can paginate without re-loading
+      // the first N records on every request.
+      const page = Math.max(1, parseInt(searchParams.get('page') ?? '1', 10) || 1)
+      const skip = (page - 1) * limit
+      const user = await getUserById(ctx.userId)
+      if (!user) return errorResponse('User not found', 404)
+      const sentById = user.role === Role.ADMIN ? undefined : ctx.userId
+      const leadId = searchParams.get('leadId') ?? undefined
+      const logs = await getAllEmailLogs(ctx.workspaceId, limit, skip, sentById, leadId)
+      return successResponse({ items: logs, pagination: { page, limit } })
     } catch {
       return errorResponse('Failed to fetch email logs', 500)
     }

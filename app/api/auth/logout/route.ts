@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { deleteRefreshToken } from '@/lib/auth/session'
+import { applySecurityHeaders } from '@/lib/security/headers'
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
@@ -23,10 +24,20 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       maxAge: 0,
       path: '/',
     })
+    response.cookies.set('csrf_token', '', {
+      httpOnly: false,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      maxAge: 0,
+      path: '/',
+    })
 
-    return response
+    // M-03: apply security headers consistently on all auth responses
+    return applySecurityHeaders(response)
   } catch (error) {
     console.error('[auth:logout]', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return applySecurityHeaders(
+      NextResponse.json({ error: 'Internal server error' }, { status: 500 }),
+    )
   }
 }

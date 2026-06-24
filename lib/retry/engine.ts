@@ -6,6 +6,7 @@ import {
   markRetrySuccess,
   markRetryFailed,
 } from '@/lib/db/retries'
+import { createDeadLetter } from '@/lib/db/deadLetters'
 import { sendEmail } from '@/lib/email/sender'
 import { shouldRetry, getNextRetryDate } from './backoff'
 
@@ -46,6 +47,14 @@ export async function scheduleFailedEmailRetries(): Promise<ScheduleRetriesResul
     const nextAttempt = existingRetries.length + 1
     if (!shouldRetry(nextAttempt)) {
       result.maxAttemptsReached++
+      // H-06: move exhausted emails to the dead-letter table so operators can
+      // inspect them instead of the record silently disappearing from retries.
+      const lastError = existingRetries.at(-1)?.error ?? 'Max retries exhausted'
+      await createDeadLetter({
+        emailLogId: log.id,
+        lastError,
+        attempts: existingRetries.length,
+      })
       continue
     }
 
@@ -79,13 +88,22 @@ export async function executePendingRetries(): Promise<ExecuteRetriesResult> {
       })
 
       if (!originalLog) {
-        await markRetryFailed(retry.id, 'Original email log not found')
+        // H-13: wrap markRetryFailed in its own try/catch so result.failed++ always runs
+        try {
+          await markRetryFailed(retry.id, 'Original email log not found')
+        } catch (markErr) {
+          console.error(`[retry:engine] markRetryFailed threw for retry ${retry.id}:`, markErr)
+        }
         result.failed++
         continue
       }
 
       if (!originalLog.senderAccountId) {
-        await markRetryFailed(retry.id, 'No sender account on original log')
+        try {
+          await markRetryFailed(retry.id, 'No sender account on original log')
+        } catch (markErr) {
+          console.error(`[retry:engine] markRetryFailed threw for retry ${retry.id}:`, markErr)
+        }
         result.failed++
         continue
       }
@@ -109,7 +127,13 @@ export async function executePendingRetries(): Promise<ExecuteRetriesResult> {
         result.succeeded++
       } else {
         const errorMsg = sendResult.error ?? 'Send failed'
-        await markRetryFailed(retry.id, errorMsg)
+
+        // H-13: guard so result.failed++ runs even if markRetryFailed throws
+        try {
+          await markRetryFailed(retry.id, errorMsg)
+        } catch (markErr) {
+          console.error(`[retry:engine] markRetryFailed threw for retry ${retry.id}:`, markErr)
+        }
         result.failed++
 
         const nextAttempt = retry.attemptNumber + 1
@@ -120,12 +144,25 @@ export async function executePendingRetries(): Promise<ExecuteRetriesResult> {
             scheduledAt: getNextRetryDate(nextAttempt),
           })
           if (rescheduled) result.rescheduled++
+        } else {
+          // H-06: all retry attempts exhausted — move to dead-letter queue
+          await createDeadLetter({
+            emailLogId: originalLog.id,
+            lastError: errorMsg,
+            attempts: retry.attemptNumber,
+          })
         }
       }
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : 'Unexpected error'
       console.error(`[retry:engine] Retry ${retry.id} failed:`, err)
-      await markRetryFailed(retry.id, errorMsg)
+
+      // H-13: nested try/catch so result.failed++ always executes
+      try {
+        await markRetryFailed(retry.id, errorMsg)
+      } catch (markErr) {
+        console.error(`[retry:engine] markRetryFailed threw for retry ${retry.id}:`, markErr)
+      }
       result.failed++
     }
   }

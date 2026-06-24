@@ -24,12 +24,19 @@ function requireSecret(name: string): string {
 const ACCESS_SECRET = requireSecret('JWT_ACCESS_SECRET')
 const REFRESH_SECRET = requireSecret('JWT_REFRESH_SECRET')
 
+// L-01: named constants so expiry changes propagate to all callers automatically
+export const ACCESS_TOKEN_TTL = '15m'
+export const REFRESH_TOKEN_TTL = '7d'
+// Numeric seconds used when setting maxAge on httpOnly cookies
+export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60
+export const REFRESH_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60
+
 export function generateAccessToken(payload: AccessTokenPayload): string {
-  return jwt.sign(payload, ACCESS_SECRET, { expiresIn: '15m' })
+  return jwt.sign(payload, ACCESS_SECRET, { expiresIn: ACCESS_TOKEN_TTL })
 }
 
 export function generateRefreshToken(payload: RefreshTokenPayload): string {
-  return jwt.sign(payload, REFRESH_SECRET, { expiresIn: '7d' })
+  return jwt.sign(payload, REFRESH_SECRET, { expiresIn: REFRESH_TOKEN_TTL })
 }
 
 export function verifyAccessToken(token: string): AccessTokenPayload | null {

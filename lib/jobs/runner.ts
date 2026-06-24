@@ -1,7 +1,17 @@
+import { acquireJobLock, releaseJobLock } from './lock'
 import type { JobResult, JobContext } from './types'
 
-const inFlight = new Set<string>()
-
+/**
+ * Distributed-safe job runner.
+ *
+ * Replaces the previous in-memory `inFlight` Set which only prevented
+ * concurrent runs on the *same* process. With multiple Azure App Service
+ * instances each process had its own Set, causing duplicate campaign sends.
+ *
+ * The DB-backed lock (JobLock table) ensures exactly one instance runs each
+ * named job at a time across the entire fleet. The lock TTL is 2 minutes;
+ * if a job crashes without releasing, the next tick can acquire it.
+ */
 export async function runJob(
   name: string,
   ctx: JobContext,
@@ -9,12 +19,19 @@ export async function runJob(
 ): Promise<JobResult> {
   const startedAt = new Date()
 
-  if (inFlight.has(name)) {
-    console.warn(`[job:${name}] Skipping tick — previous run still in flight`)
-    return { jobName: name, startedAt, finishedAt: startedAt, durationMs: 0, success: true, data: { skipped: 'in-flight' } }
+  const acquired = await acquireJobLock(name)
+  if (!acquired) {
+    console.warn(`[job:${name}] Skipping tick — another instance holds the lock`)
+    return {
+      jobName: name,
+      startedAt,
+      finishedAt: startedAt,
+      durationMs: 0,
+      success: true,
+      data: { skipped: 'lock-held' },
+    }
   }
 
-  inFlight.add(name)
   console.log(`[job:${name}] Starting — triggered by ${ctx.triggeredBy}`)
 
   try {
@@ -48,6 +65,6 @@ export async function runJob(
       error: message,
     }
   } finally {
-    inFlight.delete(name)
+    await releaseJobLock(name)
   }
 }

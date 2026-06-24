@@ -13,3 +13,6 @@ export * from './metrics'
 export * from './activity'
 export * from './retries'
 export * from './webhook-logs'
+// M-11: new modules added in Critical/High fix phase
+export * from './deadLetters'
+export * from './leadReplies'

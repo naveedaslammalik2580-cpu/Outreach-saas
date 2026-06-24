@@ -1,13 +1,23 @@
 import { NextResponse } from 'next/server'
 
+// M-01: Remove 'unsafe-eval' from production CSP — it enables eval() and
+// new Function() which are the primary XSS escalation primitives.
+// Next.js SWC does not require unsafe-eval in production builds.
+// 'unsafe-inline' is kept for script-src because Next.js inline hydration
+// scripts still need it until nonce-based CSP is adopted.
+const scriptSrc = process.env.NODE_ENV === 'production'
+  ? "'self' 'unsafe-inline'"
+  : "'self' 'unsafe-inline' 'unsafe-eval'"
+
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+  `script-src ${scriptSrc}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: https:",
   "font-src 'self'",
   "connect-src 'self'",
   "frame-ancestors 'none'",
+  ...(process.env.NODE_ENV === 'production' ? ["upgrade-insecure-requests"] : []),
 ].join('; ')
 
 export function getSecurityHeaders(): Record<string, string> {

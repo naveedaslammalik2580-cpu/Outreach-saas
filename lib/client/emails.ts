@@ -17,8 +17,9 @@ export interface EmailLog {
   createdAt: string
 }
 
-export function listEmails(limit = 100): Promise<ApiResponse<EmailLog[]>> {
-  return apiRequest<EmailLog[]>('GET', `${API_ROUTES.emails.list}?limit=${limit}`)
+export function listEmails(limit = 100, leadId?: string): Promise<ApiResponse<EmailLog[]>> {
+  const url = `${API_ROUTES.emails.list}?limit=${limit}${leadId ? `&leadId=${leadId}` : ''}`
+  return apiRequest<EmailLog[]>('GET', url)
 }
 
 export function getEmail(id: string): Promise<ApiResponse<EmailLog>> {

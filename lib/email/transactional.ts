@@ -1,4 +1,5 @@
 import { Resend } from 'resend'
+import { escapeHtml } from '@/lib/security/sanitiser'
 
 const FROM = () => process.env.RESEND_FROM_EMAIL ?? 'onboarding@resend.dev'
 
@@ -53,9 +54,10 @@ export async function sendPasswordResetEmail({
   resetUrl: string
   name: string
 }): Promise<void> {
+  const safeName = escapeHtml(name)
   const html = emailWrapper(`
     <h2 style="margin:0 0 8px;font-size:20px;color:#1a1a2e;">Reset your password</h2>
-    <p style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;">Hi ${name},</p>
+    <p style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;">Hi ${safeName},</p>
     <p style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;">
       Click the button below to reset your password. This link expires in <strong>1 hour</strong>.
     </p>
@@ -86,9 +88,10 @@ export async function sendVerificationEmail({
   verifyUrl: string
   name: string
 }): Promise<void> {
+  const safeName = escapeHtml(name)
   const html = emailWrapper(`
     <h2 style="margin:0 0 8px;font-size:20px;color:#1a1a2e;">Verify your email</h2>
-    <p style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;">Hi ${name}, welcome to Outreach!</p>
+    <p style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;">Hi ${safeName}, welcome to Outreach!</p>
     <p style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;">
       Click below to verify your email address and activate your account.
     </p>
@@ -119,11 +122,13 @@ export async function sendWelcomeEmail({
   workspaceName: string
 }): Promise<void> {
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'
+  const safeName = escapeHtml(name)
+  const safeWorkspaceName = escapeHtml(workspaceName)
 
   const html = emailWrapper(`
-    <h2 style="margin:0 0 8px;font-size:20px;color:#1a1a2e;">Welcome to Outreach, ${name}!</h2>
+    <h2 style="margin:0 0 8px;font-size:20px;color:#1a1a2e;">Welcome to Outreach, ${safeName}!</h2>
     <p style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;">
-      Your workspace <strong>${workspaceName}</strong> is ready. Here's how to get started:
+      Your workspace <strong>${safeWorkspaceName}</strong> is ready. Here's how to get started:
     </p>
     <table width="100%" cellpadding="0" cellspacing="0">
       <tr>
@@ -156,6 +161,7 @@ export async function sendWelcomeEmail({
   await getResend().emails.send({
     from: `Outreach <${FROM()}>`,
     to,
+    // Plain text subject — no HTML escaping needed
     subject: `Welcome to Outreach, ${name}!`,
     html,
     text,

@@ -13,4 +13,7 @@ export const prisma =
         : ['error'],
   })
 
-if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma
+// C-04: always cache on globalThis regardless of environment.
+// The previous guard `if (NODE_ENV !== 'production')` created a new PrismaClient
+// on every module import in production, exhausting the Supabase connection pool.
+globalForPrisma.prisma = prisma

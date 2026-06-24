@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { verifyAccessToken } from '@/lib/auth/jwt'
 import { consumeRateLimit } from '@/lib/security/rate-limiter'
 import { applySecurityHeaders } from '@/lib/security/headers'
+import { validateCsrfToken } from '@/lib/security/csrf'
+import { getOrCreateRequestId } from '@/lib/utils/request'
 
 export type AuthContext = {
   userId: string
@@ -18,24 +20,44 @@ type ProtectedHandler = (
   context: AuthContext,
 ) => Promise<NextResponse>
 
-function extractToken(request: NextRequest): string | null {
+const CSRF_SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+function extractToken(request: NextRequest): { token: string; fromBearer: boolean } | null {
   const authHeader = request.headers.get('authorization')
   if (authHeader?.startsWith('Bearer ')) {
-    return authHeader.slice(7)
+    return { token: authHeader.slice(7), fromBearer: true }
   }
-  return request.cookies.get('access_token')?.value ?? null
+  const cookieToken = request.cookies.get('access_token')?.value
+  if (cookieToken) return { token: cookieToken, fromBearer: false }
+  return null
 }
 
 export function withAuth(handler: ProtectedHandler) {
   return async (request: NextRequest): Promise<NextResponse> => {
-    const token = extractToken(request)
-    if (!token) {
-      return applySecurityHeaders(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+    // L-06: generate or propagate a correlation ID so all log lines for this
+    // request can be grouped in Sentry / Azure Monitor by X-Request-ID.
+    const requestId = getOrCreateRequestId(request)
+
+    const withId = (res: NextResponse): NextResponse => {
+      res.headers.set('X-Request-ID', requestId)
+      return applySecurityHeaders(res)
     }
 
-    const payload = verifyAccessToken(token)
+    const extracted = extractToken(request)
+    if (!extracted) {
+      return withId(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+    }
+
+    const payload = verifyAccessToken(extracted.token)
     if (!payload) {
-      return applySecurityHeaders(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+      return withId(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+    }
+
+    // H-09: validate CSRF token for cookie-authenticated, state-mutating requests.
+    if (!extracted.fromBearer && !CSRF_SAFE_METHODS.has(request.method)) {
+      if (!validateCsrfToken(request)) {
+        return withId(NextResponse.json({ error: 'Invalid CSRF token' }, { status: 403 }))
+      }
     }
 
     const rl = await consumeRateLimit('api', payload.userId)
@@ -43,7 +65,7 @@ export function withAuth(handler: ProtectedHandler) {
       const retryAfter = Math.ceil(rl.msBeforeNext / 1000)
       const res = NextResponse.json({ error: 'Too many requests' }, { status: 429 })
       res.headers.set('Retry-After', String(retryAfter))
-      return applySecurityHeaders(res)
+      return withId(res)
     }
 
     const result = await handler(request, {
@@ -52,6 +74,6 @@ export function withAuth(handler: ProtectedHandler) {
       email: payload.email,
     })
 
-    return applySecurityHeaders(result)
+    return withId(result)
   }
 }

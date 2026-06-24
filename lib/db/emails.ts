@@ -56,12 +56,25 @@ export async function getEmailLogsByCampaign(campaignId: string) {
   }
 }
 
-export async function getAllEmailLogs(workspaceId: string, limit = 100) {
+// M-06 / L-05: add skip so callers can paginate through logs without
+// reloading from the beginning each time.
+export async function getAllEmailLogs(
+  workspaceId: string,
+  limit = 100,
+  skip = 0,
+  sentById?: string,
+  leadId?: string,
+) {
   try {
     return await prisma.emailLog.findMany({
-      where: { sentBy: { workspaceId } },
+      where: {
+        sentBy: { workspaceId },
+        ...(sentById && { sentById }),
+        ...(leadId && { leadId }),
+      },
       orderBy: { createdAt: 'desc' },
       take: limit,
+      skip,
     })
   } catch (error) {
     console.error('[emails:getAllEmailLogs]', error)
@@ -170,23 +183,29 @@ export async function markEmailOpenedByProviderMessageId(providerMessageId: stri
   if (!normalized) return
 
   try {
-    const result = await prisma.emailLog.updateMany({
-      where: { providerMessageId: normalized, openedAt: null },
-      data: { status: 'OPENED', openedAt: new Date() },
-    })
-
-    if (result.count > 0) {
-      const log = await prisma.emailLog.findFirst({
-        where: { providerMessageId: normalized },
-        select: { campaignId: true },
+    // C-09: wrap the three writes in a single transaction to prevent double-counting.
+    // Previously: updateMany → findFirst → campaign.update ran as separate operations.
+    // Under concurrent webhook delivery the same open event could increment the
+    // campaign counter twice if two requests raced past the updateMany guard.
+    await prisma.$transaction(async (tx) => {
+      const result = await tx.emailLog.updateMany({
+        where: { providerMessageId: normalized, openedAt: null },
+        data: { status: 'OPENED', openedAt: new Date() },
       })
-      if (log?.campaignId) {
-        await prisma.campaign.update({
-          where: { id: log.campaignId },
-          data: { opened: { increment: 1 } },
+
+      if (result.count > 0) {
+        const log = await tx.emailLog.findFirst({
+          where: { providerMessageId: normalized },
+          select: { campaignId: true },
         })
+        if (log?.campaignId) {
+          await tx.campaign.update({
+            where: { id: log.campaignId },
+            data: { opened: { increment: 1 } },
+          })
+        }
       }
-    }
+    })
   } catch (error) {
     console.error('[emails:markEmailOpenedByProviderMessageId]', error)
   }

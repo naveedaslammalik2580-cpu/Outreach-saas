@@ -42,11 +42,8 @@
   ],
   "exclude": [
     "node_modules",
-    "mnt",
-    "outreach-dashboard",
-    "page.tsx",
-    "auth.ts",
-    "route.ts",
-    "seed.ts"
+    ".next",
+    "prisma/seed.ts",
+    "mnt"
   ]
 }

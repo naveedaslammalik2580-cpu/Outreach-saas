@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import crypto from 'crypto'
-import { suppressAddress, resolveWorkspaceForEmail } from '@/lib/email/suppression'
+import { suppressAddress, resolveWorkspacesForEmail } from '@/lib/email/suppression'
 import { verifyResendWebhook } from '@/lib/webhooks/verifyResend'
 import { markEmailOpenedByProviderMessageId } from '@/lib/db/emails'
+import { consumeRateLimit } from '@/lib/security/rate-limiter'
 
 // ─── Signature verification ───────────────────────────────────────────────────
 
@@ -112,6 +113,17 @@ async function handleOpenEvent(provider: string | null, payload: unknown): Promi
 // ─── Route handler ────────────────────────────────────────────────────────────
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  // H-14: rate-limit per IP to prevent webhook endpoint abuse.
+  // Legitimate providers send one event per delivery; burst throttling protects the DB.
+  const ip =
+    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
+    request.headers.get('x-real-ip') ??
+    'unknown'
+  const rl = await consumeRateLimit('webhook', ip)
+  if (!rl.allowed) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+  }
+
   const provider = request.nextUrl.searchParams.get('provider')
 
   // Always read raw body first — needed for Resend signature verification
@@ -171,19 +183,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // ── Suppress + flag lead ─────────────────────────────────────────────────
   // Processing errors must not return non-2xx — providers would retry endlessly
   try {
-    const workspaceId = await resolveWorkspaceForEmail(email)
+    // After C-11 the same email can belong to multiple workspaces — suppress in all of them.
+    const workspaceIds = await resolveWorkspacesForEmail(email)
 
-    if (!workspaceId) {
+    if (workspaceIds.length === 0) {
       console.warn(`[webhook/email] No workspace found for ${email} (${rawEventType}) — cannot suppress`)
       return NextResponse.json({ ok: true, noWorkspace: true })
     }
 
-    const result = await suppressAddress(email, reason, workspaceId)
-
-    console.info(
-      `[webhook/email] ${provider} ${rawEventType} → suppressed ${email}`,
-      { workspaceId, leadUpdated: result.leadUpdated, alreadyExisted: result.alreadyExisted },
-    )
+    for (const workspaceId of workspaceIds) {
+      const result = await suppressAddress(email, reason, workspaceId)
+      console.info(
+        `[webhook/email] ${provider} ${rawEventType} → suppressed ${email}`,
+        { workspaceId, leadUpdated: result.leadUpdated, alreadyExisted: result.alreadyExisted },
+      )
+    }
   } catch (err) {
     // Log but acknowledge — the provider shouldn't retry our DB errors
     console.error('[webhook/email] Failed to suppress address:', email, err)

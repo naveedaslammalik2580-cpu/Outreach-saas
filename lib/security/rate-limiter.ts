@@ -1,10 +1,12 @@
 import { RateLimiterMemory, RateLimiterRes } from 'rate-limiter-flexible'
+import { prisma } from '@/lib/db/client'
 
-const authLimiter = new RateLimiterMemory({
-  points: 10,
-  duration: 60,
-  blockDuration: 300,
-})
+// ---------------------------------------------------------------------------
+// In-memory limiters — high-throughput, non-security-critical paths.
+// These are acceptable as in-memory because a single blocked request is not
+// a security regression (the api/webhook limiters protect server resources,
+// not credentials), and the short windows mean cross-instance skew is tolerable.
+// ---------------------------------------------------------------------------
 
 const apiLimiter = new RateLimiterMemory({
   points: 120,
@@ -24,21 +26,100 @@ const webhookLimiter = new RateLimiterMemory({
   blockDuration: 60,
 })
 
-const passwordResetLimiter = new RateLimiterMemory({
-  points: 3,
-  duration: 900,
-  blockDuration: 900,
-})
+// ---------------------------------------------------------------------------
+// DB-backed limiters — security-critical paths (auth, password-reset).
+// H-02: in-memory limiters don't survive across Azure App Service instances;
+// credential-stuffing attacks would bypass per-process counters entirely.
+// These use the RateLimit Prisma model so state is shared across all instances.
+// ---------------------------------------------------------------------------
 
-const limiters = {
-  auth: authLimiter,
+type DbLimiterConfig = {
+  points: number
+  durationSec: number
+  blockDurationSec: number
+}
+
+const DB_LIMITER_CONFIGS: Record<string, DbLimiterConfig> = {
+  auth: { points: 10, durationSec: 60, blockDurationSec: 300 },
+  'password-reset': { points: 3, durationSec: 900, blockDurationSec: 900 },
+}
+
+async function consumeDbRateLimit(
+  limiterName: string,
+  subject: string,
+): Promise<RateLimitResult> {
+  const config = DB_LIMITER_CONFIGS[limiterName]
+  if (!config) {
+    return { allowed: false, remainingPoints: 0, msBeforeNext: 60_000 }
+  }
+
+  const key = `${limiterName}:${subject}`
+  const now = new Date()
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const existing = await tx.rateLimit.findUnique({ where: { key } })
+
+      // Window expired or record doesn't exist — start fresh
+      if (!existing || existing.resetAt < now) {
+        const resetAt = new Date(now.getTime() + config.durationSec * 1000)
+        await tx.rateLimit.upsert({
+          where: { key },
+          create: { key, points: 1, resetAt },
+          update: { points: 1, resetAt },
+        })
+        return {
+          allowed: true,
+          remainingPoints: config.points - 1,
+          msBeforeNext: 0,
+        }
+      }
+
+      const msBeforeNext = existing.resetAt.getTime() - now.getTime()
+
+      // Already blocked
+      if (existing.points >= config.points) {
+        return { allowed: false, remainingPoints: 0, msBeforeNext }
+      }
+
+      // Consume one point
+      const updated = await tx.rateLimit.update({
+        where: { key },
+        data: { points: { increment: 1 } },
+        select: { points: true },
+      })
+
+      const remaining = config.points - updated.points
+
+      // First time hitting the limit: extend resetAt by blockDuration
+      if (updated.points >= config.points) {
+        await tx.rateLimit.update({
+          where: { key },
+          data: { resetAt: new Date(now.getTime() + config.blockDurationSec * 1000) },
+        })
+        return { allowed: true, remainingPoints: 0, msBeforeNext: config.blockDurationSec * 1000 }
+      }
+
+      return { allowed: true, remainingPoints: remaining, msBeforeNext }
+    })
+  } catch (err) {
+    console.error(`[rate-limiter:db] key=${key}`, err)
+    // Fail open so a DB outage doesn't lock all users out
+    return { allowed: true, remainingPoints: 0, msBeforeNext: 0 }
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+const IN_MEMORY_LIMITERS = {
   api: apiLimiter,
   'email-send': emailSendLimiter,
   webhook: webhookLimiter,
-  'password-reset': passwordResetLimiter,
 } as const
 
-export type LimiterName = keyof typeof limiters
+const DB_LIMITER_NAMES = new Set(Object.keys(DB_LIMITER_CONFIGS))
+
+export type LimiterName = 'auth' | 'api' | 'email-send' | 'webhook' | 'password-reset'
 
 export interface RateLimitResult {
   allowed: boolean
@@ -47,8 +128,17 @@ export interface RateLimitResult {
 }
 
 export async function consumeRateLimit(name: LimiterName, key: string): Promise<RateLimitResult> {
+  if (DB_LIMITER_NAMES.has(name)) {
+    return consumeDbRateLimit(name, key)
+  }
+
+  const limiter = IN_MEMORY_LIMITERS[name as keyof typeof IN_MEMORY_LIMITERS]
+  if (!limiter) {
+    return { allowed: false, remainingPoints: 0, msBeforeNext: 60_000 }
+  }
+
   try {
-    const res = await limiters[name].consume(key)
+    const res = await limiter.consume(key)
     return {
       allowed: true,
       remainingPoints: res.remainingPoints,
@@ -62,6 +152,6 @@ export async function consumeRateLimit(name: LimiterName, key: string): Promise<
         msBeforeNext: err.msBeforeNext,
       }
     }
-    return { allowed: false, remainingPoints: 0, msBeforeNext: 60000 }
+    return { allowed: false, remainingPoints: 0, msBeforeNext: 60_000 }
   }
 }
