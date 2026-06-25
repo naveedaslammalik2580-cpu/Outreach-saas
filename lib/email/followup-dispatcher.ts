@@ -99,6 +99,17 @@ export async function dispatchDueFollowUps(workspaceId: string): Promise<FollowU
       }
     } else {
       result.failed++
+      try {
+        await prisma.followUp.update({
+          where: { id: followUp.id },
+          data: { done: true, completedAt: new Date() },
+        })
+      } catch (updateErr) {
+        console.error(
+          `[followup-dispatcher] Send failed and could not mark followUp ${followUp.id} done:`,
+          updateErr,
+        )
+      }
     }
   }
 

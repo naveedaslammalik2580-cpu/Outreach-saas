@@ -109,15 +109,13 @@ export async function dispatchCampaign(
         })
       } else {
         result.failed++
-        if (
+        const isBounce =
           sendResult.error?.includes('bounce') ||
           sendResult.error?.includes('invalid')
-        ) {
-          await prisma.campaignLead.update({
-            where: { id: cl.id },
-            data: { status: 'BOUNCED' },
-          })
-        }
+        await prisma.campaignLead.update({
+          where: { id: cl.id },
+          data: { status: isBounce ? 'BOUNCED' : 'FAILED' },
+        })
       }
     }),
   )

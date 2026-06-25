@@ -31,7 +31,7 @@ export async function scheduleFailedEmailRetries(): Promise<ScheduleRetriesResul
   }
 
   const failedLogs = await prisma.emailLog.findMany({
-    where: { status: 'FAILED' },
+    where: { status: 'FAILED', campaignId: null },
     select: { id: true },
   })
 

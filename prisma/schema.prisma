@@ -40,6 +40,7 @@ enum CampaignLeadStatus {
   REPLIED
   UNSUBSCRIBED
   BOUNCED
+  FAILED
 }
 
 enum EmailStatus {
