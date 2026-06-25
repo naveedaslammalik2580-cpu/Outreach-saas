@@ -12,7 +12,6 @@ export interface EmailLog {
   senderAccountId?: string
   sentById?: string
   sentBy?: { name: string }
-  sentAt?: string
   openedAt?: string
   repliedAt?: string
   bouncedAt?: string

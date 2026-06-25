@@ -143,7 +143,7 @@ export default function CampaignDetailPage() {
                         <td className="py-2.5 pr-4 text-[#f0f0f8] truncate max-w-[180px]">{e.subject}</td>
                         <td className="py-2.5 pr-4">{emailStatusBadge(e.status)}</td>
                         <td className="py-2.5 text-muted text-xs font-mono">
-                          {e.sentAt ? format(new Date(e.sentAt), 'MMM d, HH:mm') : '—'}
+                          {format(new Date(e.createdAt), 'MMM d, HH:mm')}
                         </td>
                       </tr>
                     ))}

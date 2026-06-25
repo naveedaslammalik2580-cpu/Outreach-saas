@@ -58,7 +58,7 @@ export default function EmailsPage() {
     to: <span className="text-accent font-mono text-xs">{e.to}</span>,
     subject: <span className="truncate max-w-[200px] block">{e.subject}</span>,
     status: emailStatusBadge(e.status),
-    sentAt: e.sentAt ? format(new Date(e.sentAt), 'MMM d, HH:mm') : '—',
+    sentAt: format(new Date(e.createdAt), 'MMM d, HH:mm'),
   })) as Record<string, unknown>[]
 
   return (
