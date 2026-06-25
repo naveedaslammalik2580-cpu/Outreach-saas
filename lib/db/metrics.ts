@@ -4,7 +4,7 @@ import type { UserMetrics, AdminMetrics } from './types'
 
 export async function getUserMetrics(userId: string, workspaceId: string): Promise<UserMetrics> {
   const totalLeads = await prisma.lead.count({ where: { ownerId: userId, workspaceId } })
-  const totalEmailsSent = await prisma.emailLog.count({ where: { sentById: userId } })
+  const totalEmailsSent = await prisma.emailLog.count({ where: { sentById: userId, status: { not: 'FAILED' } } })
 
   const opened = await prisma.emailLog.count({
     where: { sentById: userId, openedAt: { not: null } },
@@ -63,7 +63,7 @@ export async function getAdminMetrics(workspaceId: string): Promise<AdminMetrics
   const totalLeads = await prisma.lead.count({ where: { workspaceId } })
   const totalUsers = await prisma.user.count({ where: { workspaceId } })
   const totalEmailsSent = await prisma.emailLog.count({
-    where: { sentBy: { workspaceId } },
+    where: { sentBy: { workspaceId }, status: { not: 'FAILED' } },
   })
 
   const opened = await prisma.emailLog.count({
