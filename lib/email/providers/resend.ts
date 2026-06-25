@@ -5,7 +5,7 @@ export type { ProviderSendOptions, ProviderSendResult }
 
 let _resend: Resend | null = null
 
-function getResend(): Resend {
+export function getResend(): Resend {
   const key = process.env.RESEND_API_KEY
   if (!key) throw new Error('RESEND_API_KEY is not configured')
   if (!_resend) _resend = new Resend(key)

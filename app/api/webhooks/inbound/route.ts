@@ -3,6 +3,9 @@ import { prisma } from '@/lib/db/client'
 import { markLeadReplied } from '@/lib/db/leads'
 import { createLeadReplyIdempotent } from '@/lib/db/leadReplies'
 import { verifyResendWebhook } from '@/lib/webhooks/verifyResend'
+import { markEmailReplied } from '@/lib/db/emails'
+import { normalizeProviderMessageId } from '@/lib/email/messageId'
+import { getResend } from '@/lib/email/providers/resend'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -185,12 +188,29 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ ok: true, noMatch: true })
     }
 
-    const bodyText = emailId
-      ? sanitizeBodyText(
-          typeof data.text === 'string' ? data.text : undefined,
-          typeof data.html === 'string' ? data.html : undefined,
-        )
-      : ''
+    // BUG 1 FIX: Resend's inbound webhook delivers only metadata — text/html are
+    // never in the payload. Fetch the real body via the Received Emails API.
+    let fetchedText: string | undefined
+    let fetchedHtml: string | undefined
+    if (emailId) {
+      try {
+        const { data: received, error } = await getResend().emails.receiving.get(emailId)
+        if (error) {
+          console.warn('[webhook/inbound] Resend body fetch error:', error.message)
+        } else if (received) {
+          fetchedText = received.text ?? undefined
+          fetchedHtml = received.html ?? undefined
+        }
+      } catch (err) {
+        console.warn('[webhook/inbound] Resend receiving.get threw:', err)
+        // Body unavailable — reply is still recorded; bodyText will be empty
+      }
+    }
+    const bodyText = sanitizeBodyText(fetchedText, fetchedHtml)
+
+    // BUG 2 FIX: normalise In-Reply-To once here; the per-lead EmailLog lookup uses it below.
+    const inReplyTo = normalizeProviderMessageId(data.headers?.['in-reply-to'])
+
     const subject = typeof data.subject === 'string' ? data.subject : null
     const receivedAt = payload.created_at ? new Date(payload.created_at) : new Date()
 
@@ -202,6 +222,22 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           `[webhook/inbound] Flagged lead ${lead.firstName} ${lead.lastName} (${fromEmail}) in workspace ${lead.workspaceId}`,
           { leadId: lead.id, stage: updated.stage },
         )
+      }
+
+      // 9b. Mark the originating EmailLog REPLIED when In-Reply-To matches a sent
+      //     email's providerMessageId. No-op if header absent or no match found.
+      if (inReplyTo) {
+        try {
+          const emailLog = await prisma.emailLog.findFirst({
+            where: { leadId: lead.id, providerMessageId: inReplyTo },
+            select: { id: true },
+          })
+          if (emailLog) {
+            await markEmailReplied(emailLog.id)
+          }
+        } catch (err) {
+          console.warn('[webhook/inbound] markEmailReplied lookup failed for lead', lead.id, err)
+        }
       }
 
       // 10. Store plain-text reply body per workspace (idempotent on providerMessageId).
