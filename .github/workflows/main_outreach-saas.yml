@@ -19,7 +19,16 @@ jobs:
 
       - name: Zip source for deployment
         run: |
-          zip -r release.zip . -x ".git/*" ".github/*" "node_modules/*" ".next/*"
+          # Exclusions mirror .gitignore. Secrets (.env, .env.*, *.pem) are
+          # excluded explicitly: they are git-ignored so a clean checkout has
+          # none, but the archive must not pick one up if a step ever creates it.
+          # .env.example is intentionally dropped too — it is not needed at runtime.
+          zip -r release.zip . \
+            -x ".git/*" ".github/*" \
+               ".env" ".env.*" "*.pem" \
+               "node_modules/*" ".next/*" "out/*" "build/*" "dist/*" \
+               "coverage/*" ".turbo/*" ".eslintcache" "*.tsbuildinfo" \
+               "*.log" "npm-debug.log*" ".DS_Store" "release.zip"
 
       - name: Login to Azure
         uses: azure/login@v2
