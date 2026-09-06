@@ -9,6 +9,11 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<string | null>
   logout: () => Promise<void>
   isAdmin: boolean
+  /**
+   * Development-only: swaps the signed-in demo user between roles so admin and
+   * non-admin UI can both be exercised. A no-op unless mock mode is active.
+   */
+  devSwitchRole: (role: 'ADMIN' | 'USER') => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -36,10 +41,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await clientLogout()
   }, [])
 
+  const devSwitchRole = useCallback(async (role: 'ADMIN' | 'USER') => {
+    // Inline guard (not isMockMode()) so both reads are the build-time-inlined
+    // literals, making this statically false in production. The mock chunk is
+    // still emitted by webpack but is never loaded — see lib/client/http.ts.
+    if (
+      process.env.NODE_ENV === 'production' ||
+      process.env.NEXT_PUBLIC_MOCK_MODE !== 'true'
+    ) {
+      return
+    }
+    const { signInAsRole } = await import('@/lib/mock/store')
+    signInAsRole(role)
+    const { user: u } = await getMe()
+    setUser(u)
+  }, [])
+
   const isAdmin = user?.role === 'ADMIN'
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, isAdmin }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, isAdmin, devSwitchRole }}>
       {children}
     </AuthContext.Provider>
   )

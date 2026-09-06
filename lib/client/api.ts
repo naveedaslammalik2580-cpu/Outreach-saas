@@ -1,4 +1,5 @@
 import { API_ROUTES } from '@/lib/api/routes'
+import { clientFetch } from './http'
 
 export interface ApiResponse<T> {
   data: T | null
@@ -58,7 +59,7 @@ async function doRequest(
     if (csrf) headers['x-csrf-token'] = csrf
   }
 
-  return fetch(path, {
+  return clientFetch(path, {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -68,7 +69,7 @@ async function doRequest(
 
 async function attemptRefresh(): Promise<boolean> {
   try {
-    const res = await fetch(API_ROUTES.auth.refresh, {
+    const res = await clientFetch(API_ROUTES.auth.refresh, {
       method: 'POST',
       credentials: 'include',
     })

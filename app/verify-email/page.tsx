@@ -1,5 +1,6 @@
 'use client'
 
+import { clientFetch } from '@/lib/client/http'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -26,7 +27,7 @@ function VerifyEmailContent() {
 
     const verify = async () => {
       try {
-        const res = await fetch(`${API_ROUTES.auth.verifyEmail}?token=${token}`, {
+        const res = await clientFetch(`${API_ROUTES.auth.verifyEmail}?token=${token}`, {
           credentials: 'include',
         })
         const json = (await res.json()) as { success?: boolean; message?: string; error?: string }

@@ -1,5 +1,6 @@
 'use client'
 
+import { clientFetch } from '@/lib/client/http'
 import { useState } from 'react'
 import { formatDistanceToNow } from 'date-fns'
 import useSWR from 'swr'
@@ -38,7 +39,7 @@ export default function RepliesPage() {
   async function handleMarkQualified(lead: Lead) {
     // Mark replied first (idempotent) then we'd set stage = MEETING.
     // We do this via two calls: mark-replied (already done) + a PATCH to set stage.
-    const res = await fetch(`/api/leads/${lead.id}`, {
+    const res = await clientFetch(`/api/leads/${lead.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
