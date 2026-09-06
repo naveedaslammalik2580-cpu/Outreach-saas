@@ -1,6 +1,15 @@
 import { PrismaClient, Role, Plan, Stage, CampaignStatus, CampaignLeadStatus, EmailStatus, WarmupStatus } from '@prisma/client'
 import bcrypt from 'bcryptjs'
 
+// Mutating operation: require both database access and a seed-specific opt-in.
+if (
+  process.env.ALLOW_DATABASE_SEED !== 'true' ||
+  process.env.DATABASE_OPERATIONS_ENABLED !== 'true'
+) {
+  console.error('[safety] Database seeding is disabled')
+  process.exit(1)
+}
+
 const prisma = new PrismaClient()
 
 const now = new Date()

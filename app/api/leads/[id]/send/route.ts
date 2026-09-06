@@ -11,6 +11,10 @@ import {
   notFoundResponse,
   forbiddenResponse,
 } from '@/lib/api/response'
+import {
+  EMAIL_DELIVERY_DISABLED_MESSAGE,
+  isEmailDeliveryEnabled,
+} from '@/lib/safety/controls'
 
 const bodySchema = z.object({
   senderAccountId: z.string().uuid(),
@@ -22,6 +26,10 @@ export async function POST(
   request: NextRequest,
   { params }: { params: { id: string } },
 ): Promise<NextResponse> {
+  if (!isEmailDeliveryEnabled()) {
+    return errorResponse(EMAIL_DELIVERY_DISABLED_MESSAGE, 503)
+  }
+
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
       const lead = await getLeadById(params.id)

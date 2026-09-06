@@ -1,11 +1,17 @@
 import { Resend } from 'resend'
 import type { ProviderSendOptions, ProviderSendResult } from './brevo'
+import {
+  EMAIL_DELIVERY_DISABLED_MESSAGE,
+  assertEmailDeliveryEnabled,
+  isEmailDeliveryEnabled,
+} from '@/lib/safety/controls'
 
 export type { ProviderSendOptions, ProviderSendResult }
 
 let _resend: Resend | null = null
 
 export function getResend(): Resend {
+  assertEmailDeliveryEnabled()
   const key = process.env.RESEND_API_KEY
   if (!key) throw new Error('RESEND_API_KEY is not configured')
   if (!_resend) _resend = new Resend(key)
@@ -13,6 +19,10 @@ export function getResend(): Resend {
 }
 
 export async function sendViaResend(opts: ProviderSendOptions): Promise<ProviderSendResult> {
+  if (!isEmailDeliveryEnabled()) {
+    return { success: false, error: EMAIL_DELIVERY_DISABLED_MESSAGE }
+  }
+
   try {
     const { data, error } = await getResend().emails.send({
       from: opts.from,

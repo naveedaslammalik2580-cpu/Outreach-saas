@@ -20,6 +20,15 @@
 import 'dotenv/config'
 import { PrismaClient } from '@prisma/client'
 
+// External and mutating: require deliberate opt-in before PrismaClient is created.
+if (
+  process.env.ALLOW_EXTERNAL_DIAGNOSTICS !== 'true' ||
+  process.env.DATABASE_OPERATIONS_ENABLED !== 'true'
+) {
+  console.error('[safety] External database/webhook diagnostics are disabled')
+  process.exit(1)
+}
+
 const prisma = new PrismaClient()
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'
 const WEBHOOK_URL = `${BASE_URL}/api/webhooks/email?provider=resend`

@@ -1,9 +1,11 @@
 import { Resend } from 'resend'
 import { escapeHtml } from '@/lib/security/sanitiser'
+import { assertEmailDeliveryEnabled } from '@/lib/safety/controls'
 
 const FROM = () => process.env.RESEND_FROM_EMAIL ?? 'onboarding@resend.dev'
 
 function getResend(): Resend {
+  assertEmailDeliveryEnabled()
   const key = process.env.RESEND_API_KEY
   if (!key) throw new Error('RESEND_API_KEY is not configured')
   return new Resend(key)

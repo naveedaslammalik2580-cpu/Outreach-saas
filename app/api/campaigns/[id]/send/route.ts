@@ -5,11 +5,19 @@ import { getCampaignById, createActivity } from '@/lib/db'
 import { dispatchCampaign } from '@/lib/email/dispatcher'
 import { successResponse, errorResponse, notFoundResponse, forbiddenResponse } from '@/lib/api/response'
 import { consumeRateLimit } from '@/lib/security/rate-limiter'
+import {
+  EMAIL_DELIVERY_DISABLED_MESSAGE,
+  isEmailDeliveryEnabled,
+} from '@/lib/safety/controls'
 
 export async function POST(
   request: NextRequest,
   { params }: { params: { id: string } },
 ): Promise<NextResponse> {
+  if (!isEmailDeliveryEnabled()) {
+    return errorResponse(EMAIL_DELIVERY_DISABLED_MESSAGE, 503)
+  }
+
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
       const rl = await consumeRateLimit('email-send', ctx.userId)

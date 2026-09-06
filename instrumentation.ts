@@ -10,6 +10,6 @@ export async function register() {
     validateEnv()
 
     const { initializeJobs } = await import('./lib/jobs/init')
-    initializeJobs()
+    await initializeJobs()
   }
 }

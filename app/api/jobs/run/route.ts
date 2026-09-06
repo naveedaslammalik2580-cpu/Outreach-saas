@@ -11,12 +11,20 @@ import { retryEmailsJob } from '@/lib/jobs/retry-emails'
 import { successResponse, errorResponse, forbiddenResponse } from '@/lib/api/response'
 import { z } from 'zod'
 import type { JobContext } from '@/lib/jobs/types'
+import {
+  BACKGROUND_JOBS_DISABLED_MESSAGE,
+  isBackgroundJobsEnabled,
+} from '@/lib/safety/controls'
 
 const jobSchema = z.object({
   job: z.enum(['send-campaigns', 'send-followups', 'reset-daily', 'warmup-checker', 'retry-emails']),
 })
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  if (!isBackgroundJobsEnabled()) {
+    return errorResponse(BACKGROUND_JOBS_DISABLED_MESSAGE, 503)
+  }
+
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
       const user = await getUserById(ctx.userId)

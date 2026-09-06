@@ -10,9 +10,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "db:push": "prisma db push",
-    "db:migrate": "prisma migrate dev",
-    "db:studio": "prisma studio",
+    "db:push": "node scripts/require-capability.cjs DATABASE_OPERATIONS_ENABLED && prisma db push",
+    "db:migrate": "node scripts/require-capability.cjs DATABASE_OPERATIONS_ENABLED && prisma migrate dev",
+    "db:studio": "node scripts/require-capability.cjs DATABASE_OPERATIONS_ENABLED && prisma studio",
     "postinstall": "prisma generate"
   },
   "dependencies": {

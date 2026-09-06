@@ -1,3 +1,8 @@
+import {
+  EMAIL_DELIVERY_DISABLED_MESSAGE,
+  isEmailDeliveryEnabled,
+} from '@/lib/safety/controls'
+
 export interface ProviderSendOptions {
   to: string
   from: string
@@ -20,6 +25,10 @@ function getApiKey(): string {
 }
 
 export async function sendViaBrevo(opts: ProviderSendOptions): Promise<ProviderSendResult> {
+  if (!isEmailDeliveryEnabled()) {
+    return { success: false, error: EMAIL_DELIVERY_DISABLED_MESSAGE }
+  }
+
   try {
     const apiKey = getApiKey()
 

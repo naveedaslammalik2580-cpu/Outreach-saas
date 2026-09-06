@@ -1,5 +1,9 @@
 import { acquireJobLock, releaseJobLock } from './lock'
 import type { JobResult, JobContext } from './types'
+import {
+  BACKGROUND_JOBS_DISABLED_MESSAGE,
+  isBackgroundJobsEnabled,
+} from '@/lib/safety/controls'
 
 /**
  * Distributed-safe job runner.
@@ -18,6 +22,17 @@ export async function runJob(
   fn: (ctx: JobContext) => Promise<Record<string, unknown>>,
 ): Promise<JobResult> {
   const startedAt = new Date()
+
+  if (!isBackgroundJobsEnabled()) {
+    return {
+      jobName: name,
+      startedAt,
+      finishedAt: startedAt,
+      durationMs: 0,
+      success: false,
+      error: BACKGROUND_JOBS_DISABLED_MESSAGE,
+    }
+  }
 
   const acquired = await acquireJobLock(name)
   if (!acquired) {

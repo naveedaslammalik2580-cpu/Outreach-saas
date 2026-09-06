@@ -5,6 +5,10 @@ import { renderTemplate, buildLeadVariables } from './renderer'
 import { sendEmail as dispatchEmail } from './sendEmail'
 import { normalizeProviderMessageId } from './messageId'
 import type { Provider } from './sendEmail'
+import {
+  EMAIL_DELIVERY_DISABLED_MESSAGE,
+  isEmailDeliveryEnabled,
+} from '@/lib/safety/controls'
 
 export type SendEmailOptions = {
   to: string
@@ -31,6 +35,10 @@ const FREE_PROVIDER_DOMAINS = new Set([
 ])
 
 export async function sendEmail(options: SendEmailOptions): Promise<SendEmailResult> {
+  if (!isEmailDeliveryEnabled()) {
+    return { success: false, error: EMAIL_DELIVERY_DISABLED_MESSAGE }
+  }
+
   const { to, senderAccountId, subject, body, leadId, sentById, campaignId, variables = {} } =
     options
 

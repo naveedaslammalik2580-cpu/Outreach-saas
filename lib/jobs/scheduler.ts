@@ -1,4 +1,5 @@
 import cron from 'node-cron'
+import { BACKGROUND_JOBS_DISABLED_MESSAGE, isBackgroundJobsEnabled } from '@/lib/safety/controls'
 import { sendCampaignsJob } from './send-campaigns'
 import { sendFollowUpsJob } from './send-followups'
 import { resetDailyLimitsJob } from './reset-daily-limits'
@@ -13,6 +14,11 @@ const globalForCron = globalThis as unknown as {
 const CRON_CTX: JobContext = { triggeredBy: 'cron' }
 
 export function startScheduler(): void {
+  if (!isBackgroundJobsEnabled()) {
+    console.info(BACKGROUND_JOBS_DISABLED_MESSAGE)
+    return
+  }
+
   if (globalForCron.cronRegistered) {
     console.log('[scheduler] Already registered — skipping')
     return
