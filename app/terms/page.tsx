@@ -17,12 +17,12 @@ export default function TermsPage() {
 
           <section>
             <h2 className="text-base font-bold text-[#f0f0f8] mb-3">1. Acceptance of Terms</h2>
-            <p>By accessing or using Outreach ("the Service"), you agree to be bound by these Terms of Service. If you do not agree to these terms, you may not use the Service. These terms apply to all users, including free and paid subscribers.</p>
+            <p>By accessing or using Outreach (“the Service”), you agree to be bound by these Terms of Service. If you do not agree to these terms, you may not use the Service. These terms apply to all users, including free and paid subscribers.</p>
           </section>
 
           <section>
             <h2 className="text-base font-bold text-[#f0f0f8] mb-3">2. Description of Service</h2>
-            <p>Outreach is a SaaS platform for managing email outreach campaigns, leads, follow-ups, and sender accounts. Features include campaign management, email scheduling, template management, and analytics. The Service is provided on an "as-is" basis and features may change over time.</p>
+            <p>Outreach is a SaaS platform for managing email outreach campaigns, leads, follow-ups, and sender accounts. Features include campaign management, email scheduling, template management, and analytics. The Service is provided on an “as-is” basis and features may change over time.</p>
           </section>
 
           <section>
@@ -46,14 +46,14 @@ export default function TermsPage() {
               <li>Violate the CAN-SPAM Act, GDPR, CASL, or any other applicable email marketing law.</li>
               <li>Send emails to purchased, rented, or scraped mailing lists.</li>
               <li>Impersonate another person, organization, or entity.</li>
-              <li>Attempt to gain unauthorized access to the Service or other users' data.</li>
+              <li>Attempt to gain unauthorized access to the Service or other users’ data.</li>
             </ul>
             <p className="mt-2">Violation of this policy may result in immediate account suspension without refund.</p>
           </section>
 
           <section>
             <h2 className="text-base font-bold text-[#f0f0f8] mb-3">5. Payment Terms</h2>
-            <p>Paid plans are billed in advance on a monthly or annual basis. All payments are processed securely via Stripe. Prices are subject to change with 30 days' notice. You are responsible for all applicable taxes. Upgrades take effect immediately; downgrades take effect at the next billing cycle.</p>
+            <p>Paid plans are billed in advance on a monthly or annual basis. All payments are processed securely via Stripe. Prices are subject to change with 30 days’ notice. You are responsible for all applicable taxes. Upgrades take effect immediately; downgrades take effect at the next billing cycle.</p>
           </section>
 
           <section>

@@ -318,6 +318,9 @@ export function CsvImportModal({ isOpen, onClose, onSuccess }: CsvImportModalPro
       {step === 'upload' && (
         <div className="space-y-4">
           <div
+            role="button"
+            tabIndex={0}
+            aria-label="Choose a CSV file to import"
             className={`border-2 border-dashed rounded-xl p-10 text-center cursor-pointer transition-colors ${
               dragOver
                 ? 'border-accent bg-[rgba(79,142,247,0.08)]'
@@ -327,17 +330,23 @@ export function CsvImportModal({ isOpen, onClose, onSuccess }: CsvImportModalPro
             onDragLeave={() => setDragOver(false)}
             onDrop={handleDrop}
             onClick={() => fileRef.current?.click()}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                fileRef.current?.click()
+              }
+            }}
           >
             <div className="text-4xl mb-3 text-muted select-none">↑</div>
             <p className="text-sm font-semibold text-[#f0f0f8]">Drop your CSV file here, or click to browse</p>
             <p className="text-xs text-muted mt-1">Max 500 rows · .csv only · any column layout</p>
           </div>
-          <input ref={fileRef} type="file" accept=".csv" className="hidden" onChange={handleFileChange} />
+          <input ref={fileRef} type="file" accept=".csv" aria-label="CSV file" className="sr-only" onChange={handleFileChange} />
           <div className="flex items-center justify-between pt-1">
-            <button onClick={downloadTemplate} className="text-xs text-accent hover:underline">
+            <button type="button" onClick={downloadTemplate} className="text-xs text-accent hover:underline">
               Download template CSV
             </button>
-            <p className="text-xs text-muted">You'll map columns to fields on the next step</p>
+            <p className="text-xs text-muted">You’ll map columns to fields on the next step</p>
           </div>
         </div>
       )}
@@ -404,6 +413,7 @@ export function CsvImportModal({ isOpen, onClose, onSuccess }: CsvImportModalPro
                       </td>
                       <td className="px-3 py-2" style={{ minWidth: '150px' }}>
                         <select
+                          aria-label={`Map ${header} column`}
                           value={mapping[header] ?? ''}
                           onChange={(e) => updateMapping(header, e.target.value as LeadField | '')}
                           style={SELECT_STYLE}
@@ -488,9 +498,9 @@ export function CsvImportModal({ isOpen, onClose, onSuccess }: CsvImportModalPro
                   </tr>
                 </thead>
                 <tbody>
-                  {previewRows.map((lead, i) => (
+                  {previewRows.map((lead) => (
                     <tr
-                      key={i}
+                      key={lead.email}
                       className="border-b border-[rgba(255,255,255,0.04)] last:border-0"
                     >
                       {activeMappedFields.map((f) => (

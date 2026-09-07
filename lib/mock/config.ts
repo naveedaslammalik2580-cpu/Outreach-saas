@@ -12,11 +12,8 @@
  * Both values are read at runtime from values Next inlines at build time, so a
  * production build can only ever evaluate this to `false`.
  *
- * Note: webpack still emits the mock module as a separate lazy chunk even in a
- * production build (the dynamic import in lib/client/http.ts sits in a dead
- * branch, but the chunk is generated anyway). That chunk is never requested,
- * because nothing can make this function return true in production. The demo
- * data it holds is entirely fabricated and contains no secret material.
+ * Production webpack builds replace mock entry points with an inert stub, so
+ * this switch cannot make fixtures or handlers part of production artifacts.
  */
 export function isMockMode(): boolean {
   if (process.env.NODE_ENV === 'production') return false

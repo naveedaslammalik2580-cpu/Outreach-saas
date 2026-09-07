@@ -31,9 +31,9 @@ function UnsubscribedContent() {
               <div className="w-14 h-14 rounded-full bg-[rgba(16,185,129,0.1)] border border-[rgba(16,185,129,0.2)] flex items-center justify-center mx-auto mb-4">
                 <span className="text-2xl text-[#10b981]">✓</span>
               </div>
-              <h2 className="text-lg font-bold text-[#f0f0f8] mb-2">You've been unsubscribed</h2>
+              <h2 className="text-lg font-bold text-[#f0f0f8] mb-2">You’ve been unsubscribed</h2>
               <p className="text-sm text-[#7a7a8c] leading-relaxed">
-                You won't receive any more emails from this sender.
+                You won’t receive any more emails from this sender.
               </p>
             </>
           )}

@@ -10,11 +10,8 @@
  * `process.env` reads are the build-time-inlined literals, making the condition
  * statically false in a production build.
  *
- * Webpack still emits `lib/mock` as a separate lazy chunk even so, but that
- * chunk is never requested in production because this branch cannot be taken.
- * The mock data is fabricated and holds nothing sensitive, so an unused chunk
- * on disk is inert. Excluding it from the bundle outright would need a webpack
- * alias in next.config.js, which is out of scope here.
+ * Production builds replace the dynamic mock entry point with an inert stub in
+ * next.config.js, so fixtures and handlers are not included in artifacts.
  */
 
 export async function clientFetch(input: string, init?: RequestInit): Promise<Response> {

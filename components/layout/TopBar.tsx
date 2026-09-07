@@ -5,9 +5,10 @@ import { useAuth } from '@/lib/context/auth-context'
 interface TopBarProps {
   title: string
   onMenuClick: () => void
+  menuOpen?: boolean
 }
 
-export function TopBar({ title, onMenuClick }: TopBarProps) {
+export function TopBar({ title, onMenuClick, menuOpen = false }: TopBarProps) {
   const { user } = useAuth()
 
   const initials = user
@@ -27,6 +28,8 @@ export function TopBar({ title, onMenuClick }: TopBarProps) {
           onClick={onMenuClick}
           className="md:hidden flex items-center justify-center w-[44px] h-[44px] rounded-lg text-muted hover:text-[#f0f0f8] hover:bg-bg3 transition-colors duration-150"
           aria-label="Open navigation menu"
+          aria-expanded={menuOpen}
+          aria-controls="dashboard-sidebar"
         >
           <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
             <path

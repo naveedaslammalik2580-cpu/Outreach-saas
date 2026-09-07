@@ -11,6 +11,7 @@
     "start": "next start",
     "lint": "next lint --dir app --dir components --dir lib --dir middleware --dir scripts --dir tests --file instrumentation.ts --file middleware.ts --file sentry.client.config.ts --file sentry.server.config.ts",
     "typecheck": "node node_modules/typescript/bin/tsc --noEmit --incremental false",
+    "test:browser": "playwright test",
     "db:push": "node scripts/require-capability.cjs DATABASE_OPERATIONS_ENABLED && prisma db push",
     "db:migrate": "node scripts/require-capability.cjs DATABASE_OPERATIONS_ENABLED && prisma migrate dev",
     "db:studio": "node scripts/require-capability.cjs DATABASE_OPERATIONS_ENABLED && prisma studio",

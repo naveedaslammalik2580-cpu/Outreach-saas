@@ -92,8 +92,8 @@ function MetricsContent({ metrics, isAdmin, adminMetrics }: {
         <div className="bg-bg2 border border-[#353071] rounded-card p-6">
           <h2 className="text-base font-bold tracking-tight text-[#F2F1FA] mb-5">Workspace (Admin)</h2>
           <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
-            <StatCard label="Total Users" value={adminMetrics.totalUsers} accentColor="#F4B41E" />
-            <StatCard label="Bounce Rate" value={`${adminMetrics.bounceRate.toFixed(1)}%`} accentColor="#F87171" />
+            <StatCard label="Total Users" value={adminMetrics.totalUsers ?? 0} accentColor="#F4B41E" />
+            <StatCard label="Bounce Rate" value={`${(adminMetrics.bounceRate ?? 0).toFixed(1)}%`} accentColor="#F87171" />
             <StatCard
               label="Top Performer"
               value={adminMetrics.topPerformer?.name ?? '—'}

@@ -38,7 +38,7 @@ export default function PrivacyPage() {
               <li>Improve and develop new features of the Service.</li>
               <li>Comply with legal obligations.</li>
             </ul>
-            <p className="mt-2">We do not sell your data or your leads' data to third parties.</p>
+            <p className="mt-2">We do not sell your data or your leads’ data to third parties.</p>
           </section>
 
           <section>
@@ -62,7 +62,7 @@ export default function PrivacyPage() {
             <ul className="list-disc pl-5 space-y-1">
               <li><strong className="text-[#f0f0f8]">Access:</strong> Request a copy of the personal data we hold about you.</li>
               <li><strong className="text-[#f0f0f8]">Rectification:</strong> Ask us to correct inaccurate or incomplete data.</li>
-              <li><strong className="text-[#f0f0f8]">Erasure:</strong> Request deletion of your personal data ("right to be forgotten").</li>
+              <li><strong className="text-[#f0f0f8]">Erasure:</strong> Request deletion of your personal data (“right to be forgotten”).</li>
               <li><strong className="text-[#f0f0f8]">Portability:</strong> Receive your data in a structured, machine-readable format.</li>
               <li><strong className="text-[#f0f0f8]">Restriction:</strong> Ask us to limit how we process your data.</li>
               <li><strong className="text-[#f0f0f8]">Objection:</strong> Object to processing of your data for certain purposes.</li>

@@ -11,7 +11,14 @@ import { createSeedData, ADMIN_ID, type MockDb, type MockRole, type MockUser } f
 let db: MockDb = createSeedData()
 
 /** id of the demo user currently "signed in", or null when logged out. */
-let currentUserId: string | null = null
+const MOCK_SESSION_KEY = 'outreach-mock-user-id'
+
+function readSessionUserId(): string | null {
+  if (typeof window === 'undefined') return null
+  return window.sessionStorage.getItem(MOCK_SESSION_KEY)
+}
+
+let currentUserId: string | null = readSessionUserId()
 
 /** Bumped on every session change so React can re-read the current user. */
 const sessionListeners = new Set<() => void>()
@@ -24,10 +31,12 @@ export function getDb(): MockDb {
 export function resetMockDb(): void {
   db = createSeedData()
   currentUserId = null
+  if (typeof window !== 'undefined') window.sessionStorage.removeItem(MOCK_SESSION_KEY)
   notifySession()
 }
 
 export function getCurrentUser(): MockUser | null {
+  if (typeof window !== 'undefined') currentUserId = readSessionUserId()
   if (!currentUserId) return null
   return db.users.find((u) => u.id === currentUserId) ?? null
 }
@@ -36,12 +45,14 @@ export function signIn(userId: string): MockUser | null {
   const user = db.users.find((u) => u.id === userId)
   if (!user) return null
   currentUserId = user.id
+  if (typeof window !== 'undefined') window.sessionStorage.setItem(MOCK_SESSION_KEY, user.id)
   notifySession()
   return user
 }
 
 export function signOut(): void {
   currentUserId = null
+  if (typeof window !== 'undefined') window.sessionStorage.removeItem(MOCK_SESSION_KEY)
   notifySession()
 }
 

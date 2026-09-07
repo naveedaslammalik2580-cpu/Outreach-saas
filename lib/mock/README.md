@@ -26,14 +26,10 @@ Both are inlined by Next at build time, so a production build can only evaluate
 this to `false` — even if `NEXT_PUBLIC_MOCK_MODE=true` is set while building.
 Verified: a production build with the flag forced on still serves the real API.
 
-One caveat, measured rather than assumed: webpack **does** still emit `lib/mock`
-as a separate lazy chunk in a production build. The dynamic `import()` in
-`lib/client/http.ts` sits in a statically dead branch, but the chunk is
-generated regardless. It is never requested at runtime, since nothing can make
-the guard true in production, and the data it holds is fabricated demo content
-with no secret material — so it is inert, not a leak. Dropping it from the
-output entirely would require a webpack alias in `next.config.js`; that was left
-alone deliberately as a build-config change beyond this phase.
+Production webpack builds alias both dynamic mock entry points to
+`lib/mock/production.ts`. The generated stub can only throw, so the fabricated
+dataset and route handlers are not emitted in production artifacts. Development
+builds continue to use the full in-memory implementation.
 
 ## How it plugs in
 
@@ -88,6 +84,7 @@ The banner can also switch role directly via `devSwitchRole()`.
 
 ## Limits
 
-State lives in module memory: it survives client-side navigation but resets on
-a full page reload. Nothing is written to `localStorage`, `sessionStorage`,
-cookies or IndexedDB, so no credential can be persisted.
+Entity data lives in module memory and resets on a full page reload. The selected
+demo user ID is stored in `sessionStorage` so authentication survives navigation
+and reloads within the tab. It is not a token or credential and is cleared on
+sign-out; nothing is written to cookies, `localStorage`, or IndexedDB.

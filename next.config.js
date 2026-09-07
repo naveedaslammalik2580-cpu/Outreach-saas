@@ -1,5 +1,7 @@
 // @ts-check
 const { withSentryConfig } = require('@sentry/nextjs')
+const path = require('path')
+const webpack = require('webpack')
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -11,6 +13,16 @@ const nextConfig = {
   },
   images: {
     unoptimized: true,
+  },
+  webpack(config, { dev }) {
+    if (!dev) {
+      const productionMockStub = path.resolve(__dirname, 'lib/mock/production.ts')
+      config.plugins.push(new webpack.NormalModuleReplacementPlugin(
+        /^@\/lib\/mock\/(?:fetch|store)$/,
+        productionMockStub,
+      ))
+    }
+    return config
   },
 }
 

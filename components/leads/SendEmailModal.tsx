@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import useSWR from 'swr'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
@@ -29,8 +29,8 @@ export function SendEmailModal({ isOpen, onClose, lead, onSuccess }: Props) {
   const { data: saRes } = useSWR(isOpen ? 'sender-accounts-list' : null, listSenderAccounts)
   const { data: tplRes } = useSWR(isOpen ? 'templates-list-100' : null, () => listTemplates(1, 100))
 
-  const senderAccounts = saRes?.data?.items ?? []
-  const templates = tplRes?.data?.items ?? []
+  const senderAccounts = useMemo(() => saRes?.data?.items ?? [], [saRes?.data?.items])
+  const templates = useMemo(() => tplRes?.data?.items ?? [], [tplRes?.data?.items])
 
   // Default to first sender account once loaded
   useEffect(() => {
@@ -100,7 +100,7 @@ export function SendEmailModal({ isOpen, onClose, lead, onSuccess }: Props) {
 
         {/* From */}
         <div className="flex flex-col gap-1.5">
-          <label className="text-[11px] font-bold text-muted uppercase tracking-wider">From</label>
+          <label htmlFor="send-email-from" className="text-xs font-bold text-muted uppercase tracking-wider">From</label>
           {senderAccounts.length === 0 ? (
             <p className="text-sm text-muted">
               No sender accounts yet —{' '}
@@ -108,6 +108,7 @@ export function SendEmailModal({ isOpen, onClose, lead, onSuccess }: Props) {
             </p>
           ) : (
             <select
+              id="send-email-from"
               value={senderAccountId}
               onChange={(e) => setSenderAccountId(e.target.value)}
               className="w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent cursor-pointer"
@@ -121,7 +122,7 @@ export function SendEmailModal({ isOpen, onClose, lead, onSuccess }: Props) {
 
         {/* Template */}
         <div className="flex flex-col gap-1.5">
-          <label className="text-[11px] font-bold text-muted uppercase tracking-wider">Template</label>
+          <label htmlFor="send-email-template" className="text-xs font-bold text-muted uppercase tracking-wider">Template</label>
           {templates.length === 0 ? (
             <p className="text-sm text-muted">
               No templates yet —{' '}
@@ -130,6 +131,7 @@ export function SendEmailModal({ isOpen, onClose, lead, onSuccess }: Props) {
             </p>
           ) : (
             <select
+              id="send-email-template"
               value={templateId}
               onChange={(e) => handleTemplateChange(e.target.value)}
               className="w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent cursor-pointer"
@@ -144,8 +146,9 @@ export function SendEmailModal({ isOpen, onClose, lead, onSuccess }: Props) {
 
         {/* Subject */}
         <div className="flex flex-col gap-1.5">
-          <label className="text-[11px] font-bold text-muted uppercase tracking-wider">Subject</label>
+          <label htmlFor="send-email-subject" className="text-xs font-bold text-muted uppercase tracking-wider">Subject</label>
           <input
+            id="send-email-subject"
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
             placeholder="Enter subject…"
@@ -155,8 +158,9 @@ export function SendEmailModal({ isOpen, onClose, lead, onSuccess }: Props) {
 
         {/* Body */}
         <div className="flex flex-col gap-1.5">
-          <label className="text-[11px] font-bold text-muted uppercase tracking-wider">Body</label>
+          <label htmlFor="send-email-body" className="text-xs font-bold text-muted uppercase tracking-wider">Body</label>
           <textarea
+            id="send-email-body"
             value={body}
             onChange={(e) => setBody(e.target.value)}
             placeholder="Write your email… (supports {{firstName}}, {{company}}, etc.)"

@@ -27,6 +27,7 @@ export function Pagination({ page, totalPages, total, limit, onChange }: Paginat
           «
         </button>
         <button
+          aria-label="Previous page"
           onClick={() => onChange(page - 1)}
           disabled={page === 1}
           className="px-3 py-1.5 text-xs rounded-lg bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] hover:border-accent disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
@@ -37,6 +38,7 @@ export function Pagination({ page, totalPages, total, limit, onChange }: Paginat
           {page} / {totalPages}
         </span>
         <button
+          aria-label="Next page"
           onClick={() => onChange(page + 1)}
           disabled={page >= totalPages}
           className="px-3 py-1.5 text-xs rounded-lg bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] hover:border-accent disabled:opacity-30 disabled:cursor-not-allowed transition-colors"

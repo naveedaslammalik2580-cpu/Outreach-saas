@@ -15,6 +15,7 @@ interface TableProps<T extends Record<string, unknown>> {
   loading?: boolean
   emptyMessage?: string
   onRowClick?: (row: T) => void
+  getRowKey?: (row: T) => React.Key
 }
 
 export function Table<T extends Record<string, unknown>>({
@@ -23,6 +24,7 @@ export function Table<T extends Record<string, unknown>>({
   loading = false,
   emptyMessage = 'No data found.',
   onRowClick,
+  getRowKey = (row) => String(row['id']),
 }: TableProps<T>) {
   // Separate action columns (header === '') from data columns
   const actionCols = columns.filter((col) => col.header === '')
@@ -46,10 +48,18 @@ export function Table<T extends Record<string, unknown>>({
         ) : data.length === 0 ? (
           <p className="text-center text-muted text-sm py-10">{emptyMessage}</p>
         ) : (
-          data.map((row, i) => (
+          data.map((row) => (
             <div
-              key={i}
+              key={getRowKey(row)}
               onClick={() => onRowClick?.(row)}
+              onKeyDown={(event) => {
+                if (onRowClick && (event.key === 'Enter' || event.key === ' ')) {
+                  event.preventDefault()
+                  onRowClick(row)
+                }
+              }}
+              role={onRowClick ? 'link' : undefined}
+              tabIndex={onRowClick ? 0 : undefined}
               className={`
                 bg-bg2 border border-[rgba(255,255,255,0.07)] rounded-card p-4
                 transition-colors duration-150
@@ -128,10 +138,17 @@ export function Table<T extends Record<string, unknown>>({
                   </td>
                 </tr>
               ) : (
-                data.map((row, i) => (
+                data.map((row) => (
                   <tr
-                    key={i}
+                    key={getRowKey(row)}
                     onClick={() => onRowClick?.(row)}
+                    onKeyDown={(event) => {
+                      if (onRowClick && (event.key === 'Enter' || event.key === ' ')) {
+                        event.preventDefault()
+                        onRowClick(row)
+                      }
+                    }}
+                    tabIndex={onRowClick ? 0 : undefined}
                     className={`
                       border-b border-[rgba(255,255,255,0.07)] last:border-b-0
                       hover:bg-[rgba(255,255,255,0.02)] transition-colors duration-150

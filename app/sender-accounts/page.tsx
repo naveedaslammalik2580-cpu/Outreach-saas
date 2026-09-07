@@ -15,8 +15,10 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import {
   listSenderAccounts,
   createSenderAccount,
+  updateSenderAccount,
   deleteSenderAccount,
   verifySenderAccount,
+  type SenderAccount,
 } from '@/lib/client/senderAccounts'
 import { useAuth } from '@/lib/context/auth-context'
 import toast from 'react-hot-toast'
@@ -55,10 +57,12 @@ export default function SenderAccountsPage() {
   const { isAdmin } = useAuth()
   const [page, setPage] = useState(1)
   const [modalOpen, setModalOpen] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState<AccountForm>(emptyForm)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
   const [verifying, setVerifying] = useState<string | null>(null)
+  const [updating, setUpdating] = useState<string | null>(null)
   const [confirmState, setConfirmState] = useState<{ open: boolean; id: string | null; loading: boolean }>({
     open: false, id: null, loading: false,
   })
@@ -75,7 +79,17 @@ export default function SenderAccountsPage() {
     )
   }
 
-  const handleCreate = async () => {
+  const openCreate = () => {
+    setEditingId(null); setForm(emptyForm); setFieldErrors({}); setModalOpen(true)
+  }
+
+  const openEdit = (account: SenderAccount) => {
+    setEditingId(account.id)
+    setForm({ email: account.email, name: account.name, dailyLimit: String(account.dailyLimit) })
+    setFieldErrors({}); setModalOpen(true)
+  }
+
+  const handleSave = async () => {
     const newErrors: Record<string, string> = {}
     ;(['email', 'name'] as const).forEach((f) => {
       const err = validateField(f, form[f])
@@ -88,17 +102,25 @@ export default function SenderAccountsPage() {
     }
 
     setSaving(true)
-    const { error: err } = await createSenderAccount({
-      email: form.email,
-      name: form.name,
-      dailyLimit: form.dailyLimit ? parseInt(form.dailyLimit) : undefined,
-    })
+    const dailyLimit = form.dailyLimit ? parseInt(form.dailyLimit) : undefined
+    const { error: err } = editingId
+      ? await updateSenderAccount(editingId, { name: form.name, dailyLimit })
+      : await createSenderAccount({ email: form.email, name: form.name, dailyLimit })
     setSaving(false)
     if (err) { toast.error(err); return }
-    toast.success(`Sender account "${form.name}" added`)
+    toast.success(editingId ? 'Sender account updated' : `Sender account "${form.name}" added`)
     setModalOpen(false)
     setForm(emptyForm)
     setFieldErrors({})
+    void mutate()
+  }
+
+  const handleToggleActive = async (account: SenderAccount) => {
+    setUpdating(account.id)
+    const { error: err } = await updateSenderAccount(account.id, { isActive: !account.isActive })
+    setUpdating(null)
+    if (err) { toast.error(err); return }
+    toast.success(`Sender account ${account.isActive ? 'disabled' : 'enabled'}`)
     void mutate()
   }
 
@@ -107,8 +129,9 @@ export default function SenderAccountsPage() {
     const { data: result, error: err } = await verifySenderAccount(id)
     setVerifying(null)
     if (err) { toast.error(err); return }
-    if (result?.ok) toast.success(result.message ?? 'API providers are configured')
-    else toast.error(result?.message ?? 'API providers not configured')
+    if (result?.ok) toast.success(result.message ?? 'Sender verified')
+    else toast.error(result?.message ?? 'Sender verification failed')
+    void mutate()
   }
 
   const handleConfirmDelete = async () => {
@@ -155,7 +178,11 @@ export default function SenderAccountsPage() {
             loading={verifying === a.id}
             onClick={() => void handleVerify(a.id)}
           >
-            Check API
+            Verify (simulated)
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => openEdit(a)}>Edit</Button>
+          <Button variant="secondary" size="sm" loading={updating === a.id} onClick={() => void handleToggleActive(a)}>
+            {a.isActive ? 'Disable' : 'Enable'}
           </Button>
           <Button
             variant="danger"
@@ -184,7 +211,7 @@ export default function SenderAccountsPage() {
         subtitle={`${data?.data?.pagination?.total ?? 0} accounts`}
         actions={
           isAdmin ? (
-            <Button onClick={() => { setForm(emptyForm); setFieldErrors({}); setModalOpen(true) }}>
+            <Button onClick={openCreate}>
               + Add Account
             </Button>
           ) : undefined
@@ -198,7 +225,7 @@ export default function SenderAccountsPage() {
           icon="📧"
           title="No sender accounts"
           description="Add a sender identity to start sending outreach emails via Brevo and Resend."
-          action={isAdmin ? { label: '+ Add Account', onClick: () => { setForm(emptyForm); setFieldErrors({}); setModalOpen(true) } } : undefined}
+          action={isAdmin ? { label: '+ Add Account', onClick: openCreate } : undefined}
         />
       ) : (
         <Table
@@ -222,21 +249,21 @@ export default function SenderAccountsPage() {
       <Modal
         isOpen={modalOpen}
         onClose={() => { setModalOpen(false); setFieldErrors({}) }}
-        title="Add Sender Account"
+        title={editingId ? 'Edit Sender Account' : 'Add Sender Account'}
       >
         <div className="space-y-4">
           <Input label="Display Name" required {...field('name')} />
-          <Input label="Sender Email" type="email" required {...field('email')} />
-          <Input label="Daily Limit" type="number" {...field('dailyLimit')} />
+          <Input label="Sender Email" type="email" required disabled={Boolean(editingId)} {...field('email')} />
+          <Input label="Daily Limit" type="number" min={1} max={1000} {...field('dailyLimit')} />
           <p className="text-xs text-muted leading-relaxed">
             Emails send via Brevo (primary) with Resend as fallback. Make sure this email domain is verified in both providers.
           </p>
           <div className="flex gap-3 pt-2">
-            <Button variant="ghost" onClick={() => { setModalOpen(false); setFieldErrors({}) }} className="flex-1">
+            <Button variant="ghost" disabled={saving} onClick={() => { setModalOpen(false); setFieldErrors({}) }} className="flex-1">
               Cancel
             </Button>
-            <Button loading={saving} onClick={() => void handleCreate()} className="flex-1">
-              Add Account
+            <Button loading={saving} onClick={() => void handleSave()} className="flex-1">
+              {editingId ? 'Save Changes' : 'Add Account'}
             </Button>
           </div>
         </div>

@@ -15,6 +15,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import {
   getFollowUps,
   createFollowUp,
+  updateFollowUp,
   deleteFollowUp as apiDeleteFollowUp,
   markFollowUpDone,
   type FollowUp,
@@ -36,6 +37,7 @@ const emptyForm: CreateForm = { leadId: '', scheduledAt: '', note: '' }
 export default function FollowUpsPage() {
   const [tab, setTab] = useState<Tab>('pending')
   const [modalOpen, setModalOpen] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState<CreateForm>(emptyForm)
   const [saving, setSaving] = useState(false)
   const [markingId, setMarkingId] = useState<string | null>(null)
@@ -43,12 +45,12 @@ export default function FollowUpsPage() {
     open: false, id: null, loading: false,
   })
 
-  const { data: pendingData, isLoading: pendingLoading, mutate: mutatePending } = useSWR(
+  const { data: pendingData, isLoading: pendingLoading, error: pendingError, mutate: mutatePending } = useSWR(
     'followups-pending',
     () => getFollowUps(false),
   )
 
-  const { data: completedData, isLoading: completedLoading, mutate: mutateCompleted } = useSWR(
+  const { data: completedData, isLoading: completedLoading, error: completedError, mutate: mutateCompleted } = useSWR(
     tab === 'completed' ? 'followups-completed' : null,
     () => getFollowUps(true),
   )
@@ -61,20 +63,33 @@ export default function FollowUpsPage() {
 
   const overdueCount = pendingFollowUps.filter((f) => isPast(new Date(f.scheduledAt))).length
 
-  const handleCreate = async () => {
+  const openCreate = () => {
+    setEditingId(null); setForm(emptyForm); setModalOpen(true)
+  }
+
+  const openEdit = (followUp: FollowUp) => {
+    setEditingId(followUp.id)
+    setForm({
+      leadId: followUp.leadId,
+      scheduledAt: format(new Date(followUp.scheduledAt), "yyyy-MM-dd'T'HH:mm"),
+      note: followUp.note ?? '',
+    })
+    setModalOpen(true)
+  }
+
+  const handleSave = async () => {
     if (!form.leadId || !form.scheduledAt) {
       toast.error('Lead and scheduled date are required')
       return
     }
     setSaving(true)
-    const { error } = await createFollowUp({
-      leadId: form.leadId,
-      scheduledAt: new Date(form.scheduledAt).toISOString(),
-      note: form.note || undefined,
-    } as CreateFollowUpData)
+    const payload = { scheduledAt: new Date(form.scheduledAt).toISOString(), note: form.note || undefined }
+    const { error } = editingId
+      ? await updateFollowUp(editingId, payload)
+      : await createFollowUp({ leadId: form.leadId, ...payload } as CreateFollowUpData)
     setSaving(false)
     if (error) { toast.error(error); return }
-    toast.success('Follow-up created')
+    toast.success(editingId ? 'Follow-up updated' : 'Follow-up created')
     setModalOpen(false)
     setForm(emptyForm)
     void mutatePending()
@@ -110,13 +125,15 @@ export default function FollowUpsPage() {
       <PageHeader
         title="Follow-ups"
         subtitle={`${pendingFollowUps.length} pending · ${overdueCount} overdue`}
-        actions={<Button onClick={() => setModalOpen(true)}>+ New Follow-up</Button>}
+        actions={<Button onClick={openCreate}>+ New Follow-up</Button>}
       />
 
-      <div className="flex gap-1 mb-5 border-b border-[rgba(255,255,255,0.07)]">
+      <div role="tablist" aria-label="Follow-up status" className="flex gap-1 mb-5 border-b border-[rgba(255,255,255,0.07)]">
         {(['pending', 'completed'] as Tab[]).map((t) => (
           <button
             key={t}
+            role="tab"
+            aria-selected={tab === t}
             onClick={() => setTab(t)}
             className={`px-4 py-2.5 text-sm font-medium capitalize transition-colors border-b-2 -mb-px ${
               tab === t
@@ -136,16 +153,18 @@ export default function FollowUpsPage() {
 
       {tab === 'pending' && (
         <>
+          {pendingError && <p role="alert" className="text-sm text-danger mb-4">Failed to load pending follow-ups.</p>}
           {pendingLoading && (
             <div className="space-y-2">
               {Array.from({ length: 3 }).map((_, i) => <FollowUpRowSkeleton key={i} />)}
             </div>
           )}
-          {!pendingLoading && pendingFollowUps.length === 0 && (
+          {!pendingLoading && !pendingError && pendingFollowUps.length === 0 && (
             <EmptyState
               icon="🔔"
               title="No pending follow-ups"
               description="Schedule a follow-up and it will appear here when it's due."
+              action={{ label: '+ New Follow-up', onClick: openCreate }}
             />
           )}
           {!pendingLoading && pendingFollowUps.length > 0 && (
@@ -157,6 +176,7 @@ export default function FollowUpsPage() {
                   overdue={isPast(new Date(f.scheduledAt))}
                   loading={markingId === f.id}
                   onDone={() => void handleMarkDone(f.id)}
+                  onEdit={() => openEdit(f)}
                   onDelete={() => setConfirmState({ open: true, id: f.id, loading: false })}
                 />
               ))}
@@ -167,12 +187,13 @@ export default function FollowUpsPage() {
 
       {tab === 'completed' && (
         <>
+          {completedError && <p role="alert" className="text-sm text-danger mb-4">Failed to load completed follow-ups.</p>}
           {completedLoading && (
             <div className="space-y-2">
               {Array.from({ length: 3 }).map((_, i) => <FollowUpRowSkeleton key={i} />)}
             </div>
           )}
-          {!completedLoading && completedFollowUps.length === 0 && (
+          {!completedLoading && !completedError && completedFollowUps.length === 0 && (
             <EmptyState
               icon="✓"
               title="No completed follow-ups yet"
@@ -192,12 +213,14 @@ export default function FollowUpsPage() {
       <Modal
         isOpen={modalOpen}
         onClose={() => { setModalOpen(false); setForm(emptyForm) }}
-        title="New Follow-up"
+        title={editingId ? 'Edit Follow-up' : 'New Follow-up'}
       >
         <div className="space-y-4">
           <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-bold text-muted uppercase tracking-wider">Lead</label>
+            <label htmlFor="followup-lead" className="text-xs font-bold text-muted uppercase tracking-wider">Lead</label>
             <select
+              id="followup-lead"
+              disabled={Boolean(editingId)}
               value={form.leadId}
               onChange={(e) => setForm((f) => ({ ...f, leadId: e.target.value }))}
               className="w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent"
@@ -218,10 +241,11 @@ export default function FollowUpsPage() {
             required
           />
           <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-bold text-muted uppercase tracking-wider">
+            <label htmlFor="followup-note" className="text-xs font-bold text-muted uppercase tracking-wider">
               Note <span className="text-muted font-normal normal-case">(optional)</span>
             </label>
             <textarea
+              id="followup-note"
               value={form.note}
               onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
               rows={3}
@@ -230,11 +254,11 @@ export default function FollowUpsPage() {
             />
           </div>
           <div className="flex gap-3 pt-1">
-            <Button variant="ghost" onClick={() => { setModalOpen(false); setForm(emptyForm) }} className="flex-1">
+            <Button variant="ghost" disabled={saving} onClick={() => { setModalOpen(false); setForm(emptyForm) }} className="flex-1">
               Cancel
             </Button>
-            <Button loading={saving} onClick={() => void handleCreate()} className="flex-1">
-              Create Follow-up
+            <Button loading={saving} onClick={() => void handleSave()} className="flex-1">
+              {editingId ? 'Save Changes' : 'Create Follow-up'}
             </Button>
           </div>
         </div>
@@ -258,6 +282,7 @@ interface FollowUpRowProps {
   loading?: boolean
   done?: boolean
   onDone?: () => void
+  onEdit?: () => void
   onDelete?: () => void
 }
 
@@ -267,6 +292,7 @@ function FollowUpRow({
   loading = false,
   done = false,
   onDone,
+  onEdit,
   onDelete,
 }: FollowUpRowProps) {
   const leadName = `${followUp.lead.firstName} ${followUp.lead.lastName}`
@@ -275,7 +301,7 @@ function FollowUpRow({
     : format(new Date(followUp.scheduledAt), 'MMM d, yyyy · h:mm a')
 
   return (
-    <div className="bg-[#111118] border border-[rgba(255,255,255,0.07)] rounded-xl px-5 py-4 flex items-start gap-4">
+    <div className="bg-[#111118] border border-[rgba(255,255,255,0.07)] rounded-xl px-4 sm:px-5 py-4 flex flex-col sm:flex-row items-start gap-4">
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap mb-1">
           <span className="text-sm font-semibold text-[#f0f0f8]">{leadName}</span>
@@ -290,7 +316,8 @@ function FollowUpRow({
         <p className="text-[11px] font-mono text-muted">{dateLabel}</p>
       </div>
       {!done && (
-        <div className="flex gap-2 shrink-0">
+        <div className="flex gap-2 shrink-0 w-full sm:w-auto flex-wrap">
+          <Button size="sm" variant="ghost" disabled={loading} onClick={onEdit}>Edit</Button>
           <Button size="sm" loading={loading} onClick={onDone}>
             Mark Done
           </Button>

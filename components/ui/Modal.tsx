@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useId, useRef } from 'react'
 
 interface ModalProps {
   isOpen: boolean
@@ -17,11 +17,40 @@ const sizeClasses: Record<string, string> = {
 }
 
 export function Modal({ isOpen, onClose, title, children, size = 'md' }: ModalProps) {
+  const titleId = useId()
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const openerRef = useRef<HTMLElement | null>(null)
+  const onCloseRef = useRef(onClose)
+
+  useEffect(() => { onCloseRef.current = onClose }, [onClose])
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    if (isOpen) document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [isOpen, onClose])
+    if (!isOpen) return
+    openerRef.current = document.activeElement as HTMLElement | null
+    const dialog = dialogRef.current
+    const focusable = () => Array.from(dialog?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ) ?? [])
+    window.requestAnimationFrame(() => focusable()[0]?.focus())
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); onCloseRef.current(); return }
+      if (e.key !== 'Tab') return
+      const nodes = focusable()
+      if (nodes.length === 0) { e.preventDefault(); dialog?.focus(); return }
+      const first = nodes[0]!
+      const last = nodes[nodes.length - 1]!
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+      if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+    }
+    document.addEventListener('keydown', onKey)
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = previousOverflow
+      openerRef.current?.focus()
+    }
+  }, [isOpen])
 
   if (!isOpen) return null
 
@@ -32,16 +61,22 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }: ModalPr
         onClick={onClose}
       />
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
         className={`
           relative w-full ${sizeClasses[size]}
           bg-[#111118] border border-[rgba(255,255,255,0.12)]
-          rounded-card shadow-2xl
+          rounded-card shadow-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto
         `}
       >
         <div className="flex items-center justify-between px-6 py-4 border-b border-[rgba(255,255,255,0.07)]">
-          <h2 className="text-base font-bold text-[#f0f0f8]">{title}</h2>
+          <h2 id={titleId} className="text-base font-bold text-[#f0f0f8]">{title}</h2>
           <button
             onClick={onClose}
+            aria-label="Close dialog"
             className="text-muted hover:text-[#f0f0f8] transition-colors text-xl leading-none"
           >
             ×

@@ -11,9 +11,6 @@ import { useState } from 'react'
 import { isMockMode } from '@/lib/mock/config'
 import { useAuth } from '@/lib/context/auth-context'
 
-const DEMO_ADMIN_EMAIL = 'ada.admin@example.com'
-const DEMO_USER_EMAIL = 'uma.user@example.com'
-
 export function MockModeBanner() {
   const [expanded, setExpanded] = useState(false)
   const { user, devSwitchRole } = useAuth()
@@ -44,8 +41,8 @@ export function MockModeBanner() {
         {expanded && (
           <div className="border-t border-amber-400/20 px-3 py-2.5 text-[11px] leading-relaxed text-amber-100/80">
             <p className="mb-2">
-              No database, provider or network calls. Data is in memory and resets
-              on a full page reload.
+              No database, provider or network calls. Demo records reset on a
+              full page reload.
             </p>
 
             <p className="mb-1 text-amber-200/70">
@@ -73,9 +70,9 @@ export function MockModeBanner() {
             </div>
 
             <p className="text-amber-200/60">
-              Demo sign-in: <code>{DEMO_ADMIN_EMAIL}</code> or{' '}
-              <code>{DEMO_USER_EMAIL}</code>, with any password of 8+ characters.
-              No password is stored or checked.
+              Use the role buttons above, or the demo addresses documented in
+              <code className="ml-1">lib/mock/README.md</code>. No password is
+              stored or checked.
             </p>
           </div>
         )}

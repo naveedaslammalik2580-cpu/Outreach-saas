@@ -136,7 +136,7 @@ function ReplyCard({
 
   return (
     <div className="rounded-xl border border-[rgba(16,185,129,0.25)] hover:border-[rgba(16,185,129,0.45)] transition-colors overflow-hidden">
-      <div className="flex items-start gap-4 p-4 bg-[#18181f]">
+      <div className="flex flex-col sm:flex-row items-start gap-4 p-4 bg-[#18181f]">
         {/* Green left accent */}
         <div className="w-1 self-stretch rounded-full bg-[#10b981] flex-shrink-0 mt-0.5" aria-hidden="true" />
 
@@ -157,7 +157,7 @@ function ReplyCard({
           </p>
         </div>
 
-        <div className="flex gap-2 flex-shrink-0 flex-wrap justify-end">
+        <div className="flex gap-2 flex-shrink-0 flex-wrap justify-start sm:justify-end w-full sm:w-auto">
           {/* Admin-only: toggle the inline reply body panel */}
           {isAdmin && (
             <Button variant="secondary" size="sm" onClick={onToggleReply}>

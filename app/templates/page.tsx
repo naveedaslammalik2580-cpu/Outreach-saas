@@ -200,10 +200,11 @@ export default function TemplatesPage() {
           <Input label="Name" required {...field('name')} />
           <Input label="Subject" required {...field('subject')} />
           <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-bold text-muted uppercase tracking-wider">
+            <label htmlFor="template-body" className="text-xs font-bold text-muted uppercase tracking-wider">
               Body <span className="text-danger">*</span>
             </label>
             <textarea
+              id="template-body"
               value={form.body}
               onChange={(e) => setForm((f) => ({ ...f, body: e.target.value }))}
               onBlur={() => blurField('body', form.body)}
@@ -218,8 +219,15 @@ export default function TemplatesPage() {
             placeholder="firstName, company, role"
             {...field('variables')}
           />
+          {(form.subject || form.body) && (
+            <section aria-label="Template preview" className="rounded-lg border border-[rgba(255,255,255,0.08)] bg-[#0d0d14] p-4">
+              <p className="text-xs font-bold uppercase tracking-wider text-muted mb-2">Preview</p>
+              <p className="text-sm font-semibold text-[#f0f0f8] mb-2">{previewText(form.subject) || 'No subject'}</p>
+              <p className="text-sm text-muted whitespace-pre-wrap leading-relaxed">{previewText(form.body) || 'No message body'}</p>
+            </section>
+          )}
           <div className="flex gap-3 pt-2">
-            <Button variant="ghost" onClick={() => { setModalOpen(false); setFieldErrors({}) }} className="flex-1">
+            <Button variant="ghost" disabled={saving} onClick={() => { setModalOpen(false); setFieldErrors({}) }} className="flex-1">
               Cancel
             </Button>
             <Button loading={saving} onClick={() => void handleSave()} className="flex-1">
@@ -240,4 +248,11 @@ export default function TemplatesPage() {
       />
     </DashboardLayout>
   )
+}
+
+function previewText(value: string): string {
+  const samples: Record<string, string> = {
+    firstName: 'Alex', lastName: 'Morgan', company: 'Northstar Labs', role: 'Growth Lead',
+  }
+  return value.replace(/\{\{?\s*([\w]+)\s*\}?\}/g, (_match, key: string) => samples[key] ?? `[${key}]`)
 }

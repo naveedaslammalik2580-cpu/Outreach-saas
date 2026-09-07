@@ -44,6 +44,15 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
     return () => { document.body.style.overflow = '' }
   }, [isOpen])
 
+  useEffect(() => {
+    if (!isOpen) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', closeOnEscape)
+    return () => document.removeEventListener('keydown', closeOnEscape)
+  }, [isOpen, onClose])
+
   return (
     <>
       {/* Backdrop — mobile only, fades in/out */}
@@ -60,6 +69,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
 
       {/* Sidebar panel */}
       <aside
+        id="dashboard-sidebar"
         className={`
           fixed top-0 left-0 h-full w-[220px] z-50
           bg-bg2 border-r border-[#353071]

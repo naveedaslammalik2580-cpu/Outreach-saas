@@ -52,7 +52,6 @@ export async function logout(): Promise<void> {
     // ignore
   } finally {
     setAccessToken(null)
-    if (typeof window !== 'undefined') window.location.href = '/login'
   }
 }
 

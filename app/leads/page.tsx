@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import useSWR from 'swr'
 import { format } from 'date-fns'
@@ -13,7 +13,7 @@ import { Table, type Column } from '@/components/ui/Table'
 import { Modal } from '@/components/ui/Modal'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { listLeads, createLead, deleteLead, markReplied, markHandled, type Lead } from '@/lib/client/leads'
+import { listLeads, createLead, updateLead, deleteLead, markReplied, markHandled, type Lead } from '@/lib/client/leads'
 import { CsvImportModal } from '@/components/leads/CsvImportModal'
 import { SendEmailModal } from '@/components/leads/SendEmailModal'
 import { Pagination } from '@/components/ui/Pagination'
@@ -59,6 +59,7 @@ export default function LeadsPage() {
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [page, setPage] = useState(1)
   const [modalOpen, setModalOpen] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [sendModal, setSendModal] = useState<{ open: boolean; lead: Lead | null }>({ open: false, lead: null })
   const [form, setForm] = useState<NewLeadForm>(emptyForm)
@@ -68,12 +69,27 @@ export default function LeadsPage() {
     open: false, id: null, loading: false,
   })
 
-  const debounce = useCallback((val: string) => {
-    setSearch(val)
-    setPage(1)
-    const t = setTimeout(() => setDebouncedSearch(val), 300)
-    return () => clearTimeout(t)
-  }, [])
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search), 300)
+    return () => window.clearTimeout(timer)
+  }, [search])
+
+  const openCreate = () => {
+    setEditingId(null)
+    setForm(emptyForm)
+    setFieldErrors({})
+    setModalOpen(true)
+  }
+
+  const openEdit = (lead: Lead) => {
+    setEditingId(lead.id)
+    setForm({
+      firstName: lead.firstName, lastName: lead.lastName, email: lead.email,
+      company: lead.company, phone: lead.phone ?? '', notes: lead.notes ?? '', stage: lead.stage,
+    })
+    setFieldErrors({})
+    setModalOpen(true)
+  }
 
   const { data, error, isLoading, mutate } = useSWR(
     ['leads', debouncedSearch, stageFilter, page],
@@ -128,6 +144,7 @@ export default function LeadsPage() {
           >
             Send Email
           </Button>
+          <Button variant="ghost" size="sm" onClick={() => openEdit(l)}>Edit</Button>
           {needsAttention ? (
             <Button
               variant="secondary"
@@ -173,7 +190,7 @@ export default function LeadsPage() {
     }
 
     setSaving(true)
-    const { error: err } = await createLead({
+    const payload = {
       firstName: form.firstName,
       lastName: form.lastName,
       email: form.email,
@@ -181,10 +198,13 @@ export default function LeadsPage() {
       phone: form.phone || undefined,
       notes: form.notes || undefined,
       stage: form.stage,
-    })
+    }
+    const { error: err } = editingId
+      ? await updateLead(editingId, payload)
+      : await createLead(payload)
     setSaving(false)
     if (err) { toast.error(err); return }
-    toast.success('Lead created')
+    toast.success(editingId ? 'Lead updated' : 'Lead created')
     setModalOpen(false)
     setForm(emptyForm)
     setFieldErrors({})
@@ -220,7 +240,7 @@ export default function LeadsPage() {
         actions={
           <div className="flex gap-2">
             <Button variant="ghost" onClick={() => setImportOpen(true)}>Import CSV</Button>
-            <Button onClick={() => { setForm(emptyForm); setFieldErrors({}); setModalOpen(true) }}>
+            <Button onClick={openCreate}>
               + New Lead
             </Button>
           </div>
@@ -231,10 +251,12 @@ export default function LeadsPage() {
         <input
           placeholder="Search name, email, company…"
           value={search}
-          onChange={(e) => debounce(e.target.value)}
+          onChange={(e) => { setSearch(e.target.value); setPage(1) }}
+          aria-label="Search leads"
           className="flex-1 px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] placeholder-muted outline-none focus:border-accent min-h-[44px] md:min-h-0"
         />
         <select
+          aria-label="Filter leads by stage"
           value={stageFilter}
           onChange={(e) => { setStageFilter(e.target.value); setPage(1) }}
           className="px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent cursor-pointer min-h-[44px] md:min-h-0"
@@ -251,7 +273,7 @@ export default function LeadsPage() {
           icon="👤"
           title="No leads yet"
           description="Add your first lead to start managing your pipeline."
-          action={{ label: '+ New Lead', onClick: () => { setForm(emptyForm); setFieldErrors({}); setModalOpen(true) } }}
+          action={{ label: '+ New Lead', onClick: openCreate }}
         />
       ) : (
         <Table
@@ -293,7 +315,7 @@ export default function LeadsPage() {
       <Modal
         isOpen={modalOpen}
         onClose={() => { setModalOpen(false); setFieldErrors({}) }}
-        title="New Lead"
+        title={editingId ? 'Edit Lead' : 'New Lead'}
       >
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
@@ -304,8 +326,9 @@ export default function LeadsPage() {
           <Input label="Company" required {...field('company')} />
           <Input label="Phone" type="tel" {...field('phone')} />
           <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-bold text-muted uppercase tracking-wider">Stage</label>
+            <label htmlFor="lead-stage" className="text-xs font-bold text-muted uppercase tracking-wider">Stage</label>
             <select
+              id="lead-stage"
               value={form.stage}
               onChange={(e) => setForm((f) => ({ ...f, stage: e.target.value }))}
               className="w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent"
@@ -314,8 +337,9 @@ export default function LeadsPage() {
             </select>
           </div>
           <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-bold text-muted uppercase tracking-wider">Notes</label>
+            <label htmlFor="lead-notes" className="text-xs font-bold text-muted uppercase tracking-wider">Notes</label>
             <textarea
+              id="lead-notes"
               value={form.notes}
               onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
               rows={3}
@@ -323,11 +347,11 @@ export default function LeadsPage() {
             />
           </div>
           <div className="flex gap-3 pt-2">
-            <Button variant="ghost" onClick={() => { setModalOpen(false); setFieldErrors({}) }} className="flex-1">
+            <Button variant="ghost" disabled={saving} onClick={() => { setModalOpen(false); setFieldErrors({}) }} className="flex-1">
               Cancel
             </Button>
             <Button loading={saving} onClick={() => void handleSubmit()} className="flex-1">
-              Create Lead
+              {editingId ? 'Save Changes' : 'Create Lead'}
             </Button>
           </div>
         </div>

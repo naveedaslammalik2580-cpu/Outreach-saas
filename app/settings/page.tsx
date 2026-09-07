@@ -65,7 +65,7 @@ export default function SettingsPage() {
     open: boolean; id: string | null; name: string; loading: boolean
   }>({ open: false, id: null, name: '', loading: false })
 
-  const { data: workspaceData, mutate: mutateWorkspace } = useSWR('workspace', getWorkspace)
+  const { data: workspaceData, error: workspaceError, isLoading: workspaceLoading, mutate: mutateWorkspace } = useSWR('workspace', getWorkspace)
   const { data: membersData, isLoading: membersLoading, mutate: mutateMembers } = useSWR(
     activeTab === 'members' ? 'workspace/members' : null,
     getMembers,
@@ -178,10 +178,12 @@ export default function SettingsPage() {
     <DashboardLayout title="Settings">
       <PageHeader title="Settings" subtitle="Manage your workspace and team" />
 
-      <div className="flex gap-1 mb-6 border-b border-[rgba(255,255,255,0.07)]">
+      <div role="tablist" aria-label="Settings sections" className="flex gap-1 mb-6 border-b border-[rgba(255,255,255,0.07)]">
         {(['workspace', 'members'] as Tab[]).map((tab) => (
           <button
             key={tab}
+            role="tab"
+            aria-selected={activeTab === tab}
             onClick={() => setActiveTab(tab)}
             className={`px-4 py-2.5 text-sm font-medium capitalize transition-colors border-b-2 -mb-px ${
               activeTab === tab
@@ -196,17 +198,21 @@ export default function SettingsPage() {
 
       {activeTab === 'workspace' && (
         <div className="max-w-lg space-y-5">
+          {workspaceError && <p role="alert" className="text-sm text-danger">Failed to load workspace settings.</p>}
           <Input
             label="Workspace Name"
             required
             value={workspaceName}
             onChange={(v) => setWorkspaceName(v)}
+            disabled={workspaceLoading}
           />
 
           <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-bold text-muted uppercase tracking-wider">Email Provider</label>
+            <label htmlFor="email-provider" className="text-xs font-bold text-muted uppercase tracking-wider">Email Provider</label>
             <select
+              id="email-provider"
               value={emailProvider}
+              disabled={workspaceLoading}
               onChange={(e) => setEmailProvider(e.target.value as 'auto' | 'brevo' | 'resend')}
               className="w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent"
             >
@@ -238,7 +244,7 @@ export default function SettingsPage() {
           )}
 
           <div className="pt-2">
-            <Button loading={saving} onClick={() => void handleSaveWorkspace()}>
+            <Button loading={saving} disabled={workspaceLoading || !workspace} onClick={() => void handleSaveWorkspace()}>
               Save Changes
             </Button>
           </div>
