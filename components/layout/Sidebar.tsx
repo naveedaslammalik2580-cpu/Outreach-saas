@@ -11,14 +11,17 @@ const NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard', icon: '⊞' },
   { href: '/leads', label: 'Leads', icon: '👤' },
   { href: '/replies', label: 'Replies', icon: '💬' },
+  { href: '/batches', label: 'Batches', icon: '🗂' },
   { href: '/campaigns', label: 'Campaigns', icon: '📨' },
   { href: '/followups', label: 'Follow-ups', icon: '🔔' },
   { href: '/templates', label: 'Templates', icon: '📝' },
   { href: '/sender-accounts', label: 'Sender Accounts', icon: '📧' },
   { href: '/activity', label: 'Activity', icon: '📋' },
+  { href: '/notifications', label: 'Notifications', icon: '🔔' },
 ]
 
 const ADMIN_ITEMS = [
+  { href: '/team-performance', label: 'Team Performance', icon: '📊' },
   { href: '/emails', label: 'Email Logs', icon: '📬' },
   { href: '/settings', label: 'Settings', icon: '⚙' },
 ]

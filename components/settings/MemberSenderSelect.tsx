@@ -1,0 +1,76 @@
+'use client'
+
+/**
+ * Admin control for a member's default sender.
+ *
+ * Assigning a sender also transfers it to that member, because only its
+ * assigned user may send through it. Historical email attribution is never
+ * rewritten — past emails keep the sender they were actually sent from.
+ */
+import { useState } from 'react'
+import toast from 'react-hot-toast'
+import { setMemberSender } from '@/lib/client/workspace'
+import type { SenderAccount } from '@/lib/client/senderAccounts'
+
+const SELECT_STYLE: React.CSSProperties = {
+  background: '#18181f',
+  border: '1px solid rgba(255,255,255,0.1)',
+  color: '#f0f0f8',
+  borderRadius: '0.5rem',
+  padding: '0.3rem 0.5rem',
+  fontSize: '11px',
+  outline: 'none',
+  cursor: 'pointer',
+  minWidth: '11rem',
+}
+
+interface MemberSenderSelectProps {
+  memberId: string
+  memberName: string
+  current: string | null | undefined
+  senders: SenderAccount[]
+  onChanged: () => void
+}
+
+export function MemberSenderSelect({
+  memberId,
+  memberName,
+  current,
+  senders,
+  onChanged,
+}: MemberSenderSelectProps) {
+  const [saving, setSaving] = useState(false)
+
+  const handleChange = async (senderAccountId: string) => {
+    setSaving(true)
+    const { error } = await setMemberSender(memberId, senderAccountId)
+    setSaving(false)
+    if (error) {
+      toast.error(error)
+      return
+    }
+    toast.success(
+      senderAccountId
+        ? `Default sender updated for ${memberName}`
+        : `Default sender cleared for ${memberName}`,
+    )
+    onChanged()
+  }
+
+  return (
+    <select
+      aria-label={`Default sender for ${memberName}`}
+      value={current ?? ''}
+      disabled={saving}
+      onChange={(e) => void handleChange(e.target.value)}
+      style={{ ...SELECT_STYLE, opacity: saving ? 0.6 : 1 }}
+    >
+      <option value="">— No sender assigned —</option>
+      {senders.map((s) => (
+        <option key={s.id} value={s.id}>
+          {s.name} ({s.email}){s.isActive ? '' : ' — inactive'}
+        </option>
+      ))}
+    </select>
+  )
+}

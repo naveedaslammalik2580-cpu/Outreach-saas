@@ -9,6 +9,7 @@ export interface SenderAccount {
   dailySent: number
   isActive: boolean
   warmupStatus: string
+  /** The user this sender is assigned to. Only they may send through it. */
   ownerId: string
   workspaceId: string
   createdAt: string

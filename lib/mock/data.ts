@@ -16,12 +16,26 @@ import type { SenderAccount } from '@/lib/client/senderAccounts'
 import type { FollowUp } from '@/lib/client/followups'
 import type { EmailLog } from '@/lib/client/emails'
 import type { WorkspaceInfo, WorkspaceMember } from '@/lib/client/workspace'
+import type {
+  AppNotification,
+  AutomationBatch,
+  BatchRecipient,
+} from '@/lib/workflow/types'
+import {
+  buildBatchRecipients,
+  buildBatches,
+  buildNotifications,
+  buildSenderCounters,
+  type SenderDailyCounter,
+} from './workflowData'
 
 export type MockRole = 'ADMIN' | 'USER'
 
 export interface MockUser extends WorkspaceMember {
   role: MockRole
   emailVerified: boolean
+  /** Sender this member sends from. Null blocks batch approval. */
+  defaultSenderAccountId: string | null
 }
 
 export interface MockCampaignLead {
@@ -40,6 +54,9 @@ export interface MockLeadReply {
   bodyText: string
   receivedAt: string
   createdAt: string
+  /** Exact email this replies to — replies are never matched by address. */
+  emailLogId: string
+  providerMessageId: string
 }
 
 export interface MockActivityEntry {
@@ -63,6 +80,10 @@ export interface MockDb {
   emails: EmailLog[]
   replies: MockLeadReply[]
   activity: MockActivityEntry[]
+  batches: AutomationBatch[]
+  batchRecipients: BatchRecipient[]
+  notifications: AppNotification[]
+  senderCounters: SenderDailyCounter[]
 }
 
 export const WORKSPACE_ID = 'ws_demo_0001'
@@ -176,6 +197,7 @@ function buildUsers(): MockUser[] {
       email: DEMO_ADMIN_EMAIL,
       role: 'ADMIN',
       emailVerified: true,
+      defaultSenderAccountId: 'snd_0001',
       workspaceId: WORKSPACE_ID,
       createdAt: daysAgo(120),
       updatedAt: daysAgo(4),
@@ -186,6 +208,7 @@ function buildUsers(): MockUser[] {
       email: DEMO_USER_EMAIL,
       role: 'USER',
       emailVerified: true,
+      defaultSenderAccountId: 'snd_0002',
       workspaceId: WORKSPACE_ID,
       createdAt: daysAgo(90),
       updatedAt: daysAgo(2),
@@ -196,6 +219,8 @@ function buildUsers(): MockUser[] {
       email: 'owen.ops@example.com',
       role: 'USER',
       emailVerified: false,
+      // No sender assigned: exercises the blocked-approval path.
+      defaultSenderAccountId: null,
       workspaceId: WORKSPACE_ID,
       createdAt: daysAgo(31),
       updatedAt: daysAgo(1),
@@ -395,18 +420,26 @@ function buildEmails(leads: Lead[]): EmailLog[] {
   const statuses = ['SENT', 'OPENED', 'REPLIED', 'CLICKED', 'BOUNCED', 'FAILED', 'SCHEDULED']
   return leads.slice(0, 22).map((lead, i) => {
     const status = statuses[i % statuses.length] as string
-    const senderIsAdmin = i % 2 === 0
+    // Attribution follows the lead owner, so a user's email history is
+    // exactly the mail sent for their own leads.
+    const senderName =
+      lead.ownerId === ADMIN_ID ? 'Ada Admin'
+      : lead.ownerId === USER_ID ? 'Uma User'
+      : 'Owen Ops'
+    const emailId = `eml_${String(i + 1).padStart(4, '0')}`
     return {
-      id: `eml_${String(i + 1).padStart(4, '0')}`,
+      id: emailId,
       to: lead.email,
       subject: `Quick question about ${lead.company}`,
-      body: `Hi ${lead.firstName},\n\nShort note about outreach at ${lead.company}.\n\nBest,\nAda`,
+      body: `Hi ${lead.firstName},\n\nShort note about outreach at ${lead.company}.\n\nBest,\n${senderName}`,
       status,
       leadId: lead.id,
       campaignId: i % 3 === 0 ? 'cmp_0001' : i % 3 === 1 ? 'cmp_0002' : 'cmp_0004',
-      senderAccountId: senderIsAdmin ? 'snd_0001' : 'snd_0002',
-      sentById: senderIsAdmin ? ADMIN_ID : USER_ID,
-      sentBy: { name: senderIsAdmin ? 'Ada Admin' : 'Uma User' },
+      senderAccountId: lead.ownerId === ADMIN_ID ? 'snd_0001' : 'snd_0002',
+      sentById: lead.ownerId,
+      ownerId: lead.ownerId,
+      providerMessageId: `mock-${emailId}@example.invalid`,
+      sentBy: { name: senderName },
       openedAt: ['OPENED', 'REPLIED', 'CLICKED'].includes(status) ? daysAgo(i % 9, 2) : undefined,
       repliedAt: status === 'REPLIED' ? daysAgo(i % 9, 5) : undefined,
       bouncedAt: status === 'BOUNCED' ? daysAgo(i % 9, 1) : undefined,
@@ -449,6 +482,9 @@ function buildReplies(leads: Lead[]): MockLeadReply[] {
   ]
   return indexes.map((leadIndex, i) => {
     const lead = leads[leadIndex] as Lead
+    // Bind each reply to the seeded email for the same lead, so routing
+    // depends on the message id rather than the sender's address.
+    const emailLogId = `eml_${String(leadIndex + 1).padStart(4, '0')}`
     return {
       id: `rpl_${String(i + 1).padStart(4, '0')}`,
       leadId: lead.id,
@@ -457,6 +493,8 @@ function buildReplies(leads: Lead[]): MockLeadReply[] {
       bodyText: bodies[i % bodies.length] as string,
       receivedAt: daysAgo(i, -2),
       createdAt: daysAgo(i, -2),
+      emailLogId,
+      providerMessageId: `mock-${emailLogId}@example.invalid`,
     }
   })
 }
@@ -494,6 +532,15 @@ function buildActivity(): MockActivityEntry[] {
 /** Builds a complete, self-consistent demo dataset. */
 export function createSeedData(): MockDb {
   const leads = buildLeads()
+  const workflowCtx = {
+    workspaceId: WORKSPACE_ID,
+    adminId: ADMIN_ID,
+    userId: USER_ID,
+    secondUserId: SECOND_USER_ID,
+    leads,
+    daysAgo,
+    daysAhead,
+  }
   return {
     workspace: {
       id: WORKSPACE_ID,
@@ -514,5 +561,9 @@ export function createSeedData(): MockDb {
     emails: buildEmails(leads),
     replies: buildReplies(leads),
     activity: buildActivity(),
+    batches: buildBatches(workflowCtx),
+    batchRecipients: buildBatchRecipients(workflowCtx),
+    notifications: buildNotifications(workflowCtx),
+    senderCounters: buildSenderCounters(workflowCtx),
   }
 }

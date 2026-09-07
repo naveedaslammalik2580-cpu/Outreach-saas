@@ -14,6 +14,8 @@ import { Modal } from '@/components/ui/Modal'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { useAuth } from '@/lib/context/auth-context'
+import { MemberSenderSelect } from '@/components/settings/MemberSenderSelect'
+import { listSenderAccounts } from '@/lib/client/senderAccounts'
 import {
   getWorkspace,
   updateWorkspace,
@@ -30,6 +32,7 @@ const MEMBER_COLUMNS: Column<Record<string, unknown>>[] = [
   { key: 'name', header: 'Name' },
   { key: 'email', header: 'Email' },
   { key: 'role', header: 'Role' },
+  { key: 'defaultSender', header: 'Default sender' },
   { key: 'joined', header: 'Joined' },
   { key: 'actions', header: '' },
 ]
@@ -66,6 +69,13 @@ export default function SettingsPage() {
   }>({ open: false, id: null, name: '', loading: false })
 
   const { data: workspaceData, error: workspaceError, isLoading: workspaceLoading, mutate: mutateWorkspace } = useSWR('workspace', getWorkspace)
+  // Admins assign from every sender in the workspace.
+  const { data: sendersData, mutate: mutateSenders } = useSWR(
+    activeTab === 'members' && isAdmin ? 'settings-senders' : null,
+    () => listSenderAccounts(1, 100),
+  )
+  const senderAccounts = sendersData?.data?.items ?? []
+
   const { data: membersData, isLoading: membersLoading, mutate: mutateMembers } = useSWR(
     activeTab === 'members' ? 'workspace/members' : null,
     getMembers,
@@ -147,6 +157,20 @@ export default function SettingsPage() {
     name: <span className="font-semibold text-[#f0f0f8]">{m.name}</span>,
     email: <span className="text-muted font-mono text-xs">{m.email}</span>,
     role: <Badge variant={m.role === 'ADMIN' ? 'warning' : 'info'} label={m.role} />,
+    defaultSender: (
+      <div onClick={(e) => e.stopPropagation()}>
+        <MemberSenderSelect
+          memberId={m.id}
+          memberName={m.name}
+          current={m.defaultSenderAccountId}
+          senders={senderAccounts}
+          onChanged={() => {
+            void mutateMembers()
+            void mutateSenders()
+          }}
+        />
+      </div>
+    ),
     joined: format(new Date(m.createdAt), 'MMM d, yyyy'),
     actions: m.id === user?.id ? (
       <span className="text-xs text-muted px-4">You</span>

@@ -1,0 +1,111 @@
+/**
+ * Per-user performance routes.
+ *
+ * Admins see every member of the workspace and may filter by user, date range
+ * and campaign/batch. A member may call the same endpoint but only ever
+ * receives their own row — asking for somebody else is refused rather than
+ * quietly returning the caller's own figures.
+ */
+import type { UserPerformance } from '@/lib/workflow/types'
+import type { EmailLog } from '@/lib/client/emails'
+import { getCurrentUser, getDb, isAdmin } from '../store'
+import { forbidden, type MockResult, ok, unauthorized } from './shared'
+
+interface Filters {
+  from: string | null
+  to: string | null
+  campaignId: string | null
+  batchId: string | null
+}
+
+function withinRange(iso: string, filters: Filters): boolean {
+  if (filters.from && iso < filters.from) return false
+  // `to` is an inclusive calendar day, so compare against its end.
+  if (filters.to && iso > `${filters.to}T23:59:59.999Z`) return false
+  return true
+}
+
+function matches(email: EmailLog, filters: Filters): boolean {
+  if (!withinRange(email.createdAt, filters)) return false
+  if (filters.campaignId && email.campaignId !== filters.campaignId) return false
+  if (filters.batchId && email.batchId !== filters.batchId) return false
+  return true
+}
+
+function rate(part: number, whole: number): number {
+  return whole === 0 ? 0 : Math.round((part / whole) * 1000) / 10
+}
+
+function performanceFor(userId: string, filters: Filters): UserPerformance {
+  const db = getDb()
+  const user = db.users.find((u) => u.id === userId)
+
+  const emails = db.emails.filter((e) => e.sentById === userId && matches(e, filters))
+  // "Attempted" counts every dispatch; "sent" counts provider acceptance only.
+  const attempted = emails.filter((e) => e.status !== 'SCHEDULED')
+  const sent = attempted.filter((e) => e.status !== 'FAILED')
+  const delivered = sent.filter((e) => e.status !== 'BOUNCED')
+  const opened = sent.filter((e) => Boolean(e.openedAt))
+  const replied = sent.filter((e) => Boolean(e.repliedAt))
+  const bounced = attempted.filter((e) => Boolean(e.bouncedAt) || e.status === 'BOUNCED')
+  const failed = attempted.filter((e) => e.status === 'FAILED')
+
+  const batches = db.batches.filter((b) => b.ownerId === userId)
+
+  return {
+    userId,
+    name: user?.name ?? 'Unknown',
+    email: user?.email ?? '',
+    role: user?.role ?? 'USER',
+    leadsOwned: db.leads.filter((l) => l.ownerId === userId).length,
+    emailsAttempted: attempted.length,
+    emailsSent: sent.length,
+    delivered: delivered.length,
+    opened: opened.length,
+    replied: replied.length,
+    replyRate: rate(replied.length, sent.length),
+    bounced: bounced.length,
+    failed: failed.length,
+    pendingFollowUps: db.followUps.filter((f) => f.userId === userId && !f.done).length,
+    activeBatches: batches.filter(
+      (b) => !['COMPLETED', 'CANCELLED'].includes(b.state),
+    ).length,
+    activeCampaigns: db.campaigns.filter(
+      (c) => c.ownerId === userId && c.status === 'ACTIVE',
+    ).length,
+  }
+}
+
+export function handlePerformance(
+  method: string,
+  path: string,
+  params: URLSearchParams,
+): MockResult | null {
+  if (path !== '/api/performance' || method !== 'GET') return null
+
+  const db = getDb()
+  const me = getCurrentUser()
+  if (!me) return unauthorized()
+
+  const filters: Filters = {
+    from: params.get('from'),
+    to: params.get('to'),
+    campaignId: params.get('campaignId'),
+    batchId: params.get('batchId'),
+  }
+
+  const requested = params.get('userId')
+
+  if (!isAdmin()) {
+    // Refuse rather than silently substituting the caller, so a member cannot
+    // probe another user's figures through the mock API.
+    if (requested && requested !== me.id) return forbidden()
+    return ok({ rows: [performanceFor(me.id, filters)], isAdminView: false })
+  }
+
+  const targets = requested
+    ? db.users.filter((u) => u.id === requested)
+    : db.users
+  const rows = targets.map((u) => performanceFor(u.id, filters))
+  return ok({ rows, isAdminView: true })
+}

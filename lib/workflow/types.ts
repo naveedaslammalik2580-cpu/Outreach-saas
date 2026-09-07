@@ -1,0 +1,342 @@
+/**
+ * Shared domain types for the approval-based outreach workflow.
+ *
+ * Used by the XLSX importer, the mock API handlers, the client API modules and
+ * the UI so every layer agrees on one vocabulary.
+ */
+
+// ── Automation batches ──────────────────────────────────────────────────────
+
+export const BATCH_STATES = [
+  'DRAFT',
+  'READY_FOR_REVIEW',
+  'APPROVED',
+  'SCHEDULED',
+  'SENDING',
+  'PAUSED_SENDER_CHANGE_REQUIRED',
+  'PAUSED_BY_USER',
+  'COMPLETED',
+  'CANCELLED',
+] as const
+
+export type BatchState = (typeof BATCH_STATES)[number]
+
+/** Short label and tone for rendering a batch state consistently. */
+export const BATCH_STATE_META: Record<
+  BatchState,
+  { label: string; tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger'; description: string }
+> = {
+  DRAFT: {
+    label: 'Draft',
+    tone: 'neutral',
+    description: 'Leads imported. Open the review wizard to prepare this batch.',
+  },
+  READY_FOR_REVIEW: {
+    label: 'Ready for review',
+    tone: 'info',
+    description: 'Waiting for a template, sender confirmation and a schedule.',
+  },
+  APPROVED: {
+    label: 'Approved',
+    tone: 'success',
+    description: 'Approved by the owner and waiting to be scheduled.',
+  },
+  SCHEDULED: {
+    label: 'Scheduled',
+    tone: 'success',
+    description: 'Approved and queued for its scheduled send time.',
+  },
+  SENDING: {
+    label: 'Sending',
+    tone: 'info',
+    description: 'Simulated sending is in progress.',
+  },
+  PAUSED_SENDER_CHANGE_REQUIRED: {
+    label: 'Sender change required',
+    tone: 'warning',
+    description:
+      'The daily limit for this sender was reached. Choose another sender assigned to you, or wait for the daily reset.',
+  },
+  PAUSED_BY_USER: {
+    label: 'Paused',
+    tone: 'warning',
+    description: 'Paused manually. Resume when you are ready to continue.',
+  },
+  COMPLETED: {
+    label: 'Completed',
+    tone: 'success',
+    description: 'Every eligible lead in this batch has been processed.',
+  },
+  CANCELLED: {
+    label: 'Cancelled',
+    tone: 'danger',
+    description: 'Cancelled. No further sends will be attempted.',
+  },
+}
+
+/** States in which the batch is finished and cannot be resumed. */
+export const TERMINAL_BATCH_STATES: readonly BatchState[] = ['COMPLETED', 'CANCELLED']
+
+/** States a user may pause from. */
+export const PAUSABLE_BATCH_STATES: readonly BatchState[] = [
+  'APPROVED',
+  'SCHEDULED',
+  'SENDING',
+]
+
+// ── Per-recipient outcome inside a batch ────────────────────────────────────
+
+export const BATCH_RECIPIENT_STATES = [
+  'PENDING',
+  'SENT',
+  'SKIPPED',
+  'FAILED',
+] as const
+
+export type BatchRecipientState = (typeof BATCH_RECIPIENT_STATES)[number]
+
+/**
+ * Why a recipient was not sent to. Mirrors the stop conditions the real
+ * dispatcher will need to honour.
+ */
+export const STOP_REASONS = [
+  'LEAD_REPLIED',
+  'LEAD_UNSUBSCRIBED',
+  'LEAD_BOUNCED',
+  'LEAD_COMPLAINED',
+  'LEAD_INVALID',
+  'LEAD_SUPPRESSED',
+  'DUPLICATE_STEP',
+  'BATCH_PAUSED_BY_USER',
+  'BATCH_PAUSED_SENDER_CHANGE',
+  'SENDER_INACTIVE',
+  'SENDER_MISSING',
+  'SENDER_THRESHOLD_REACHED',
+  'NOT_YET_SCHEDULED',
+] as const
+
+export type StopReason = (typeof STOP_REASONS)[number]
+
+export const STOP_REASON_LABELS: Record<StopReason, string> = {
+  LEAD_REPLIED: 'Lead already replied — no further outreach sent',
+  LEAD_UNSUBSCRIBED: 'Lead unsubscribed',
+  LEAD_BOUNCED: 'Previous email bounced',
+  LEAD_COMPLAINED: 'Lead marked a previous email as spam',
+  LEAD_INVALID: 'Lead email address is not valid',
+  LEAD_SUPPRESSED: 'Lead is on the suppression list',
+  DUPLICATE_STEP: 'This sequence step was already sent to the lead',
+  BATCH_PAUSED_BY_USER: 'Batch was paused by its owner',
+  BATCH_PAUSED_SENDER_CHANGE: 'Batch paused — a manual sender change is required',
+  SENDER_INACTIVE: 'Assigned sender account is inactive',
+  SENDER_MISSING: 'No default sender account is assigned',
+  SENDER_THRESHOLD_REACHED: 'Daily limit for this sender was reached',
+  NOT_YET_SCHEDULED: 'Scheduled send time has not arrived yet',
+}
+
+export interface BatchRecipient {
+  id: string
+  batchId: string
+  leadId: string
+  leadName: string
+  leadEmail: string
+  leadCompany: string
+  state: BatchRecipientState
+  stopReason: StopReason | null
+  emailLogId: string | null
+  sentAt: string | null
+}
+
+export interface AutomationBatch {
+  id: string
+  name: string
+  state: BatchState
+  workspaceId: string
+  /** The user whose leads these are and who must approve the batch. */
+  ownerId: string
+  /** Admin who created the batch on the owner's behalf, when applicable. */
+  createdById: string
+  templateId: string | null
+  /** Subject/body copied from the template; editing these never edits the template. */
+  subject: string
+  body: string
+  senderAccountId: string | null
+  scheduledAt: string | null
+  approvedAt: string | null
+  approvedById: string | null
+  /** Set when the batch pauses for a sender change. */
+  pausedReason: StopReason | null
+  totalRecipients: number
+  sentCount: number
+  skippedCount: number
+  failedCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+// ── XLSX import ─────────────────────────────────────────────────────────────
+
+/** Fields an uploaded workbook column can be mapped onto. */
+export const IMPORT_FIELDS = [
+  'email',
+  'firstName',
+  'lastName',
+  'company',
+  'phone',
+  'linkedinUrl',
+  'notes',
+] as const
+
+export type ImportField = (typeof IMPORT_FIELDS)[number]
+
+export const IMPORT_FIELD_LABELS: Record<ImportField, string> = {
+  email: 'Email',
+  firstName: 'First Name',
+  lastName: 'Last Name',
+  company: 'Company',
+  phone: 'Phone',
+  linkedinUrl: 'LinkedIn URL',
+  notes: 'Notes',
+}
+
+/** Only Email is required; everything else is optional. */
+export const REQUIRED_IMPORT_FIELDS: readonly ImportField[] = ['email']
+
+export const ROW_ERROR_CODES = [
+  'EMAIL_MISSING',
+  'EMAIL_INVALID',
+  'EMAIL_FORMULA',
+  'DUPLICATE_IN_FILE',
+  'DUPLICATE_FOR_USER',
+] as const
+
+export type RowErrorCode = (typeof ROW_ERROR_CODES)[number]
+
+export const ROW_ERROR_LABELS: Record<RowErrorCode, string> = {
+  EMAIL_MISSING: 'Email is missing',
+  EMAIL_INVALID: 'Email format is not valid',
+  EMAIL_FORMULA: 'Cell contains a formula instead of a plain value',
+  DUPLICATE_IN_FILE: 'Duplicate of an earlier row in this workbook',
+  DUPLICATE_FOR_USER: 'This user already owns a lead with this email',
+}
+
+/** A single parsed and validated workbook row. */
+export interface ImportRow {
+  /** 1-based row number in the worksheet, including the header row. */
+  rowNumber: number
+  email: string
+  firstName: string
+  lastName: string
+  company: string
+  phone: string
+  linkedinUrl: string
+  notes: string
+  errors: RowErrorCode[]
+  /** Non-blocking note, e.g. another workspace user owns the same email. */
+  warning: string | null
+}
+
+export interface ImportSummary {
+  totalRows: number
+  valid: number
+  invalid: number
+  duplicateInFile: number
+  duplicateForUser: number
+  imported: number
+  skipped: number
+}
+
+export const EMPTY_IMPORT_SUMMARY: ImportSummary = {
+  totalRows: 0,
+  valid: 0,
+  invalid: 0,
+  duplicateInFile: 0,
+  duplicateForUser: 0,
+  imported: 0,
+  skipped: 0,
+}
+
+// ── Notifications ───────────────────────────────────────────────────────────
+
+export const NOTIFICATION_TYPES = [
+  'IMPORT_COMPLETED',
+  'IMPORT_ROWS_REJECTED',
+  'BATCH_READY_FOR_REVIEW',
+  'BATCH_APPROVED',
+  'BATCH_SENDING_STARTED',
+  'SENDER_THRESHOLD_REACHED',
+  'SENDER_CHANGE_REQUIRED',
+  'SENDER_CHANGED',
+  'EMAIL_FAILED',
+  'NEW_REPLY',
+  'EMAIL_BOUNCED',
+  'LEAD_UNSUBSCRIBED',
+  'BATCH_COMPLETED',
+  'ADMIN_WARNING',
+] as const
+
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number]
+
+export const NOTIFICATION_SEVERITIES = ['INFO', 'SUCCESS', 'WARNING', 'CRITICAL'] as const
+
+export type NotificationSeverity = (typeof NOTIFICATION_SEVERITIES)[number]
+
+export const NOTIFICATION_TYPE_META: Record<
+  NotificationType,
+  { label: string; severity: NotificationSeverity; icon: string }
+> = {
+  IMPORT_COMPLETED: { label: 'Import completed', severity: 'SUCCESS', icon: '📥' },
+  IMPORT_ROWS_REJECTED: { label: 'Rows rejected', severity: 'WARNING', icon: '⚠' },
+  BATCH_READY_FOR_REVIEW: { label: 'Ready for review', severity: 'INFO', icon: '📋' },
+  BATCH_APPROVED: { label: 'Batch approved', severity: 'SUCCESS', icon: '✓' },
+  BATCH_SENDING_STARTED: { label: 'Sending started', severity: 'INFO', icon: '🚀' },
+  SENDER_THRESHOLD_REACHED: { label: 'Daily limit reached', severity: 'WARNING', icon: '🛑' },
+  SENDER_CHANGE_REQUIRED: { label: 'Sender change required', severity: 'CRITICAL', icon: '🔁' },
+  SENDER_CHANGED: { label: 'Sender changed', severity: 'SUCCESS', icon: '📧' },
+  EMAIL_FAILED: { label: 'Email failed', severity: 'CRITICAL', icon: '✕' },
+  NEW_REPLY: { label: 'New reply', severity: 'SUCCESS', icon: '💬' },
+  EMAIL_BOUNCED: { label: 'Email bounced', severity: 'WARNING', icon: '↩' },
+  LEAD_UNSUBSCRIBED: { label: 'Lead unsubscribed', severity: 'WARNING', icon: '🚫' },
+  BATCH_COMPLETED: { label: 'Batch completed', severity: 'SUCCESS', icon: '🏁' },
+  ADMIN_WARNING: { label: 'Admin warning', severity: 'CRITICAL', icon: '🛡' },
+}
+
+export interface AppNotification {
+  id: string
+  workspaceId: string
+  /** The user this notification belongs to. Admin rows are workspace-wide. */
+  userId: string
+  type: NotificationType
+  severity: NotificationSeverity
+  title: string
+  message: string
+  read: boolean
+  createdAt: string
+  /** In-app destination, already scoped to the reader's permissions. */
+  href: string | null
+  /** Populated for admin rows so the responsible user is identifiable. */
+  actorId: string | null
+  actorName: string | null
+  /** Stable key used to suppress duplicate notifications for one event. */
+  dedupeKey: string
+}
+
+// ── Admin per-user performance ──────────────────────────────────────────────
+
+export interface UserPerformance {
+  userId: string
+  name: string
+  email: string
+  role: string
+  leadsOwned: number
+  emailsAttempted: number
+  emailsSent: number
+  delivered: number
+  opened: number
+  replied: number
+  replyRate: number
+  bounced: number
+  failed: number
+  pendingFollowUps: number
+  activeBatches: number
+  activeCampaigns: number
+}

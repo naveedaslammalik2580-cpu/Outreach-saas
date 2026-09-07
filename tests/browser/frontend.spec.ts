@@ -55,17 +55,18 @@ test('lead create, edit, and delete work', async ({ page }) => {
   await expect(page.getByText('Browser Tester')).toHaveCount(0)
 })
 
-test('CSV import maps, previews, and imports a lead', async ({ page }) => {
+// Lead import accepts Excel workbooks only. Building a valid .xlsx here would
+// need a spreadsheet writer, so this covers the entry point and the rejection
+// path; the happy path is exercised in the Phase 9 suite with a real fixture.
+test('Excel import opens and rejects a CSV file', async ({ page }) => {
   await login(page); await navigate(page, 'Leads')
-  await page.getByRole('button', { name: 'Import CSV' }).click()
+  await page.getByRole('button', { name: 'Import Excel' }).click()
+  await expect(page.getByText(/Drop your Excel workbook here/)).toBeVisible()
   await page.locator('input[type="file"]').setInputFiles({
     name: 'leads.csv', mimeType: 'text/csv',
-    buffer: Buffer.from('firstName,lastName,email,company\nCSV,Person,csv.person@example.test,Import Co'),
+    buffer: Buffer.from('firstName,lastName,email,company'),
   })
-  await page.getByRole('button', { name: /Preview import/ }).click()
-  await page.getByRole('button', { name: 'Import 1 lead' }).click()
-  await expect(page.getByText('Imported', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByRole('alert')).toContainText(/CSV is no longer supported/i)
 })
 
 test('lead email is simulated from a template', async ({ page }) => {

@@ -9,8 +9,14 @@ export interface EmailLog {
   status: string
   leadId: string
   campaignId?: string
+  /** Automation batch that produced this email, when it came from one. */
+  batchId?: string
   senderAccountId?: string
   sentById?: string
+  /** Owner of the lead this email was sent to. Drives per-user visibility. */
+  ownerId?: string
+  /** Provider-side id; replies are matched on this, never on address alone. */
+  providerMessageId?: string
   sentBy?: { name: string }
   openedAt?: string
   repliedAt?: string

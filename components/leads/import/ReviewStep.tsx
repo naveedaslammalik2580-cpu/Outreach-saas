@@ -1,0 +1,184 @@
+'use client'
+
+import { useState } from 'react'
+import { Button } from '@/components/ui/Button'
+import { Badge } from '@/components/ui/Badge'
+import {
+  ROW_ERROR_LABELS,
+  type ImportRow,
+  type ImportSummary,
+} from '@/lib/workflow/types'
+
+interface ReviewStepProps {
+  rows: ImportRow[]
+  summary: ImportSummary
+  targetName: string
+  importing: boolean
+  onBack: () => void
+  onConfirm: () => void
+}
+
+const SUMMARY_TILES: Array<{
+  key: keyof ImportSummary
+  label: string
+  color: string
+}> = [
+  { key: 'totalRows', label: 'Total rows', color: '#f0f0f8' },
+  { key: 'valid', label: 'Valid', color: '#10b981' },
+  { key: 'invalid', label: 'Invalid', color: '#ef4444' },
+  { key: 'duplicateInFile', label: 'Duplicate in file', color: '#f59e0b' },
+  { key: 'duplicateForUser', label: 'Already owned', color: '#f59e0b' },
+]
+
+export function ReviewStep({
+  rows,
+  summary,
+  targetName,
+  importing,
+  onBack,
+  onConfirm,
+}: ReviewStepProps) {
+  const [showOnlyProblems, setShowOnlyProblems] = useState(false)
+
+  const visible = showOnlyProblems ? rows.filter((r) => r.errors.length > 0) : rows
+  const warnings = rows.filter((r) => r.warning).length
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        {SUMMARY_TILES.map((tile) => (
+          <div
+            key={tile.key}
+            className="rounded-lg border border-[rgba(255,255,255,0.07)] p-2.5 text-center"
+          >
+            <div className="text-lg font-bold" style={{ color: tile.color }}>
+              {summary[tile.key]}
+            </div>
+            <div className="text-[10px] text-muted mt-0.5 leading-tight">{tile.label}</div>
+          </div>
+        ))}
+      </div>
+
+      <p className="text-xs text-muted">
+        Importing for <strong className="text-[#f0f0f8]">{targetName}</strong>.{' '}
+        {summary.valid} row{summary.valid === 1 ? '' : 's'} will be imported;{' '}
+        {summary.invalid} will be skipped. No email is sent during import.
+      </p>
+
+      {warnings > 0 && (
+        <div
+          className="px-3 py-2 rounded-lg text-[11px]"
+          style={{
+            background: 'rgba(245,158,11,0.1)',
+            border: '1px solid rgba(245,158,11,0.25)',
+            color: '#f59e0b',
+          }}
+        >
+          {warnings} row{warnings === 1 ? '' : 's'} match an email another user in
+          this workspace already owns. That is allowed — those leads will still be
+          imported for {targetName}.
+        </div>
+      )}
+
+      <div className="flex items-center justify-between">
+        <label className="flex items-center gap-2 text-xs text-muted cursor-pointer">
+          <input
+            type="checkbox"
+            checked={showOnlyProblems}
+            onChange={(e) => setShowOnlyProblems(e.target.checked)}
+            className="accent-[#4f8ef7]"
+          />
+          Show only rows with problems
+        </label>
+        <span className="text-[11px] text-muted">
+          {visible.length} row{visible.length === 1 ? '' : 's'} shown
+        </span>
+      </div>
+
+      <div
+        className="overflow-auto rounded-lg border border-[rgba(255,255,255,0.07)]"
+        style={{ maxHeight: '38vh' }}
+      >
+        <table className="w-full text-xs">
+          <thead>
+            <tr
+              className="text-left"
+              style={{
+                borderBottom: '1px solid rgba(255,255,255,0.07)',
+                background: 'rgba(255,255,255,0.03)',
+              }}
+            >
+              <th className="px-3 py-2 text-muted font-medium">Row</th>
+              <th className="px-3 py-2 text-muted font-medium">Email</th>
+              <th className="px-3 py-2 text-muted font-medium">Name</th>
+              <th className="px-3 py-2 text-muted font-medium">Company</th>
+              <th className="px-3 py-2 text-muted font-medium">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map((row) => (
+              <tr
+                key={row.rowNumber}
+                style={{ borderTop: '1px solid rgba(255,255,255,0.04)' }}
+              >
+                <td className="px-3 py-2 text-muted font-mono">{row.rowNumber}</td>
+                <td
+                  className="px-3 py-2 font-mono text-accent"
+                  style={{ maxWidth: 190, overflow: 'hidden', textOverflow: 'ellipsis' }}
+                >
+                  {row.email || <span className="italic opacity-40">missing</span>}
+                </td>
+                <td className="px-3 py-2 text-[#f0f0f8] whitespace-nowrap">
+                  {`${row.firstName} ${row.lastName}`.trim() || '—'}
+                </td>
+                <td className="px-3 py-2 text-[#f0f0f8] whitespace-nowrap">
+                  {row.company || '—'}
+                </td>
+                <td className="px-3 py-2">
+                  {row.errors.length === 0 ? (
+                    row.warning ? (
+                      <span className="text-[11px] text-warning" title={row.warning}>
+                        Will import · also owned elsewhere
+                      </span>
+                    ) : (
+                      <Badge variant="success" label="Will import" />
+                    )
+                  ) : (
+                    <span className="flex flex-col gap-0.5">
+                      {row.errors.map((code) => (
+                        <span key={code} className="text-[11px] text-danger">
+                          {ROW_ERROR_LABELS[code]}
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {visible.length === 0 && (
+              <tr>
+                <td colSpan={5} className="px-3 py-6 text-center text-muted text-xs">
+                  No rows to show.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="flex gap-3 pt-1">
+        <Button variant="ghost" onClick={onBack} className="flex-1">
+          Back
+        </Button>
+        <Button
+          onClick={onConfirm}
+          loading={importing}
+          disabled={summary.valid === 0}
+          className="flex-1"
+        >
+          Import {summary.valid} lead{summary.valid === 1 ? '' : 's'}
+        </Button>
+      </div>
+    </div>
+  )
+}

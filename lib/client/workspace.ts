@@ -1,5 +1,6 @@
 import { API_ROUTES } from '@/lib/api/routes'
 import { apiRequest, type ApiResponse } from './api'
+import type { SenderAccount } from './senderAccounts'
 
 export interface WorkspaceMember {
   id: string
@@ -7,6 +8,8 @@ export interface WorkspaceMember {
   name: string
   role: string
   workspaceId: string
+  /** Sender account this member sends from. Null blocks batch approval. */
+  defaultSenderAccountId?: string | null
   createdAt: string
   updatedAt: string
 }
@@ -24,6 +27,28 @@ export function getMembers(): Promise<ApiResponse<WorkspaceMember[]>> {
 
 export function inviteMember(data: InviteMemberData): Promise<ApiResponse<WorkspaceMember>> {
   return apiRequest<WorkspaceMember>('POST', API_ROUTES.workspace.members, data)
+}
+
+/** Admin-only: assign or clear a member's default sender. '' clears it. */
+export function setMemberSender(
+  memberId: string,
+  senderAccountId: string,
+): Promise<ApiResponse<WorkspaceMember>> {
+  return apiRequest<WorkspaceMember>(
+    'PATCH',
+    `${API_ROUTES.workspace.members}/${memberId}/sender`,
+    { senderAccountId },
+  )
+}
+
+/** Sender accounts a member is allowed to send through. */
+export function getMemberSenders(
+  memberId: string,
+): Promise<ApiResponse<SenderAccount[]>> {
+  return apiRequest<SenderAccount[]>(
+    'GET',
+    `${API_ROUTES.workspace.members}/${memberId}/senders`,
+  )
 }
 
 export function deleteMember(id: string): Promise<ApiResponse<null>> {

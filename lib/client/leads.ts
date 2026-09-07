@@ -1,5 +1,6 @@
 import { API_ROUTES } from '@/lib/api/routes'
 import { apiRequest, type ApiResponse, type PaginatedResult } from './api'
+import type { ImportSummary } from '@/lib/workflow/types'
 
 export interface Lead {
   id: string
@@ -57,6 +58,8 @@ export interface ListLeadsParams {
   stage?: string
   page?: number
   limit?: number
+  /** Admin-only filter; a member may only pass their own id. */
+  ownerId?: string
 }
 
 export function listLeads(params?: ListLeadsParams): Promise<ApiResponse<PaginatedResult<Lead>>> {
@@ -65,6 +68,7 @@ export function listLeads(params?: ListLeadsParams): Promise<ApiResponse<Paginat
   if (params?.stage) url.searchParams.set('stage', params.stage)
   if (params?.page) url.searchParams.set('page', String(params.page))
   if (params?.limit) url.searchParams.set('limit', String(params.limit))
+  if (params?.ownerId) url.searchParams.set('ownerId', params.ownerId)
   return apiRequest<PaginatedResult<Lead>>('GET', url.pathname + url.search)
 }
 
@@ -88,14 +92,59 @@ export function unsubscribeLead(id: string): Promise<ApiResponse<Lead>> {
   return apiRequest<Lead>('POST', API_ROUTES.leads.unsubscribe(id))
 }
 
-export interface ImportLeadsResult {
-  imported: number
-  skipped: number
-  errors: number
+/** One normalized row sent to the import endpoint. */
+export interface ImportLeadInput {
+  email: string
+  firstName?: string
+  lastName?: string
+  company?: string
+  phone?: string
+  linkedinUrl?: string
+  notes?: string
 }
 
-export function importLeads(leads: CreateLeadData[]): Promise<ApiResponse<ImportLeadsResult>> {
-  return apiRequest<ImportLeadsResult>('POST', API_ROUTES.leads.import, { leads })
+export interface ImportLeadsResult extends ImportSummary {
+  importId: string
+  targetUserId: string
+}
+
+/**
+ * Duplicate context for the user an import targets.
+ *
+ * `ownedEmails` are that user's existing lead addresses, so the workbook can be
+ * classified before anything is written. `otherUserEmails` is populated for
+ * admins only and drives a non-blocking warning — it carries addresses alone
+ * and never another user's lead details.
+ */
+export interface ImportContext {
+  targetUserId: string
+  ownedEmails: string[]
+  otherUserEmails: string[]
+}
+
+export function getImportContext(
+  targetUserId?: string,
+): Promise<ApiResponse<ImportContext>> {
+  return apiRequest<ImportContext>('POST', '/api/leads/import/context', { targetUserId })
+}
+
+/**
+ * Imports validated workbook rows. `targetUserId` is admin-only; a member may
+ * only import for themselves.
+ */
+export function importLeads(
+  leads: ImportLeadInput[],
+  targetUserId?: string,
+): Promise<ApiResponse<ImportLeadsResult>> {
+  return apiRequest<ImportLeadsResult>('POST', API_ROUTES.leads.import, {
+    leads,
+    targetUserId,
+  })
+}
+
+/** Admin-only reassignment; blocked when it would duplicate for the target. */
+export function reassignLead(id: string, ownerId: string): Promise<ApiResponse<Lead>> {
+  return apiRequest<Lead>('PATCH', API_ROUTES.leads.update(id), { ownerId })
 }
 
 export interface SendLeadEmailData {
@@ -147,6 +196,12 @@ export interface LeadReplyEntry {
   bodyText: string
   receivedAt: string
   createdAt: string
+  /** The exact email log this is a reply to — never matched by address alone. */
+  emailLogId: string
+  providerMessageId: string
+  /** Set for admins so the responsible user is identifiable. */
+  respondedToUserId?: string
+  respondedToUserName?: string
 }
 
 /** Fetch stored reply bodies for a lead. Server returns 403 for non-admins. */

@@ -1,6 +1,7 @@
 'use client'
 
 import { useAuth } from '@/lib/context/auth-context'
+import { NotificationBell } from '@/components/notifications/NotificationBell'
 
 interface TopBarProps {
   title: string
@@ -48,6 +49,7 @@ export function TopBar({ title, onMenuClick, menuOpen = false }: TopBarProps) {
           <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
           Live
         </span>
+        <NotificationBell />
         <div
           className="w-9 h-9 rounded-full bg-accent/20 border border-accent/40 flex items-center justify-center text-accent text-[11px] font-bold shrink-0"
           title={user?.name ?? ''}

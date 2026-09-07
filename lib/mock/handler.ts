@@ -17,7 +17,7 @@ import type { FollowUp } from '@/lib/client/followups'
 import type { EmailLog } from '@/lib/client/emails'
 import type { WorkspaceMember } from '@/lib/client/workspace'
 import type { UserMetrics, AdminMetrics } from '@/lib/db/types'
-import { MOCK_SERVER_ERROR_TRIGGER, MOCK_MIN_PASSWORD_LENGTH } from './config'
+import { MOCK_MIN_PASSWORD_LENGTH } from './config'
 import { WORKSPACE_ID, type MockUser } from './data'
 import {
   getDb,
@@ -29,84 +29,34 @@ import {
   nowIso,
   fallbackOwnerId,
 } from './store'
+import {
+  asRecord,
+  bool,
+  EMAIL_RE,
+  fail,
+  findOwned,
+  forbidden,
+  intParam,
+  missing,
+  type MockResult,
+  notFound,
+  num,
+  ok,
+  paginate,
+  raw,
+  str,
+  unauthorized,
+  visibleTo,
+  wantsServerError,
+} from './handlers/shared'
+import { handleBatches, sendersFor } from './handlers/batches'
+import { handleNotifications } from './handlers/notifications'
+import { handlePerformance } from './handlers/performance'
+import { handleLeadImport } from './handlers/leadImport'
+import { notify, notifyOwnerAndAdmins } from './handlers/notify'
 
-export interface MockResult {
-  status: number
-  payload: unknown
-}
 
-// ── response helpers ────────────────────────────────────────────────────────
-
-const ok = (data: unknown, status = 200): MockResult => ({
-  status,
-  payload: { success: true, data },
-})
-
-const fail = (error: string, status: number): MockResult => ({
-  status,
-  payload: { success: false, error },
-})
-
-const raw = (payload: unknown, status = 200): MockResult => ({ status, payload })
-
-const unauthorized = (): MockResult => fail('Unauthorized', 401)
-const forbidden = (): MockResult => fail('Forbidden', 403)
-const notFound = (what: string): MockResult => fail(`${what} not found`, 404)
-
-// ── body helpers ────────────────────────────────────────────────────────────
-
-function asRecord(body: unknown): Record<string, unknown> {
-  return body && typeof body === 'object' && !Array.isArray(body)
-    ? (body as Record<string, unknown>)
-    : {}
-}
-
-function str(rec: Record<string, unknown>, key: string): string | undefined {
-  const value = rec[key]
-  return typeof value === 'string' ? value : undefined
-}
-
-function num(rec: Record<string, unknown>, key: string): number | undefined {
-  const value = rec[key]
-  return typeof value === 'number' ? value : undefined
-}
-
-function bool(rec: Record<string, unknown>, key: string): boolean | undefined {
-  const value = rec[key]
-  return typeof value === 'boolean' ? value : undefined
-}
-
-/** Any text field containing the trigger forces a simulated 500. */
-function wantsServerError(rec: Record<string, unknown>): boolean {
-  return Object.values(rec).some(
-    (v) => typeof v === 'string' && v.includes(MOCK_SERVER_ERROR_TRIGGER),
-  )
-}
-
-function missing(rec: Record<string, unknown>, keys: string[]): string | null {
-  for (const key of keys) {
-    const value = str(rec, key)
-    if (!value || !value.trim()) return `${key} is required`
-  }
-  return null
-}
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-
-function paginate<T>(items: T[], page: number, limit: number) {
-  const total = items.length
-  const totalPages = Math.max(1, Math.ceil(total / limit))
-  const start = (page - 1) * limit
-  return {
-    items: items.slice(start, start + limit),
-    pagination: { page, limit, total, totalPages },
-  }
-}
-
-function intParam(params: URLSearchParams, key: string, fallback: number): number {
-  const parsed = Number.parseInt(params.get(key) ?? '', 10)
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
-}
+export type { MockResult }
 
 function publicUser(user: MockUser) {
   return {
@@ -288,6 +238,7 @@ function handleAuth(method: string, path: string, params: URLSearchParams, body:
       email,
       role: 'ADMIN',
       emailVerified: false,
+      defaultSenderAccountId: null,
       workspaceId: WORKSPACE_ID,
       createdAt: nowIso(),
       updatedAt: nowIso(),
@@ -340,37 +291,30 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
   const db = getDb()
   const rec = asRecord(body)
 
+  // A member only ever sees replies to their own leads.
+  const repliesQueue = () =>
+    visibleTo(db.leads, (l) => l.ownerId).filter(
+      (l) => Boolean(l.repliedAt) && !l.replyHandled,
+    )
+
   if (path === '/api/leads/replies' && method === 'GET') {
-    const items = db.leads.filter((l) => Boolean(l.repliedAt) && !l.replyHandled)
-    return ok(paginate(items, intParam(params, 'page', 1), intParam(params, 'limit', 20)))
+    return ok(paginate(repliesQueue(), intParam(params, 'page', 1), intParam(params, 'limit', 20)))
   }
 
   if (path === '/api/leads/replies/count' && method === 'GET') {
-    return ok({ count: db.leads.filter((l) => Boolean(l.repliedAt) && !l.replyHandled).length })
-  }
-
-  if (path === '/api/leads/import' && method === 'POST') {
-    const rows = Array.isArray(rec['leads']) ? (rec['leads'] as unknown[]) : []
-    if (rows.length === 0) return fail('No rows to import', 400)
-    let imported = 0
-    let skipped = 0
-    let errors = 0
-    for (const row of rows) {
-      const r = asRecord(row)
-      const email = str(r, 'email')
-      if (!email || !EMAIL_RE.test(email)) { errors += 1; continue }
-      if (db.leads.some((l) => l.email.toLowerCase() === email.toLowerCase())) { skipped += 1; continue }
-      db.leads.unshift(makeLead(r))
-      imported += 1
-    }
-    logActivity('LEAD_CREATED', `Imported ${imported} lead(s) from CSV`)
-    return ok({ imported, skipped, errors })
+    return ok({ count: repliesQueue().length })
   }
 
   if (path === '/api/leads' && method === 'GET') {
     const q = (params.get('q') ?? '').trim().toLowerCase()
     const stage = params.get('stage')
-    let items = db.leads
+    let items = visibleTo(db.leads, (l) => l.ownerId)
+    const ownerId = params.get('ownerId')
+    if (ownerId) {
+      // Members may only ever filter to themselves.
+      if (!isAdmin() && ownerId !== getCurrentUser()?.id) return forbidden()
+      items = items.filter((l) => l.ownerId === ownerId)
+    }
     if (stage) items = items.filter((l) => l.stage === stage)
     if (q) {
       items = items.filter((l) =>
@@ -386,8 +330,15 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
     if (err) return fail(err, 400)
     const email = str(rec, 'email') as string
     if (!EMAIL_RE.test(email)) return fail('Enter a valid email address', 400)
-    if (db.leads.some((l) => l.email.toLowerCase() === email.toLowerCase())) {
-      return fail('A lead with that email already exists', 409)
+    // Duplicate key is workspaceId + ownerId + normalized email, so two users
+    // in the same workspace may each own a lead with the same address.
+    const newOwnerId = fallbackOwnerId()
+    if (
+      db.leads.some(
+        (l) => l.ownerId === newOwnerId && l.email.toLowerCase() === email.toLowerCase(),
+      )
+    ) {
+      return fail('You already have a lead with that email address', 409)
     }
     const lead = makeLead(rec)
     db.leads.unshift(lead)
@@ -397,8 +348,10 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
 
   const detail = /^\/api\/leads\/([^/]+)$/.exec(path)
   if (detail) {
-    const lead = findLead(detail[1] as string)
-    if (!lead) return notFound('Lead')
+    // Another user's lead reports 404, so its existence is not disclosed.
+    const owned = findOwned(db.leads, detail[1] as string, (l) => l.id, (l) => l.ownerId)
+    if ('error' in owned) return owned.error
+    const lead = owned.record
 
     if (method === 'GET') return ok(lead)
 
@@ -406,6 +359,39 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
       if (wantsServerError(rec)) return fail('Internal server error', 500)
       const email = str(rec, 'email')
       if (email !== undefined && !EMAIL_RE.test(email)) return fail('Enter a valid email address', 400)
+
+      // Reassignment is admin-only, and must not hand the destination user a
+      // duplicate. Another user's lead is never modified to make room.
+      const newOwner = str(rec, 'ownerId')
+      if (newOwner !== undefined && newOwner !== lead.ownerId) {
+        if (!isAdmin()) return forbidden()
+        if (!db.users.some((u) => u.id === newOwner)) return notFound('Member')
+        const clash = db.leads.find(
+          (l) =>
+            l.ownerId === newOwner &&
+            l.id !== lead.id &&
+            l.email.toLowerCase() === (email ?? lead.email).toLowerCase(),
+        )
+        if (clash) {
+          return fail(
+            `That user already owns a lead with ${clash.email}. Reassignment was blocked so neither lead is changed.`,
+            409,
+          )
+        }
+        lead.ownerId = newOwner
+      }
+
+      // The owner may not end up with two leads sharing one address.
+      if (email !== undefined && email.toLowerCase() !== lead.email.toLowerCase()) {
+        const dup = db.leads.some(
+          (l) =>
+            l.ownerId === lead.ownerId &&
+            l.id !== lead.id &&
+            l.email.toLowerCase() === email.toLowerCase(),
+        )
+        if (dup) return fail('You already have a lead with that email address', 409)
+      }
+
       applyLeadPatch(lead, rec)
       if (str(rec, 'stage')) {
         logActivity('LEAD_STAGE_CHANGED', `Moved ${lead.firstName} ${lead.lastName} to ${lead.stage}`)
@@ -424,14 +410,23 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
 
   const sub = /^\/api\/leads\/([^/]+)\/([^/]+)$/.exec(path)
   if (sub) {
-    const lead = findLead(sub[1] as string)
+    const ownedLead = findOwned(db.leads, sub[1] as string, (l) => l.id, (l) => l.ownerId)
+    if ('error' in ownedLead) return ownedLead.error
+    const lead = ownedLead.record
     const action = sub[2] as string
-    if (!lead) return notFound('Lead')
 
     if (action === 'unsubscribe' && method === 'POST') {
       lead.unsubscribed = true
       lead.updatedAt = nowIso()
       logActivity('LEAD_UNSUBSCRIBED', `${lead.firstName} ${lead.lastName} unsubscribed`)
+      notifyOwnerAndAdmins({
+        userId: lead.ownerId,
+        type: 'LEAD_UNSUBSCRIBED',
+        title: 'Lead unsubscribed',
+        message: `${lead.firstName} ${lead.lastName} unsubscribed and will be skipped in future batches.`,
+        href: '/leads',
+        dedupeKey: `unsub:${lead.id}`,
+      })
       return ok(lead)
     }
 
@@ -440,6 +435,14 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
       lead.replyHandled = false
       lead.stage = 'REPLIED'
       lead.updatedAt = nowIso()
+      notifyOwnerAndAdmins({
+        userId: lead.ownerId,
+        type: 'NEW_REPLY',
+        title: `New reply from ${lead.firstName} ${lead.lastName}`,
+        message: `${lead.company || 'This lead'} replied to your outreach.`,
+        href: '/replies',
+        dedupeKey: `reply:${lead.id}:${lead.repliedAt}`,
+      })
       return ok(lead)
     }
 
@@ -450,16 +453,35 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
     }
 
     if (action === 'replies' && method === 'GET') {
-      // Matches the real route: reply bodies are admin-only.
+      // Matches the real route: stored reply bodies are admin-only.
       if (!isAdmin()) return forbidden()
-      return ok(getDb().replies.filter((r) => r.leadId === lead.id))
+      const owner = db.users.find((u) => u.id === lead.ownerId)
+      return ok(
+        db.replies
+          .filter((r) => r.leadId === lead.id)
+          .map((r) => ({
+            ...r,
+            respondedToUserId: lead.ownerId,
+            respondedToUserName: owner?.name ?? 'Unknown',
+          })),
+      )
     }
 
     if (action === 'send' && method === 'POST') {
       if (lead.unsubscribed) return fail('Lead has unsubscribed', 422)
       const err = missing(rec, ['senderAccountId', 'subject', 'body'])
       if (err) return fail(err, 400)
-      if (wantsServerError(rec)) return fail('Email provider rejected the message', 500)
+      if (wantsServerError(rec)) {
+        notify({
+          userId: lead.ownerId,
+          type: 'EMAIL_FAILED',
+          title: 'Email failed to send',
+          message: `The simulated provider rejected the message to ${lead.email}.`,
+          href: `/leads/${lead.id}`,
+          dedupeKey: `failed:${lead.id}:${nowIso()}`,
+        })
+        return fail('Email provider rejected the message', 500)
+      }
       // Simulated only — no provider is contacted and no message leaves the app.
       const log = makeEmailLog(lead, str(rec, 'subject') as string, str(rec, 'body') as string, str(rec, 'senderAccountId') as string)
       db.emails.unshift(log)
@@ -532,7 +554,8 @@ function handleCampaigns(method: string, path: string, params: URLSearchParams, 
   const rec = asRecord(body)
 
   if (path === '/api/campaigns' && method === 'GET') {
-    return ok(paginate(db.campaigns, intParam(params, 'page', 1), intParam(params, 'limit', 20)))
+    const rows = visibleTo(db.campaigns, (c) => c.ownerId)
+    return ok(paginate(rows, intParam(params, 'page', 1), intParam(params, 'limit', 20)))
   }
 
   if (path === '/api/campaigns' && method === 'POST') {
@@ -563,8 +586,9 @@ function handleCampaigns(method: string, path: string, params: URLSearchParams, 
 
   const detail = /^\/api\/campaigns\/([^/]+)$/.exec(path)
   if (detail) {
-    const campaign = db.campaigns.find((c) => c.id === detail[1])
-    if (!campaign) return notFound('Campaign')
+    const owned = findOwned(db.campaigns, detail[1] as string, (c) => c.id, (c) => c.ownerId)
+    if ('error' in owned) return owned.error
+    const campaign = owned.record
     if (method === 'GET') return ok(campaign)
     if (method === 'PATCH') {
       if (wantsServerError(rec)) return fail('Internal server error', 500)
@@ -589,8 +613,9 @@ function handleCampaigns(method: string, path: string, params: URLSearchParams, 
 
   const status = /^\/api\/campaigns\/([^/]+)\/status$/.exec(path)
   if (status && method === 'PATCH') {
-    const campaign = db.campaigns.find((c) => c.id === status[1])
-    if (!campaign) return notFound('Campaign')
+    const ownedCampaign = findOwned(db.campaigns, status[1] as string, (c) => c.id, (c) => c.ownerId)
+    if ('error' in ownedCampaign) return ownedCampaign.error
+    const campaign = ownedCampaign.record
     const next = str(rec, 'status')
     if (!next) return fail('status is required', 400)
     campaign.status = next
@@ -601,8 +626,9 @@ function handleCampaigns(method: string, path: string, params: URLSearchParams, 
 
   const send = /^\/api\/campaigns\/([^/]+)\/send$/.exec(path)
   if (send && method === 'POST') {
-    const campaign = db.campaigns.find((c) => c.id === send[1])
-    if (!campaign) return notFound('Campaign')
+    const ownedCampaign = findOwned(db.campaigns, send[1] as string, (c) => c.id, (c) => c.ownerId)
+    if ('error' in ownedCampaign) return ownedCampaign.error
+    const campaign = ownedCampaign.record
     if (!campaign.senderAccountId) return fail('Select a sender account before sending', 400)
     // Simulated dispatch: rows are written locally, nothing is transmitted.
     const rows = db.campaignLeads.filter((cl) => cl.campaignId === campaign.id && cl.status === 'PENDING')
@@ -626,8 +652,9 @@ function handleCampaigns(method: string, path: string, params: URLSearchParams, 
 
   const addLead = /^\/api\/campaigns\/([^/]+)\/leads$/.exec(path)
   if (addLead && method === 'POST') {
-    const campaign = db.campaigns.find((c) => c.id === addLead[1])
-    if (!campaign) return notFound('Campaign')
+    const ownedCampaign = findOwned(db.campaigns, addLead[1] as string, (c) => c.id, (c) => c.ownerId)
+    if ('error' in ownedCampaign) return ownedCampaign.error
+    const campaign = ownedCampaign.record
     const leadId = str(rec, 'leadId')
     if (!leadId) return fail('leadId is required', 400)
     const lead = findLead(leadId)
@@ -656,7 +683,8 @@ function handleTemplates(method: string, path: string, params: URLSearchParams, 
   const rec = asRecord(body)
 
   if (path === '/api/templates' && method === 'GET') {
-    return ok(paginate(db.templates, intParam(params, 'page', 1), intParam(params, 'limit', 20)))
+    const rows = visibleTo(db.templates, (t) => t.ownerId)
+    return ok(paginate(rows, intParam(params, 'page', 1), intParam(params, 'limit', 20)))
   }
 
   if (path === '/api/templates' && method === 'POST') {
@@ -682,8 +710,9 @@ function handleTemplates(method: string, path: string, params: URLSearchParams, 
 
   const detail = /^\/api\/templates\/([^/]+)$/.exec(path)
   if (detail) {
-    const template = db.templates.find((t) => t.id === detail[1])
-    if (!template) return notFound('Template')
+    const owned = findOwned(db.templates, detail[1] as string, (t) => t.id, (t) => t.ownerId)
+    if ('error' in owned) return owned.error
+    const template = owned.record
     if (method === 'GET') return ok(template)
     if (method === 'PATCH') {
       if (wantsServerError(rec)) return fail('Internal server error', 500)
@@ -710,7 +739,10 @@ function handleSenderAccounts(method: string, path: string, params: URLSearchPar
   const rec = asRecord(body)
 
   if (path === '/api/sender-accounts' && method === 'GET') {
-    return ok(paginate(db.senderAccounts, intParam(params, 'page', 1), intParam(params, 'limit', 20)))
+    // Members see only senders assigned to them; they may never send from
+    // another user's sender, so they are not shown one.
+    const rows = visibleTo(db.senderAccounts, (a) => a.ownerId)
+    return ok(paginate(rows, intParam(params, 'page', 1), intParam(params, 'limit', 20)))
   }
 
   if (path === '/api/sender-accounts' && method === 'POST') {
@@ -743,8 +775,9 @@ function handleSenderAccounts(method: string, path: string, params: URLSearchPar
 
   const verify = /^\/api\/sender-accounts\/([^/]+)\/verify$/.exec(path)
   if (verify && method === 'POST') {
-    const account = db.senderAccounts.find((a) => a.id === verify[1])
-    if (!account) return notFound('Sender account')
+    const owned = findOwned(db.senderAccounts, verify[1] as string, (a) => a.id, (a) => a.ownerId)
+    if ('error' in owned) return owned.error
+    const account = owned.record
     // No provider call — the result is fabricated locally.
     account.warmupStatus = account.warmupStatus === 'COLD' ? 'WARMING' : account.warmupStatus
     account.updatedAt = nowIso()
@@ -754,8 +787,9 @@ function handleSenderAccounts(method: string, path: string, params: URLSearchPar
 
   const warmup = /^\/api\/sender-accounts\/([^/]+)\/warmup$/.exec(path)
   if (warmup && method === 'PATCH') {
-    const account = db.senderAccounts.find((a) => a.id === warmup[1])
-    if (!account) return notFound('Sender account')
+    const owned = findOwned(db.senderAccounts, warmup[1] as string, (a) => a.id, (a) => a.ownerId)
+    if ('error' in owned) return owned.error
+    const account = owned.record
     const status = str(rec, 'status')
     if (!status) return fail('status is required', 400)
     account.warmupStatus = status
@@ -765,8 +799,9 @@ function handleSenderAccounts(method: string, path: string, params: URLSearchPar
 
   const detail = /^\/api\/sender-accounts\/([^/]+)$/.exec(path)
   if (detail) {
-    const account = db.senderAccounts.find((a) => a.id === detail[1])
-    if (!account) return notFound('Sender account')
+    const owned = findOwned(db.senderAccounts, detail[1] as string, (a) => a.id, (a) => a.ownerId)
+    if ('error' in owned) return owned.error
+    const account = owned.record
     if (method === 'GET') return ok(account)
     if (method === 'PATCH') {
       const name = str(rec, 'name')
@@ -795,7 +830,8 @@ function handleFollowUps(method: string, path: string, params: URLSearchParams, 
 
   if (path === '/api/followups' && method === 'GET') {
     const wantDone = params.get('done') === 'true'
-    return ok(db.followUps.filter((f) => f.done === wantDone))
+    const rows = visibleTo(db.followUps, (f) => f.userId)
+    return ok(rows.filter((f) => f.done === wantDone))
   }
 
   if (path === '/api/followups' && method === 'POST') {
@@ -819,8 +855,9 @@ function handleFollowUps(method: string, path: string, params: URLSearchParams, 
 
   const done = /^\/api\/followups\/([^/]+)\/done$/.exec(path)
   if (done && method === 'POST') {
-    const followUp = db.followUps.find((f) => f.id === done[1])
-    if (!followUp) return notFound('Follow-up')
+    const owned = findOwned(db.followUps, done[1] as string, (f) => f.id, (f) => f.userId)
+    if ('error' in owned) return owned.error
+    const followUp = owned.record
     followUp.done = true
     followUp.completedAt = nowIso()
     logActivity('FOLLOWUP_COMPLETED', `Completed follow-up for ${followUp.lead.firstName} ${followUp.lead.lastName}`)
@@ -829,8 +866,9 @@ function handleFollowUps(method: string, path: string, params: URLSearchParams, 
 
   const detail = /^\/api\/followups\/([^/]+)$/.exec(path)
   if (detail) {
-    const followUp = db.followUps.find((f) => f.id === detail[1])
-    if (!followUp) return notFound('Follow-up')
+    const owned = findOwned(db.followUps, detail[1] as string, (f) => f.id, (f) => f.userId)
+    if ('error' in owned) return owned.error
+    const followUp = owned.record
     if (method === 'PATCH') {
       const scheduledAt = str(rec, 'scheduledAt')
       if (scheduledAt !== undefined) followUp.scheduledAt = scheduledAt
@@ -884,9 +922,59 @@ function handleWorkspace(method: string, path: string, body: unknown): MockResul
       name: u.name,
       role: u.role,
       workspaceId: u.workspaceId,
+      defaultSenderAccountId: u.defaultSenderAccountId,
       createdAt: u.createdAt,
       updatedAt: u.updatedAt,
     })))
+  }
+
+  // Admin assigns or changes a member's default sender. Historical email
+  // attribution is never rewritten by this.
+  const memberSender = /^\/api\/workspace\/members\/([^/]+)\/sender$/.exec(path)
+  if (memberSender && method === 'PATCH') {
+    if (!isAdmin()) return forbidden()
+    const member = db.users.find((u) => u.id === memberSender[1])
+    if (!member) return notFound('Member')
+
+    const senderAccountId = str(rec, 'senderAccountId')
+    if (senderAccountId === undefined) return fail('senderAccountId is required', 400)
+
+    if (senderAccountId === '') {
+      member.defaultSenderAccountId = null
+      member.updatedAt = nowIso()
+      return ok(member)
+    }
+
+    const sender = db.senderAccounts.find((a) => a.id === senderAccountId)
+    if (!sender) return notFound('Sender account')
+
+    // Assigning also transfers the sender to that member, since only its
+    // assigned user may ever send through it.
+    sender.ownerId = member.id
+    sender.updatedAt = nowIso()
+    member.defaultSenderAccountId = sender.id
+    member.updatedAt = nowIso()
+
+    notify({
+      userId: member.id,
+      type: 'SENDER_CHANGED',
+      title: 'Default sender updated',
+      message: `An admin set your default sender to ${sender.name} (${sender.email}).`,
+      href: '/sender-accounts',
+      dedupeKey: `default-sender:${member.id}:${sender.id}:${nowIso()}`,
+    })
+
+    logActivity('SENDER_ASSIGNED', `Assigned ${sender.email} to ${member.name}`)
+    return ok(member)
+  }
+
+  // The senders a given member may use — drives the batch sender picker.
+  const memberSenders = /^\/api\/workspace\/members\/([^/]+)\/senders$/.exec(path)
+  if (memberSenders && method === 'GET') {
+    const memberId = memberSenders[1] as string
+    if (!isAdmin() && memberId !== getCurrentUser()?.id) return forbidden()
+    if (!db.users.some((u) => u.id === memberId)) return notFound('Member')
+    return ok(sendersFor(memberId))
   }
 
   if (path === '/api/workspace/members' && method === 'POST') {
@@ -911,6 +999,8 @@ function handleWorkspace(method: string, path: string, body: unknown): MockResul
       email,
       role,
       emailVerified: false,
+      // An admin must assign a sender before this member can approve a batch.
+      defaultSenderAccountId: null,
       workspaceId: WORKSPACE_ID,
       createdAt: nowIso(),
       updatedAt: nowIso(),
@@ -952,15 +1042,23 @@ function handleMisc(method: string, path: string, params: URLSearchParams): Mock
     const limit = intParam(params, 'limit', 200)
     const leadId = params.get('leadId')
     const sentById = params.get('sentById')
-    let items: EmailLog[] = db.emails
+    // Ownership follows the lead the mail was sent for.
+    let items: EmailLog[] = visibleTo(db.emails, (e) => e.ownerId ?? e.sentById)
     if (leadId) items = items.filter((e) => e.leadId === leadId)
-    if (sentById) items = items.filter((e) => e.sentById === sentById)
+    if (sentById) {
+      if (!isAdmin() && sentById !== getCurrentUser()?.id) return forbidden()
+      items = items.filter((e) => e.sentById === sentById)
+    }
+    const batchId = params.get('batchId')
+    if (batchId) items = items.filter((e) => e.batchId === batchId)
     return ok({ items: items.slice(0, limit), pagination: { page: 1, limit } })
   }
 
   const emailDetail = /^\/api\/emails\/([^/]+)$/.exec(path)
   if (emailDetail && method === 'GET') {
-    const email = db.emails.find((e) => e.id === emailDetail[1])
+    const email = visibleTo(db.emails, (e) => e.ownerId ?? e.sentById).find(
+      (e) => e.id === emailDetail[1],
+    )
     return email ? ok(email) : notFound('Email')
   }
 
@@ -997,6 +1095,10 @@ export function routeMockRequest(method: string, rawPath: string, body: unknown)
   if (!isPublic && !getCurrentUser()) return unauthorized()
 
   return (
+    handleLeadImport(upper, path, body) ??
+    handleBatches(upper, path, params, body) ??
+    handleNotifications(upper, path, params) ??
+    handlePerformance(upper, path, params) ??
     handleLeads(upper, path, params, body) ??
     handleCampaigns(upper, path, params, body) ??
     handleTemplates(upper, path, params, body) ??

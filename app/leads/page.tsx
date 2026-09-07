@@ -14,7 +14,7 @@ import { Modal } from '@/components/ui/Modal'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { listLeads, createLead, updateLead, deleteLead, markReplied, markHandled, type Lead } from '@/lib/client/leads'
-import { CsvImportModal } from '@/components/leads/CsvImportModal'
+import { XlsxImportModal } from '@/components/leads/import/XlsxImportModal'
 import { SendEmailModal } from '@/components/leads/SendEmailModal'
 import { Pagination } from '@/components/ui/Pagination'
 import toast from 'react-hot-toast'
@@ -239,7 +239,7 @@ export default function LeadsPage() {
         subtitle={`${data?.data?.pagination?.total ?? 0} total`}
         actions={
           <div className="flex gap-2">
-            <Button variant="ghost" onClick={() => setImportOpen(true)}>Import CSV</Button>
+            <Button variant="ghost" onClick={() => setImportOpen(true)}>Import Excel</Button>
             <Button onClick={openCreate}>
               + New Lead
             </Button>
@@ -298,7 +298,7 @@ export default function LeadsPage() {
         />
       )}
 
-      <CsvImportModal
+      <XlsxImportModal
         isOpen={importOpen}
         onClose={() => setImportOpen(false)}
         onSuccess={() => void mutate()}
