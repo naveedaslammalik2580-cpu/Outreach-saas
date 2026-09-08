@@ -9,8 +9,10 @@ import type {
   AppNotification,
   AutomationBatch,
   BatchRecipient,
+  BatchStep,
   NotificationType,
 } from '@/lib/workflow/types'
+import { initialRecipientSteps, sequenceSnapshot } from '@/lib/workflow/sequence'
 import { NOTIFICATION_TYPE_META } from '@/lib/workflow/types'
 import type { Lead } from '@/lib/client/leads'
 import { DEFAULT_WORKSPACE_TIMEZONE, now, workspaceDayFor } from '@/lib/workflow/clock'
@@ -58,8 +60,13 @@ interface SeedContext {
   daysAhead: (days: number, hourOffset?: number) => string
 }
 
+/** One-step sequence: just the initial email. */
+function singleStep(id: string, subject: string, body: string, templateId: string | null): BatchStep[] {
+  return [{ id: `${id}_s1`, stepNumber: 1, delayDays: 0, templateId, subject, body }]
+}
+
 export function buildBatches(ctx: SeedContext): AutomationBatch[] {
-  return [
+  const batches: AutomationBatch[] = [
     {
       id: 'bat_0001',
       name: 'Q3 founders — imported 12 Sep',
@@ -70,6 +77,8 @@ export function buildBatches(ctx: SeedContext): AutomationBatch[] {
       templateId: null,
       subject: '',
       body: '',
+      steps: singleStep('bat_0001', '', '', null),
+      approvedSnapshot: null,
       senderAccountId: 'snd_0002',
       scheduledAt: null,
       approvedAt: null,
@@ -94,6 +103,27 @@ export function buildBatches(ctx: SeedContext): AutomationBatch[] {
       body:
         'Hi {{firstName}},\n\nBumping this in case it slipped past. Happy to send ' +
         'a two-minute overview instead of a call.\n\nBest,\nUma',
+      steps: [
+        {
+          id: 'bat_0002_s1',
+          stepNumber: 1,
+          delayDays: 0,
+          templateId: 'tpl_0002',
+          subject: 'Following up, {{firstName}}',
+          body:
+            'Hi {{firstName}},\n\nBumping this in case it slipped past. Happy to send ' +
+            'a two-minute overview instead of a call.\n\nBest,\nUma',
+        },
+        {
+          id: 'bat_0002_s2',
+          stepNumber: 2,
+          delayDays: 3,
+          templateId: 'tpl_0004',
+          subject: 'Still worth a look, {{firstName}}?',
+          body: 'Hi {{firstName}},\n\nLast note from me on this.\n\nBest,\nUma',
+        },
+      ],
+      approvedSnapshot: null,
       senderAccountId: 'snd_0002',
       scheduledAt: ctx.daysAgo(1),
       approvedAt: ctx.daysAgo(1, -2),
@@ -118,6 +148,14 @@ export function buildBatches(ctx: SeedContext): AutomationBatch[] {
       body:
         'Hi {{firstName}},\n\nI noticed {{company}} is scaling its outreach.\n\n' +
         'Worth a short call next week?\n\nBest,\nAda',
+      steps: singleStep(
+        'bat_0003',
+        'Quick question about {{company}}',
+        'Hi {{firstName}},\n\nI noticed {{company}} is scaling its outreach.\n\n' +
+          'Worth a short call next week?\n\nBest,\nAda',
+        'tpl_0001',
+      ),
+      approvedSnapshot: null,
       senderAccountId: 'snd_0001',
       scheduledAt: ctx.daysAhead(1, 3),
       approvedAt: ctx.daysAgo(0, -4),
@@ -140,6 +178,13 @@ export function buildBatches(ctx: SeedContext): AutomationBatch[] {
       templateId: 'tpl_0004',
       subject: 'Still worth a look, {{firstName}}?',
       body: 'Hi {{firstName}},\n\nWe shipped a few things.\n\nBest,\nOwen',
+      steps: singleStep(
+        'bat_0004',
+        'Still worth a look, {{firstName}}?',
+        'Hi {{firstName}},\n\nWe shipped a few things.\n\nBest,\nOwen',
+        'tpl_0004',
+      ),
+      approvedSnapshot: null,
       senderAccountId: 'snd_0003',
       scheduledAt: ctx.daysAgo(20),
       approvedAt: ctx.daysAgo(21),
@@ -153,11 +198,25 @@ export function buildBatches(ctx: SeedContext): AutomationBatch[] {
       updatedAt: ctx.daysAgo(19),
     },
   ]
+
+  // Approved batches carry the snapshot of what their owner signed off on, so
+  // a later edit can be detected and re-approval demanded.
+  for (const batch of batches) {
+    if (batch.approvedAt) batch.approvedSnapshot = sequenceSnapshot(batch)
+  }
+  return batches
 }
 
 export function buildBatchRecipients(ctx: SeedContext): BatchRecipient[] {
   const rows: BatchRecipient[] = []
   let counter = 0
+
+  const stepCounts: Record<string, number> = {
+    bat_0001: 1,
+    bat_0002: 2,
+    bat_0003: 1,
+    bat_0004: 1,
+  }
 
   const push = (
     batchId: string,
@@ -167,7 +226,26 @@ export function buildBatchRecipients(ctx: SeedContext): BatchRecipient[] {
     sentAt: string | null,
   ) => {
     counter += 1
+    const stepTotal = stepCounts[batchId] ?? 1
+    const steps = initialRecipientSteps(
+      Array.from({ length: stepTotal }, (_, i) => ({
+        id: `${batchId}_s${i + 1}`,
+        stepNumber: i + 1,
+        delayDays: i === 0 ? 0 : 3,
+        templateId: null,
+        subject: '',
+        body: '',
+      })),
+    )
+    // Step 1 mirrors the recipient's seeded outcome; later steps stay pending.
+    const first = steps[0]
+    if (first) {
+      first.state = state
+      first.stopReason = stopReason
+      first.sentAt = sentAt
+    }
     rows.push({
+      steps,
       id: `brc_${String(counter).padStart(4, '0')}`,
       batchId,
       leadId: lead.id,

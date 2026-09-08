@@ -69,13 +69,21 @@ test('Excel import opens and rejects a CSV file', async ({ page }) => {
   await expect(page.getByText(/CSV is no longer supported/i)).toBeVisible()
 })
 
-test('lead email is simulated from a template', async ({ page }) => {
+test('a one-off email is composed, reviewed and only then sent', async ({ page }) => {
   await login(page); await navigate(page, 'Leads')
   const row = page.getByRole('row', { name: /Nadia Okafor/ })
-  await row.getByRole('button', { name: 'Send Email' }).click()
-  await page.getByLabel('Template').selectOption({ index: 1 })
-  await page.getByRole('button', { name: 'Send', exact: true }).click()
-  // Toast appears after the simulated send; allow for a loaded dev server.
+
+  // Optional manual sending now lives behind "More actions".
+  await row.getByRole('button', { name: /More actions for Nadia Okafor/ }).click()
+  await page.getByRole('menuitem', { name: 'Send one-off email' }).click()
+
+  await page.getByLabel(/Start from a template/).selectOption({ index: 1 })
+  // Opening the composer must not send anything on its own.
+  await expect(page.getByRole('button', { name: 'Review before sending' })).toBeVisible()
+  await page.getByRole('button', { name: 'Review before sending' }).click()
+
+  await expect(page.getByText('Nothing has been sent yet.')).toBeVisible()
+  await page.getByRole('button', { name: 'Send this email' }).click()
   await expect(page.getByText(/Email sent to Nadia Okafor/)).toBeVisible({ timeout: 20_000 })
 })
 
@@ -138,8 +146,10 @@ test('sender-account CRUD, status, and simulated verification work', async ({ pa
   await page.getByRole('button', { name: 'Remove Account' }).click()
 })
 
-test('follow-up editing and completion work', async ({ page }) => {
+test('follow-up task editing and completion work', async ({ page }) => {
   await login(page); await navigate(page, 'Follow-ups')
+  // Manual tasks now live behind their own tab, separate from automated emails.
+  await page.getByRole('tab', { name: 'My tasks' }).click()
   const firstCard = page.locator('main').getByText('Mark Done').first().locator('..').locator('..')
   await firstCard.getByRole('button', { name: 'Edit' }).click()
   await page.getByLabel('Note').fill('Updated in browser')
@@ -149,13 +159,18 @@ test('follow-up editing and completion work', async ({ page }) => {
   await expect(page.getByText('Marked as done')).toBeVisible()
 })
 
-test('reply qualification and handled state work', async ({ page }) => {
+test('qualification is set independently of the pipeline stage', async ({ page }) => {
   await login(page); await navigate(page, 'Replies')
-  const card = page.locator('main').getByText('Leila Mansouri').locator('..').locator('..').locator('..')
-  await card.getByRole('button', { name: 'Qualify' }).click()
-  await expect(page.getByText(/moved to Meeting/)).toBeVisible()
-  await card.getByRole('button', { name: 'Mark Handled' }).click()
-  await expect(page.getByText('Reply marked as handled')).toBeVisible()
+
+  // Qualification is its own control now; it must not move the lead to Meeting.
+  await page.getByLabel(/Qualification for Leila Mansouri/).selectOption('QUALIFIED')
+  await expect(page.getByText('Set to Qualified')).toBeVisible()
+  await expect(page.getByText(/moved to Meeting/)).toHaveCount(0)
+
+  // Marking handled is bookkeeping only, and lives under More actions.
+  await page.getByRole('button', { name: /More actions for Leila Mansouri/ }).click()
+  await page.getByRole('menuitem', { name: 'Mark handled' }).click()
+  await expect(page.getByText('Marked as handled')).toBeVisible()
 })
 
 test('member management adds and removes a member', async ({ page }) => {

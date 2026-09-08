@@ -17,6 +17,7 @@ import type { FollowUp } from '@/lib/client/followups'
 import type { EmailLog } from '@/lib/client/emails'
 import type { WorkspaceInfo, WorkspaceMember } from '@/lib/client/workspace'
 import type {
+  ReplySource,
   AppNotification,
   AutomationBatch,
   BatchRecipient,
@@ -58,6 +59,13 @@ export interface MockLeadReply {
   /** Exact email this replies to — replies are never matched by address. */
   emailLogId: string
   providerMessageId: string
+  /** PROVIDER = matched inbound mail; MANUAL = logged by a person. */
+  source: ReplySource
+  /** Who recorded a MANUAL reply. Null for provider-matched mail. */
+  recordedByUserId: string | null
+  recordedByName: string | null
+  /** Cleared when a *new* reply arrives, so it needs attention again. */
+  handled: boolean
 }
 
 export interface MockActivityEntry {
@@ -518,6 +526,10 @@ function buildReplies(leads: Lead[]): MockLeadReply[] {
       createdAt: daysAgo(i, -2),
       emailLogId,
       providerMessageId: `mock-${emailLogId}@example.invalid`,
+      source: 'PROVIDER' as ReplySource,
+      recordedByUserId: null,
+      recordedByName: null,
+      handled: HANDLED_REPLY_INDEXES.has(leadIndex),
     }
   })
 }

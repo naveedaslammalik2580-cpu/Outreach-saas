@@ -6,6 +6,12 @@ import useSWR from 'swr'
 import { format } from 'date-fns'
 import { DashboardLayout } from '@/components/layout/DashboardLayout'
 import { PageHeader } from '@/components/ui/PageHeader'
+import { BackLink } from '@/components/ui/BackLink'
+import { ActionMenu } from '@/components/ui/ActionMenu'
+import { AddToBatchModal } from '@/components/leads/AddToBatchModal'
+import { OneOffSendModal } from '@/components/leads/OneOffSendModal'
+import { RecordExternalReplyModal } from '@/components/leads/RecordExternalReplyModal'
+import type { Route } from 'next'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
 import { Modal } from '@/components/ui/Modal'
@@ -38,6 +44,9 @@ export default function LeadDetailPage() {
   const router = useRouter()
   const { isAdmin } = useAuth()
   const [confirmUnsubscribe, setConfirmUnsubscribe] = useState(false)
+  const [batchOpen, setBatchOpen] = useState(false)
+  const [sendOpen, setSendOpen] = useState(false)
+  const [externalOpen, setExternalOpen] = useState(false)
   const [updatingStage, setUpdatingStage] = useState(false)
   const [unsubscribing, setUnsubscribing] = useState(false)
 
@@ -75,7 +84,7 @@ export default function LeadDetailPage() {
 
   if (isLoading) {
     return (
-      <DashboardLayout title="Lead Detail">
+      <DashboardLayout title="Leads">
         <div className="flex items-center justify-center py-20">
           <Spinner size="lg" className="text-accent" />
         </div>
@@ -85,20 +94,81 @@ export default function LeadDetailPage() {
 
   if (!lead) {
     return (
-      <DashboardLayout title="Lead Detail">
+      <DashboardLayout title="Leads">
+      <BackLink href="/leads" label="Back to leads" />
         <div className="text-center py-20 text-muted">Lead not found.</div>
       </DashboardLayout>
     )
   }
 
   return (
-    <DashboardLayout title={`${lead.firstName} ${lead.lastName}`}>
+    <DashboardLayout title="Leads">
+      <BackLink href="/leads" label="Back to leads" />
       <PageHeader
         title={`${lead.firstName} ${lead.lastName}`}
+        subtitle={lead.company}
         actions={
-          <Button variant="ghost" size="sm" onClick={() => router.push('/leads')}>← Back</Button>
+          <div className="flex items-center gap-2">
+            {/* Automation first: enrol the lead, or jump to where it is running. */}
+            {lead.activeBatchId ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => router.push(`/batches/${lead.activeBatchId}` as Route)}
+              >
+                View batch
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={lead.unsubscribed}
+                onClick={() => setBatchOpen(true)}
+              >
+                Add to batch
+              </Button>
+            )}
+            <ActionMenu
+              label={`More actions for ${lead.firstName} ${lead.lastName}`}
+              items={[
+                {
+                  label: 'Send one-off email',
+                  onSelect: () => setSendOpen(true),
+                  disabled: lead.unsubscribed,
+                  hint: lead.unsubscribed ? 'This lead has unsubscribed' : undefined,
+                },
+                { label: 'Record external reply', onSelect: () => setExternalOpen(true) },
+              ]}
+            />
+          </div>
         }
       />
+
+      {lead && (
+        <AddToBatchModal
+          isOpen={batchOpen}
+          onClose={() => setBatchOpen(false)}
+          leadIds={[lead.id]}
+          ownerId={lead.ownerId}
+          onDone={(id) => { void mutate(); router.push(`/batches/${id}` as Route) }}
+        />
+      )}
+      {lead && (
+        <OneOffSendModal
+          isOpen={sendOpen}
+          onClose={() => setSendOpen(false)}
+          lead={lead}
+          onSuccess={() => void mutate()}
+        />
+      )}
+      {lead && (
+        <RecordExternalReplyModal
+          isOpen={externalOpen}
+          onClose={() => setExternalOpen(false)}
+          lead={lead}
+          onSuccess={() => void mutate()}
+        />
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">

@@ -76,3 +76,15 @@ export function updateWorkspace(
 ): Promise<ApiResponse<WorkspaceInfo>> {
   return apiRequest<WorkspaceInfo>('PATCH', API_ROUTES.workspace.update, data)
 }
+
+/**
+ * Sender accounts assigned to one member.
+ *
+ * Used when composing on someone's behalf: eligibility follows the lead's
+ * owner, never the person clicking send.
+ */
+export function listMemberSenders(
+  memberId: string,
+): Promise<ApiResponse<Array<{ id: string; name: string; email: string; isActive: boolean }>>> {
+  return apiRequest('GET', `${API_ROUTES.workspace.members}/${memberId}/senders`)
+}

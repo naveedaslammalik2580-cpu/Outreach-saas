@@ -196,3 +196,58 @@ test('batch list shows states, and empty/loading states render', async ({ page }
   await page.getByLabel('Filter by state').selectOption('DRAFT')
   await expect(page.getByText('No batches yet')).toBeVisible()
 })
+
+test('automated emails and manual tasks are separate tabs', async ({ page }) => {
+  await login(page, 'USER')
+  await navigate(page, 'Follow-ups')
+
+  // Automated emails are not tasks: there is nothing to tick off.
+  await expect(page.getByRole('tab', { name: 'Automated emails' })).toBeVisible()
+  await expect(page.getByText(/They are not tasks/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Mark Done' })).toHaveCount(0)
+
+  await page.getByRole('tab', { name: 'My tasks' }).click()
+  await expect(page.getByText(/never sends an email/)).toBeVisible()
+  await expect(page.getByRole('button', { name: '+ New task' })).toBeVisible()
+})
+
+test('adding a lead to a batch is the primary action', async ({ page }) => {
+  await login(page, 'USER')
+  await navigate(page, 'Leads')
+
+  const row = page.getByRole('row', { name: /Nadia Okafor/ })
+  await expect(row.getByRole('button', { name: 'Add to batch' })).toBeVisible()
+
+  await row.getByRole('button', { name: 'Add to batch' }).click()
+  await expect(page.getByText(/Nothing sends until the batch is approved/)).toBeVisible()
+})
+
+test('detail pages offer predictable back navigation', async ({ page }) => {
+  await login(page, 'USER')
+  await navigate(page, 'Batches')
+  await page.getByRole('link', { name: /Q3 founders/ }).click()
+
+  await page.getByRole('link', { name: 'Back to batches' }).click()
+  await expect(page).toHaveURL(/\/batches$/)
+})
+
+test('the review wizard builds a multi-step sequence', async ({ page }) => {
+  await login(page, 'USER')
+  await navigate(page, 'Batches')
+  await page.getByRole('link', { name: /Q3 founders/ }).click()
+
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByLabel('Template').selectOption({ index: 1 })
+  await page.getByRole('button', { name: 'Continue' }).click()
+
+  // Sequence step: add a follow-up and give it copy.
+  await expect(page.getByText('Step 1 — initial email')).toBeVisible()
+  await page.getByRole('button', { name: '+ Add follow-up step' }).click()
+  await expect(page.getByText('Step 2 — follow-up')).toBeVisible()
+  await page.locator('#wizard-subject-1').fill('Second touch')
+  await page.locator('#wizard-body-1').fill('A short nudge.')
+  await page.getByRole('button', { name: 'Continue' }).click()
+
+  // Preview shows both steps for each sampled lead.
+  await expect(page.getByText('Step 2', { exact: false }).first()).toBeVisible()
+})

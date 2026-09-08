@@ -20,6 +20,17 @@ import type { UserMetrics, AdminMetrics } from '@/lib/db/types'
 import { MOCK_MIN_PASSWORD_LENGTH } from './config'
 import { WORKSPACE_ID, type MockUser } from './data'
 import {
+  LEAD_QUALIFICATIONS,
+  QUALIFICATION_META,
+  type LeadQualification,
+  type StopReason,
+} from '@/lib/workflow/types'
+import { isRecipientComplete, stopRemainingSteps } from '@/lib/workflow/sequence'
+import {
+  SENDER_DAILY_SUCCESS_THRESHOLD,
+} from '@/lib/workflow/constants'
+import { incrementSenderSuccess, successCount } from './handlers/batches'
+import {
   getDb,
   getCurrentUser,
   isAdmin,
@@ -53,6 +64,7 @@ import {
 import { handleBatches, sendersFor } from './handlers/batches'
 import { handleNotifications } from './handlers/notifications'
 import { handlePerformance } from './handlers/performance'
+import { handleDevClock } from './handlers/devClock'
 import { handleLeadImport } from './handlers/leadImport'
 import { notify, notifyOwnerAndAdmins } from './handlers/notify'
 
@@ -291,6 +303,8 @@ function findLead(id: string): Lead | undefined {
 function handleLeads(method: string, path: string, params: URLSearchParams, body: unknown): MockResult | null {
   const db = getDb()
   const rec = asRecord(body)
+  const me = getCurrentUser()
+  if (!me) return unauthorized()
 
   // A member only ever sees replies to their own leads.
   const repliesQueue = () =>
@@ -401,11 +415,20 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
     }
 
     if (method === 'DELETE') {
+      // Cancel work that has not happened yet...
+      const cancelled = stopSequencesForLead(lead.id, 'LEAD_DELETED')
       db.leads = db.leads.filter((l) => l.id !== lead.id)
       db.followUps = db.followUps.filter((f) => f.leadId !== lead.id)
       db.campaignLeads = db.campaignLeads.filter((cl) => cl.leadId !== lead.id)
-      logActivity('LEAD_DELETED', `Deleted lead ${lead.firstName} ${lead.lastName}`)
-      return ok(null)
+
+      // ...but keep what already happened. Email logs and replies stay so send
+      // history, attribution and reply counts remain truthful; views tolerate a
+      // missing lead. Another user's lead with the same address is untouched.
+      logActivity(
+        'LEAD_DELETED',
+        `Deleted lead ${lead.firstName} ${lead.lastName}${cancelled > 0 ? ` and cancelled ${cancelled} pending step${cancelled === 1 ? '' : 's'}` : ''}. Sent history was kept.`,
+      )
+      return ok({ cancelledSteps: cancelled })
     }
   }
 
@@ -436,6 +459,7 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
       lead.replyHandled = false
       lead.stage = 'REPLIED'
       lead.updatedAt = nowIso()
+      stopSequencesForLead(lead.id, 'LEAD_REPLIED')
       notifyOwnerAndAdmins({
         userId: lead.ownerId,
         type: 'NEW_REPLY',
@@ -448,9 +472,97 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
     }
 
     if (action === 'mark-handled' && method === 'POST') {
+      // Deliberately narrow: this records that a person reviewed the reply.
+      // It sends nothing, changes no qualification, deletes no history and
+      // never restarts a sequence.
       lead.replyHandled = true
+      for (const reply of db.replies.filter((r) => r.leadId === lead.id)) {
+        reply.handled = true
+      }
       lead.updatedAt = nowIso()
       return ok(lead)
+    }
+
+    if (action === 'reopen' && method === 'POST') {
+      lead.replyHandled = false
+      lead.updatedAt = nowIso()
+      return ok(lead)
+    }
+
+    // Qualification is stored separately from the pipeline stage, so assessing
+    // a reply never silently moves the lead to MEETING or CLOSED.
+    if (action === 'qualification' && method === 'PATCH') {
+      const value = str(rec, 'qualification')
+      if (!value || !LEAD_QUALIFICATIONS.includes(value as LeadQualification)) {
+        return fail('qualification must be NOT_ASSESSED, QUALIFIED or NOT_QUALIFIED', 400)
+      }
+      lead.qualification = value
+      lead.updatedAt = nowIso()
+      logActivity(
+        'LEAD_QUALIFIED',
+        `Set ${lead.firstName} ${lead.lastName} to ${QUALIFICATION_META[value as LeadQualification].label}`,
+      )
+      return ok(lead)
+    }
+
+    // A reply somebody received out of band. Recorded as a manual entry so it
+    // is never confused with provider-confirmed inbound mail.
+    if (action === 'external-reply' && method === 'POST') {
+      const bodyText = str(rec, 'bodyText')
+      if (!bodyText || !bodyText.trim()) return fail('bodyText is required', 400)
+
+      // Anchor it to a real email we sent, so ownership stays exact.
+      const original = db.emails.find(
+        (e) => e.leadId === lead.id && e.ownerId === lead.ownerId,
+      )
+
+      const replyId = nextId('rpl')
+      db.replies.unshift({
+        id: replyId,
+        leadId: lead.id,
+        fromEmail: lead.email,
+        subject: str(rec, 'subject') ?? `Re: ${original?.subject ?? 'your message'}`,
+        bodyText: bodyText.trim(),
+        receivedAt: str(rec, 'receivedAt') ?? nowIso(),
+        createdAt: nowIso(),
+        emailLogId: original?.id ?? '',
+        providerMessageId: original?.providerMessageId ?? '',
+        source: 'MANUAL',
+        recordedByUserId: me.id,
+        recordedByName: me.name,
+        handled: false,
+      })
+
+      // A recorded reply stops cold outreach exactly as a real one would.
+      lead.repliedAt = nowIso()
+      lead.replyHandled = false
+      lead.stage = 'REPLIED'
+      lead.updatedAt = nowIso()
+      const stopped = stopSequencesForLead(lead.id, 'LEAD_REPLIED')
+
+      logActivity(
+        'EXTERNAL_REPLY',
+        `${me.name} recorded an external reply from ${lead.firstName} ${lead.lastName}`,
+      )
+      notifyOwnerAndAdmins({
+        userId: lead.ownerId,
+        type: 'EXTERNAL_REPLY_RECORDED',
+        title: 'External reply recorded',
+        message: `${me.name} recorded a reply from ${lead.firstName} ${lead.lastName}. It was not confirmed by the email provider.`,
+        href: '/replies',
+        dedupeKey: `external-reply:${replyId}`,
+      })
+      if (stopped > 0) {
+        notifyOwnerAndAdmins({
+          userId: lead.ownerId,
+          type: 'SEQUENCE_STOPPED_BY_REPLY',
+          title: 'Sequence stopped after reply',
+          message: `${stopped} remaining step${stopped === 1 ? '' : 's'} for ${lead.firstName} ${lead.lastName} will not be sent.`,
+          href: `/leads/${lead.id}`,
+          dedupeKey: `seq-stopped:${lead.id}:${lead.repliedAt}`,
+        })
+      }
+      return ok(lead, 201)
     }
 
     if (action === 'replies' && method === 'GET') {
@@ -469,9 +581,50 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
     }
 
     if (action === 'send' && method === 'POST') {
-      if (lead.unsubscribed) return fail('Lead has unsubscribed', 422)
+      // A one-off message goes through the same gates as an automated step:
+      // suppression, sender assignment, activity, and the shared daily counter.
+      if (lead.unsubscribed) return fail('This lead has unsubscribed.', 422)
       const err = missing(rec, ['senderAccountId', 'subject', 'body'])
       if (err) return fail(err, 400)
+
+      // The message represents the lead owner's outreach, whoever is typing it,
+      // so eligibility is judged against the owner — not the acting admin.
+      const owner = db.users.find((u) => u.id === lead.ownerId)
+      if (!owner) return fail('This lead has no owner.', 422)
+
+      const senderId = str(rec, 'senderAccountId') as string
+      const sender = db.senderAccounts.find((x) => x.id === senderId)
+      if (!sender) return notFound('Sender account')
+      if (sender.ownerId !== lead.ownerId) {
+        return fail(
+          'That sender account is not assigned to this lead’s owner. Choose one of their senders.',
+          403,
+        )
+      }
+      if (!sender.isActive) {
+        return fail(`“${sender.name}” is inactive. Ask an admin to activate it.`, 422)
+      }
+      if (successCount(lead.ownerId, sender.id) >= SENDER_DAILY_SUCCESS_THRESHOLD) {
+        return fail(
+          `“${sender.name}” has already reached ${SENDER_DAILY_SUCCESS_THRESHOLD} successful sends today. Choose another sender assigned to this user, or wait for the daily reset.`,
+          422,
+        )
+      }
+
+      // Never let a one-off quietly overlap a running sequence.
+      const active = activeSequenceFor(lead.id)
+      if (active && !bool(rec, 'pauseSequence')) {
+        return fail(
+          `“${active.name}” is still sending to this lead. Pause that sequence first, or confirm pausing it, so the lead does not receive both.`,
+          409,
+        )
+      }
+      if (active && bool(rec, 'pauseSequence')) {
+        active.state = 'PAUSED_BY_USER'
+        active.pausedReason = 'BATCH_PAUSED_BY_USER'
+        active.updatedAt = nowIso()
+      }
+
       if (wantsServerError(rec)) {
         notify({
           userId: lead.ownerId,
@@ -481,20 +634,82 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
           href: `/leads/${lead.id}`,
           dedupeKey: `failed:${lead.id}:${nowIso()}`,
         })
+        // A rejected attempt must not consume the daily allowance.
         return fail('Email provider rejected the message', 500)
       }
+
       // Simulated only — no provider is contacted and no message leaves the app.
-      const log = makeEmailLog(lead, str(rec, 'subject') as string, str(rec, 'body') as string, str(rec, 'senderAccountId') as string)
+      const emailId = nextId('eml')
+      const log: EmailLog = {
+        id: emailId,
+        to: lead.email,
+        subject: str(rec, 'subject') as string,
+        body: str(rec, 'body') as string,
+        status: 'SENT',
+        leadId: lead.id,
+        senderAccountId: sender.id,
+        // Attribution: the outreach belongs to the owner, and we keep a record
+        // of the admin who actually pressed send.
+        sentById: lead.ownerId,
+        ownerId: lead.ownerId,
+        actingUserId: me.id,
+        source: 'MANUAL',
+        providerMessageId: `mock-${emailId}@example.invalid`,
+        sentBy: { name: owner.name },
+        createdAt: nowIso(),
+      }
       db.emails.unshift(log)
+      incrementSenderSuccess(lead.ownerId, sender.id)
+
       if (lead.stage === 'NEW') lead.stage = 'CONTACTED'
       lead.emailStatus = 'SENT'
       lead.updatedAt = nowIso()
-      logActivity('EMAIL_SENT', `Sent "${log.subject}" to ${lead.firstName} ${lead.lastName}`)
-      return ok({ emailLogId: log.id, messageId: `mock-${log.id}@example.invalid`, provider: 'mock' })
+      logActivity(
+        'EMAIL_SENT',
+        me.id === lead.ownerId
+          ? `Sent "${log.subject}" to ${lead.firstName} ${lead.lastName}`
+          : `${me.name} sent "${log.subject}" to ${lead.firstName} ${lead.lastName} for ${owner.name}`,
+      )
+      return ok({
+        emailLogId: log.id,
+        messageId: log.providerMessageId,
+        provider: 'mock',
+        sequencePaused: Boolean(active && bool(rec, 'pauseSequence')),
+      })
     }
   }
 
   return null
+}
+
+/**
+ * The batch, if any, still working through its sequence for this lead.
+ * Used to stop a one-off email quietly overlapping automated outreach.
+ */
+function activeSequenceFor(leadId: string) {
+  const db = getDb()
+  const live: string[] = ['SCHEDULED', 'SENDING', 'APPROVED']
+  return db.batches.find(
+    (b) =>
+      live.includes(b.state) &&
+      db.batchRecipients.some(
+        (r) => r.batchId === b.id && r.leadId === leadId && !isRecipientComplete(r),
+      ),
+  )
+}
+
+/**
+ * Stops every unsent step for a lead across all batches.
+ *
+ * Sent history is left untouched — only pending work is cancelled.
+ */
+function stopSequencesForLead(leadId: string, reason: StopReason): number {
+  const db = getDb()
+  let stopped = 0
+  for (const recipient of db.batchRecipients.filter((r) => r.leadId === leadId)) {
+    stopped += stopRemainingSteps(recipient, reason)
+  }
+  return stopped
 }
 
 function makeLead(rec: Record<string, unknown>): Lead {
@@ -829,6 +1044,57 @@ function handleFollowUps(method: string, path: string, params: URLSearchParams, 
   const db = getDb()
   const rec = asRecord(body)
 
+  /**
+   * Automatic email steps, derived from batch sequences.
+   *
+   * Deliberately a different resource from /api/followups: these are emails a
+   * sequence will send, not tasks a person completes. Nothing here is
+   * "markable as done".
+   */
+  if (path === '/api/followups/automated' && method === 'GET') {
+    const myBatches = visibleTo(db.batches, (b) => b.ownerId)
+    const byId = new Map(myBatches.map((b) => [b.id, b]))
+    const senders = new Map(db.senderAccounts.map((x) => [x.id, x]))
+
+    const rows: unknown[] = []
+    for (const recipient of db.batchRecipients) {
+      const batch = byId.get(recipient.batchId)
+      if (!batch) continue
+      for (const step of recipient.steps) {
+        const content = batch.steps.find((x) => x.stepNumber === step.stepNumber)
+        const sender = batch.senderAccountId ? senders.get(batch.senderAccountId) : undefined
+        rows.push({
+          id: `${recipient.id}:${step.stepNumber}`,
+          batchId: batch.id,
+          batchName: batch.name,
+          batchState: batch.state,
+          leadId: recipient.leadId,
+          leadName: recipient.leadName,
+          leadEmail: recipient.leadEmail,
+          leadCompany: recipient.leadCompany,
+          stepNumber: step.stepNumber,
+          totalSteps: batch.steps.length,
+          subject: content?.subject ?? '',
+          bodyPreview: (content?.body ?? '').slice(0, 160),
+          templateId: content?.templateId ?? null,
+          senderName: sender?.name ?? null,
+          senderEmail: sender?.email ?? null,
+          state: step.state,
+          stopReason: step.stopReason,
+          // Step 1 is governed by the batch schedule until it is approved.
+          plannedAt: step.dueAt ?? (step.stepNumber === 1 ? batch.scheduledAt : null),
+          sentAt: step.sentAt,
+          timezone: db.workspace.timezone,
+          ownerId: batch.ownerId,
+        })
+      }
+    }
+
+    const state = params.get('state')
+    const filtered = state ? rows.filter((r) => (r as { state: string }).state === state) : rows
+    return ok(paginate(filtered, intParam(params, 'page', 1), intParam(params, 'limit', 100)))
+  }
+
   if (path === '/api/followups' && method === 'GET') {
     const wantDone = params.get('done') === 'true'
     const rows = visibleTo(db.followUps, (f) => f.userId)
@@ -1107,6 +1373,7 @@ export function routeMockRequest(method: string, rawPath: string, body: unknown)
 
   return (
     handleLeadImport(upper, path, body) ??
+    handleDevClock(upper, path, params) ??
     handleBatches(upper, path, params, body) ??
     handleNotifications(upper, path, params) ??
     handlePerformance(upper, path, params) ??

@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
+import type { Route } from 'next'
 import useSWR from 'swr'
 import { format } from 'date-fns'
 import { DashboardLayout } from '@/components/layout/DashboardLayout'
@@ -15,7 +16,9 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { listLeads, createLead, updateLead, deleteLead, markReplied, markHandled, type Lead } from '@/lib/client/leads'
 import { XlsxImportModal } from '@/components/leads/import/XlsxImportModal'
-import { SendEmailModal } from '@/components/leads/SendEmailModal'
+import { OneOffSendModal } from '@/components/leads/OneOffSendModal'
+import { AddToBatchModal } from '@/components/leads/AddToBatchModal'
+import { ActionMenu } from '@/components/ui/ActionMenu'
 import { Pagination } from '@/components/ui/Pagination'
 import toast from 'react-hot-toast'
 
@@ -62,6 +65,7 @@ export default function LeadsPage() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [sendModal, setSendModal] = useState<{ open: boolean; lead: Lead | null }>({ open: false, lead: null })
+  const [batchModal, setBatchModal] = useState<{ open: boolean; lead: Lead | null }>({ open: false, lead: null })
   const [form, setForm] = useState<NewLeadForm>(emptyForm)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
@@ -124,9 +128,11 @@ export default function LeadsPage() {
       name: (
         <span className="flex items-center gap-2">
           {`${l.firstName} ${l.lastName}`}
+          {/* The stage column already shows REPLIED, so repeating it here would
+              be noise. What the list cannot show is that it still needs a human. */}
           {needsAttention && (
             <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-[rgba(16,185,129,0.15)] text-[#10b981] border border-[rgba(16,185,129,0.3)] uppercase tracking-wide">
-              Replied
+              Needs attention
             </span>
           )}
         </span>
@@ -136,39 +142,47 @@ export default function LeadsPage() {
       stage: stageBadge(l.stage),
       createdAt: format(new Date(l.createdAt), 'MMM d, yyyy'),
       actions: (
-        <div className="flex gap-1.5 justify-end flex-wrap" onClick={(e) => e.stopPropagation()}>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => setSendModal({ open: true, lead: l })}
-          >
-            Send Email
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => openEdit(l)}>Edit</Button>
-          {needsAttention ? (
+        <div className="flex gap-1.5 justify-end flex-wrap items-center" onClick={(e) => e.stopPropagation()}>
+          {/* Automated outreach is the main workflow, so it is the primary
+              button. A lead already enrolled links to its batch instead. */}
+          {l.activeBatchId ? (
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => void handleMarkHandled(l.id)}
+              onClick={() => router.push(`/batches/${l.activeBatchId}` as Route)}
             >
-              Mark Handled
+              View batch
             </Button>
           ) : (
             <Button
-              variant="ghost"
+              variant="primary"
               size="sm"
-              onClick={() => void handleMarkReplied(l.id)}
+              disabled={l.unsubscribed}
+              onClick={() => setBatchModal({ open: true, lead: l })}
             >
-              Replied?
+              Add to batch
             </Button>
           )}
-          <Button
-            variant="danger"
-            size="sm"
-            onClick={() => setConfirmState({ open: true, id: l.id, loading: false })}
-          >
-            Delete
-          </Button>
+          <ActionMenu
+            label={`More actions for ${l.firstName} ${l.lastName}`}
+            items={[
+              {
+                label: 'Send one-off email',
+                onSelect: () => setSendModal({ open: true, lead: l }),
+                disabled: l.unsubscribed,
+                hint: l.unsubscribed ? 'This lead has unsubscribed' : undefined,
+              },
+              { label: 'Edit lead', onSelect: () => openEdit(l) },
+              needsAttention
+                ? { label: 'Mark reply handled', onSelect: () => void handleMarkHandled(l.id) }
+                : { label: 'Record external reply', onSelect: () => void handleMarkReplied(l.id) },
+              {
+                label: 'Delete lead',
+                destructive: true,
+                onSelect: () => setConfirmState({ open: true, id: l.id, loading: false }),
+              },
+            ]}
+          />
         </div>
       ),
       _raw: l,
@@ -304,11 +318,21 @@ export default function LeadsPage() {
         onSuccess={() => void mutate()}
       />
 
+      {batchModal.lead && (
+        <AddToBatchModal
+          isOpen={batchModal.open}
+          onClose={() => setBatchModal({ open: false, lead: null })}
+          leadIds={[batchModal.lead.id]}
+          ownerId={batchModal.lead.ownerId}
+          onDone={(id) => { void mutate(); router.push(`/batches/${id}` as Route) }}
+        />
+      )}
       {sendModal.lead && (
-        <SendEmailModal
+        <OneOffSendModal
           isOpen={sendModal.open}
           onClose={() => setSendModal({ open: false, lead: null })}
           lead={sendModal.lead}
+          onSuccess={() => void mutate()}
         />
       )}
 

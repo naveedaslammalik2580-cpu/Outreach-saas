@@ -51,3 +51,41 @@ export function deleteFollowUp(id: string): Promise<ApiResponse<null>> {
 export function markFollowUpDone(id: string): Promise<ApiResponse<FollowUp>> {
   return apiRequest<FollowUp>('POST', API_ROUTES.followups.done(id))
 }
+
+// ── Automated email steps ───────────────────────────────────────────────────
+
+/**
+ * One email a sequence will send (or has sent).
+ *
+ * Distinct from FollowUp, which is a task a person completes. These are never
+ * "marked done" — they are paused, resumed or watched.
+ */
+export interface AutomatedStep {
+  id: string
+  batchId: string
+  batchName: string
+  batchState: string
+  leadId: string
+  leadName: string
+  leadEmail: string
+  leadCompany: string
+  stepNumber: number
+  totalSteps: number
+  subject: string
+  bodyPreview: string
+  senderName: string | null
+  senderEmail: string | null
+  state: string
+  stopReason: string | null
+  plannedAt: string | null
+  sentAt: string | null
+  timezone: string
+  ownerId: string
+}
+
+export function listAutomatedSteps(
+  state?: string,
+): Promise<ApiResponse<{ items: AutomatedStep[]; pagination: { page: number; limit: number; total: number; totalPages: number } }>> {
+  const query = state ? `?state=${encodeURIComponent(state)}&limit=200` : '?limit=200'
+  return apiRequest('GET', `/api/followups/automated${query}`)
+}

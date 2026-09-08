@@ -16,6 +16,10 @@ export interface Lead {
   emailStatus?: string
   repliedAt?: string | null
   replyHandled?: boolean
+  /** Reply assessment. Independent of `stage` — see lib/workflow/types.ts. */
+  qualification?: string
+  /** Batch whose sequence is currently running for this lead, if any. */
+  activeBatchId?: string | null
   country?: string | null
   subscribers?: number | null
   channelUrl?: string | null
@@ -207,4 +211,51 @@ export interface LeadReplyEntry {
 /** Fetch stored reply bodies for a lead. Server returns 403 for non-admins. */
 export function getLeadReplyContent(leadId: string): Promise<ApiResponse<LeadReplyEntry[]>> {
   return apiRequest<LeadReplyEntry[]>('GET', `/api/leads/${leadId}/replies`)
+}
+
+// ── Reply handling ──────────────────────────────────────────────────────────
+
+/**
+ * Sets the reply assessment. Deliberately does not touch `stage` — see
+ * lib/workflow/types.ts for why qualification and pipeline stage are separate.
+ */
+export function setQualification(
+  id: string,
+  qualification: string,
+): Promise<ApiResponse<Lead>> {
+  return apiRequest<Lead>('PATCH', `/api/leads/${id}/qualification`, { qualification })
+}
+
+/** Reopens a reply that was marked handled. */
+export function reopenReply(id: string): Promise<ApiResponse<Lead>> {
+  return apiRequest<Lead>('POST', `/api/leads/${id}/reopen`)
+}
+
+export interface ExternalReplyData {
+  bodyText: string
+  subject?: string
+  receivedAt?: string
+}
+
+/**
+ * Logs a reply that arrived outside the product (a phone call, a forward).
+ * Recorded as a manual entry, never as provider-confirmed mail.
+ */
+export function recordExternalReply(
+  id: string,
+  data: ExternalReplyData,
+): Promise<ApiResponse<Lead>> {
+  return apiRequest<Lead>('POST', `/api/leads/${id}/external-reply`, data)
+}
+
+export interface OneOffSendData extends SendLeadEmailData {
+  /** Explicit confirmation to pause a running sequence for this lead. */
+  pauseSequence?: boolean
+}
+
+export function sendOneOffEmail(
+  id: string,
+  data: OneOffSendData,
+): Promise<ApiResponse<SendLeadEmailResult & { sequencePaused?: boolean }>> {
+  return apiRequest('POST', `/api/leads/${id}/send`, data)
 }

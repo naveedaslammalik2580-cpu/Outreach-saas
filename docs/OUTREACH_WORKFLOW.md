@@ -9,6 +9,126 @@ and what stops sending along the way.
 > [Deferred to the backend phases](#deferred-to-the-backend-phases) lists what
 > still has to be built for real.
 
+## 0. Automation first, manual actions optional
+
+The product's main workflow is automated: import leads, review a batch, approve
+it once, and let the sequence send. Manual actions still exist, but they are
+deliberately secondary.
+
+On the leads list and the lead detail page:
+
+- **Add to batch** is the primary button for a lead not yet enrolled.
+- **View batch** replaces it once the lead is in a running sequence.
+- Everything else — send a one-off email, edit, record an external reply,
+  delete — lives under **More actions**.
+
+New recipients can only be added to a batch in `DRAFT` or `READY_FOR_REVIEW`.
+An approved or running batch refuses them: its owner approved a specific list,
+and quietly extending that list would send to people nobody signed off on. A
+lead already in the batch, or already in another live sequence, is reported and
+skipped rather than enrolled twice.
+
+### One-off sending
+
+**Send one-off email** opens a compose step and then a review step. Opening it
+sends nothing; the message goes only when the reviewer presses **Send this
+email**. That single confirmation is the approval for that one message — no
+batch is created.
+
+A one-off send is not a bypass. It runs the same checks as an automated step:
+
+- the sender must be **assigned to the lead's owner** and active;
+- the shared daily counter (workspace + user + sender + workspace day) applies,
+  and a rejected attempt does not consume allowance;
+- unsubscribed and suppressed leads are refused;
+- if the lead has a live sequence, the send is refused until the sender
+  explicitly confirms pausing it, so a lead never receives both.
+
+When an admin sends for a member, the email is attributed to the **member**
+(owner and sender), and the admin is recorded separately as the person who sent
+it. Historical attribution is never rewritten afterwards.
+
+## 0b. Replies: handling versus qualification
+
+These are two different things and are stored separately.
+
+| Action | Means | Never does |
+| --- | --- | --- |
+| **Mark handled** / **Reopen** | A person has reviewed this reply | Send anything, change qualification, delete history, restart a sequence |
+| **Set qualification** | Whether the lead is a real opportunity: *Not assessed*, *Qualified*, *Not qualified* | Move the lead to MEETING or CLOSED |
+
+Qualification is a field of its own precisely because the old "Qualify" button
+moved the lead straight to `MEETING`, which conflated an assessment with a
+booked meeting. Pipeline `stage` is still edited on the lead itself.
+
+A **new** reply clears the handled flag, so the lead returns to the queue even
+if an earlier reply was already dealt with.
+
+**Record external reply** logs a reply that arrived out of band — a call, a
+forward. It is stored with `source: MANUAL` and the name of whoever recorded it,
+so it is never presented as provider-confirmed mail. Like a real reply, it stops
+the lead's remaining cold-outreach steps.
+
+Replies resolve through the exact original email log and provider message id,
+never by matching an address, so two users owning the same address keep entirely
+separate conversations.
+
+## 0c. Automatic follow-ups versus manual tasks
+
+The Follow-ups screen has two tabs, because these are different kinds of thing:
+
+- **Automated emails** — steps an approved sequence sends by itself. Each row
+  shows the lead, batch, step number, planned time and timezone, subject
+  preview, assigned sender, and a plain-language status (waiting, scheduled,
+  sent, stopped, paused, failed). There is deliberately **no "Mark done"**:
+  nobody completes an email by hand. The controls are pause, resume, and view
+  batch.
+- **My tasks** — reminders a person completes: create, edit, due date, notes,
+  mark done, reopen, delete with confirmation. Completing a task records that
+  *you* did something. It never claims an email was sent.
+
+## 0d. Follow-up sequences
+
+A batch carries a sequence: step 1 is the initial email, plus up to
+`MAX_SEQUENCE_STEPS` follow-ups. The review wizard edits each step's template,
+subject and body, sets the delay after the previous step, previews
+personalization for every step, and allows removing or reordering follow-ups
+before approval. Step 1 always stays first.
+
+Editing a step changes the batch only — the original template is untouched.
+
+Approval happens once, in the final summary, and freezes an immutable snapshot
+of the sequence, sender and start time. If any of those change afterwards, the
+snapshot no longer matches and **unsent steps stop** until the batch is approved
+again. Sent steps are unaffected.
+
+### Scheduling rules (mock)
+
+- A follow-up's clock starts at the **previous accepted send**, not at import.
+- A later step never runs while an earlier one is unresolved.
+- Repeated simulation calls cannot send a step twice — each step leaves
+  `PENDING` exactly once.
+- A reply, unsubscribe, complaint or bounce stops **all** the lead's remaining
+  cold-outreach steps.
+- Pauses, sender eligibility, the daily threshold and the schedule are all
+  respected.
+- A batch is `COMPLETED` only when every recipient's whole sequence is terminal
+  — not when the initial emails have gone out.
+
+Sending is only ever simulated, on an explicit request. There is no timer, cron
+or provider call. Because a real follow-up waits days, mock mode offers a
+clearly labelled development-only control in the mock banner to advance the
+simulated clock to the next due step. Those routes (`/api/dev/clock*`) refuse
+unless mock mode is active, so they cannot exist in a production build.
+
+## 0e. Deletion and history
+
+Deleting a lead asks for confirmation, cancels its pending steps, and removes
+its tasks and campaign membership. It deliberately **keeps** email logs and
+replies, so send history, attribution and reply counts stay truthful; historical
+views tolerate a missing lead. Another user's lead with the same address is
+never touched.
+
 ## 1. Lead import (XLSX)
 
 Leads are imported from **Excel Open XML workbooks (`.xlsx`)** — the format
@@ -316,3 +436,23 @@ including an admin.
 - Real scheduling and dispatch, and the real per-sender daily counter.
 - Domain/MX validation of imported addresses.
 - Real provider integration, reply ingestion and webhook handling.
+
+### Additional Phase 5 requirements from this pass
+
+- **Retention and deletion.** The backend must keep email logs and replies when
+  a lead is deleted (for attribution and reporting) while cancelling scheduled
+  work, and define a real retention/erasure policy. The mock simply keeps rows
+  in memory.
+- **Approval snapshots.** The immutable approved-sequence snapshot needs to be a
+  stored, versioned record, so an edit after approval is auditable rather than
+  just detectable.
+- **Scheduling.** Due times, the "wait for the previous accepted send" rule and
+  the per-recipient step state need a real scheduler with durable state and
+  idempotency keys. Nothing here proves that behaviour.
+- **Concurrency.** The mock is single-threaded. Two workers racing on the same
+  recipient, or on the shared daily counter, is unproven and needs database-level
+  locking or unique constraints.
+- **External replies.** Manual reply records must stay clearly distinguishable
+  from provider-confirmed inbound mail in the real inbox pipeline too.
+- **Manual send parity.** The eligibility, attribution and threshold rules
+  enforced here in the mock must be enforced server-side, not by the client.

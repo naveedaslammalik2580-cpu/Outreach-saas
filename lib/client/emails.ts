@@ -17,6 +17,10 @@ export interface EmailLog {
   ownerId?: string
   /** Provider-side id; replies are matched on this, never on address alone. */
   providerMessageId?: string
+  /** Who physically sent it — differs from ownerId when an admin acts. */
+  actingUserId?: string
+  /** AUTOMATED (a batch step) or MANUAL (a one-off send). */
+  source?: 'AUTOMATED' | 'MANUAL'
   sentBy?: { name: string }
   openedAt?: string
   repliedAt?: string

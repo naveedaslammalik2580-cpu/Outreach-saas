@@ -59,11 +59,21 @@ function performanceFor(userId: string, filters: Filters): UserPerformance {
     role: user?.role ?? 'USER',
     leadsOwned: db.leads.filter((l) => l.ownerId === userId).length,
     emailsAttempted: attempted.length,
+    // A multi-step sequence sends several emails to one lead, so "emails sent"
+    // and "leads contacted" are genuinely different numbers.
     emailsSent: sent.length,
+    uniqueLeadsContacted: new Set(sent.map((e) => e.leadId)).size,
+    manualSent: sent.filter((e) => e.source === 'MANUAL').length,
+    automatedSent: sent.filter((e) => e.source !== 'MANUAL').length,
     delivered: delivered.length,
     opened: opened.length,
     replied: replied.length,
-    replyRate: rate(replied.length, sent.length),
+    // Denominator is unique leads contacted, not emails: following up three
+    // times does not make a reply three times less likely to have happened.
+    replyRate: rate(
+      new Set(replied.map((e) => e.leadId)).size,
+      new Set(sent.map((e) => e.leadId)).size,
+    ),
     bounced: bounced.length,
     failed: failed.length,
     pendingFollowUps: db.followUps.filter((f) => f.userId === userId && !f.done).length,

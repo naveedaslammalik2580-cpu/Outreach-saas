@@ -8,6 +8,7 @@ import { useParams } from 'next/navigation'
 import useSWR from 'swr'
 import { DashboardLayout } from '@/components/layout/DashboardLayout'
 import { PageHeader } from '@/components/ui/PageHeader'
+import { BackLink } from '@/components/ui/BackLink'
 import { Spinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { StatCard } from '@/components/ui/StatCard'
@@ -55,7 +56,8 @@ export default function BatchDetailPage() {
   const editable = EDITABLE.has(batch.state)
 
   return (
-    <DashboardLayout title={batch.name}>
+    <DashboardLayout title="Batches">
+      <BackLink href="/batches" label="Back to batches" />
       <PageHeader
         title={batch.name}
         subtitle={

@@ -41,7 +41,9 @@ export function TopBar({ title, onMenuClick, menuOpen = false }: TopBarProps) {
             />
           </svg>
         </button>
-        <h1 className="text-2xl font-extrabold tracking-tight text-[#F2F1FA]">{title}</h1>
+        {/* The section label, not the page heading. Each page renders its own
+            single <h1> through PageHeader, so this must not be a heading too. */}
+        <p className="text-2xl font-extrabold tracking-tight text-[#F2F1FA]">{title}</p>
       </div>
 
       <div className="flex items-center gap-3 md:gap-4">

@@ -46,4 +46,15 @@ export function reset(as: keyof typeof IDS = 'admin'): void {
   signIn(IDS[as])
 }
 
+/**
+ * Clears the seeded daily send counters.
+ *
+ * The fixtures deliberately start snd_0002 at the threshold so the paused-batch
+ * screen has something to show. Tests that need a sender with allowance left
+ * call this first.
+ */
+export function clearSenderCounters(): void {
+  getDb().senderCounters.length = 0
+}
+
 export { getDb, signIn, resetMockDb }

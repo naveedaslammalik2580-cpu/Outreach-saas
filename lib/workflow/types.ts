@@ -5,6 +5,45 @@
  * the UI so every layer agrees on one vocabulary.
  */
 
+// ── Reply qualification ─────────────────────────────────────────────────────
+
+/**
+ * Whether a replying lead is a real opportunity.
+ *
+ * Deliberately separate from the pipeline `stage`. Judging a reply worthwhile
+ * is not the same as booking a meeting or closing, so qualifying must never
+ * move a lead to MEETING or CLOSED on its own.
+ */
+export const LEAD_QUALIFICATIONS = ['NOT_ASSESSED', 'QUALIFIED', 'NOT_QUALIFIED'] as const
+
+export type LeadQualification = (typeof LEAD_QUALIFICATIONS)[number]
+
+export const QUALIFICATION_META: Record<
+  LeadQualification,
+  { label: string; tone: 'neutral' | 'success' | 'danger' }
+> = {
+  NOT_ASSESSED: { label: 'Not assessed', tone: 'neutral' },
+  QUALIFIED: { label: 'Qualified', tone: 'success' },
+  NOT_QUALIFIED: { label: 'Not qualified', tone: 'danger' },
+}
+
+/** How a reply reached us. */
+export const REPLY_SOURCES = ['PROVIDER', 'MANUAL'] as const
+
+export type ReplySource = (typeof REPLY_SOURCES)[number]
+
+export const REPLY_SOURCE_META: Record<ReplySource, { label: string; description: string }> = {
+  PROVIDER: {
+    label: 'Received',
+    description: 'Delivered to the inbound address and matched to the original email.',
+  },
+  MANUAL: {
+    label: 'Recorded manually',
+    description:
+      'Logged by a person, not confirmed by the email provider. Used when someone replied out of band.',
+  },
+}
+
 // ── Automation batches ──────────────────────────────────────────────────────
 
 export const BATCH_STATES = [
@@ -113,6 +152,10 @@ export const STOP_REASONS = [
   'SENDER_MISSING',
   'SENDER_THRESHOLD_REACHED',
   'NOT_YET_SCHEDULED',
+  'FOLLOW_UP_NOT_DUE',
+  'PREVIOUS_STEP_UNRESOLVED',
+  'SEQUENCE_EDITED_NEEDS_APPROVAL',
+  'LEAD_DELETED',
 ] as const
 
 export type StopReason = (typeof STOP_REASONS)[number]
@@ -131,6 +174,38 @@ export const STOP_REASON_LABELS: Record<StopReason, string> = {
   SENDER_MISSING: 'No default sender account is assigned',
   SENDER_THRESHOLD_REACHED: 'Daily limit for this sender was reached',
   NOT_YET_SCHEDULED: 'Scheduled send time has not arrived yet',
+  FOLLOW_UP_NOT_DUE: 'Follow-up is not due yet',
+  PREVIOUS_STEP_UNRESOLVED: 'Waiting for the previous step to be sent',
+  SEQUENCE_EDITED_NEEDS_APPROVAL: 'Sequence was edited — approve it again to continue',
+  LEAD_DELETED: 'Lead was deleted',
+}
+
+/**
+ * One email in a batch's sequence.
+ *
+ * Step 1 is the initial email and always has `delayDays: 0`. Later steps wait
+ * `delayDays` after the *previous accepted send* for that recipient — not after
+ * import — so a lead contacted late still gets the intended gap.
+ */
+export interface BatchStep {
+  id: string
+  stepNumber: number
+  /** Days after the previous accepted send. Ignored for step 1. */
+  delayDays: number
+  templateId: string | null
+  subject: string
+  body: string
+}
+
+/** Per-recipient progress through one step. */
+export interface RecipientStep {
+  stepNumber: number
+  state: BatchRecipientState
+  stopReason: StopReason | null
+  emailLogId: string | null
+  sentAt: string | null
+  /** When this step becomes eligible; null until the previous step lands. */
+  dueAt: string | null
 }
 
 export interface BatchRecipient {
@@ -144,6 +219,8 @@ export interface BatchRecipient {
   stopReason: StopReason | null
   emailLogId: string | null
   sentAt: string | null
+  /** Progress for every step in the batch's sequence. */
+  steps: RecipientStep[]
 }
 
 export interface AutomationBatch {
@@ -156,9 +233,18 @@ export interface AutomationBatch {
   /** Admin who created the batch on the owner's behalf, when applicable. */
   createdById: string
   templateId: string | null
-  /** Subject/body copied from the template; editing these never edits the template. */
+  /** Subject/body of step 1, copied from the template; editing never edits it. */
   subject: string
   body: string
+  /** The full sequence: step 1 plus any follow-ups. */
+  steps: BatchStep[]
+  /**
+   * Fingerprint of the content approved by the owner.
+   *
+   * Set at approval. If the sequence is edited afterwards this no longer
+   * matches, and unsent steps are blocked until the batch is approved again.
+   */
+  approvedSnapshot: string | null
   senderAccountId: string | null
   scheduledAt: string | null
   approvedAt: string | null
@@ -272,6 +358,10 @@ export const NOTIFICATION_TYPES = [
   'LEAD_UNSUBSCRIBED',
   'BATCH_COMPLETED',
   'ADMIN_WARNING',
+  'EXTERNAL_REPLY_RECORDED',
+  'SEQUENCE_STOPPED_BY_REPLY',
+  'FOLLOW_UP_FAILED',
+  'SEQUENCE_COMPLETED',
 ] as const
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number]
@@ -298,6 +388,10 @@ export const NOTIFICATION_TYPE_META: Record<
   LEAD_UNSUBSCRIBED: { label: 'Lead unsubscribed', severity: 'WARNING', icon: '🚫' },
   BATCH_COMPLETED: { label: 'Batch completed', severity: 'SUCCESS', icon: '🏁' },
   ADMIN_WARNING: { label: 'Admin warning', severity: 'CRITICAL', icon: '🛡' },
+  EXTERNAL_REPLY_RECORDED: { label: 'External reply recorded', severity: 'INFO', icon: '📝' },
+  SEQUENCE_STOPPED_BY_REPLY: { label: 'Sequence stopped', severity: 'SUCCESS', icon: '🛑' },
+  FOLLOW_UP_FAILED: { label: 'Follow-up failed', severity: 'CRITICAL', icon: '✕' },
+  SEQUENCE_COMPLETED: { label: 'Sequence completed', severity: 'SUCCESS', icon: '🏁' },
 }
 
 export interface AppNotification {
@@ -334,7 +428,13 @@ export interface UserPerformance {
   role: string
   leadsOwned: number
   emailsAttempted: number
+  /** Individual emails accepted. A 3-step sequence to one lead counts 3. */
   emailsSent: number
+  /** Distinct leads emailed at least once. Never inflated by extra steps. */
+  uniqueLeadsContacted: number
+  /** Of emailsSent, how many were one-off manual messages. */
+  manualSent: number
+  automatedSent: number
   delivered: number
   opened: number
   replied: number

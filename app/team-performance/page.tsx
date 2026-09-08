@@ -31,7 +31,8 @@ const FIELD_STYLE: React.CSSProperties = {
 const COLUMNS: Array<{ key: string; label: string; accent?: string }> = [
   { key: 'leadsOwned', label: 'Leads' },
   { key: 'emailsAttempted', label: 'Attempted' },
-  { key: 'emailsSent', label: 'Sent', accent: '#10b981' },
+  { key: 'emailsSent', label: 'Emails sent', accent: '#10b981' },
+  { key: 'uniqueLeadsContacted', label: 'Leads contacted' },
   { key: 'delivered', label: 'Delivered' },
   { key: 'opened', label: 'Opened' },
   { key: 'replied', label: 'Replied', accent: '#10b981' },

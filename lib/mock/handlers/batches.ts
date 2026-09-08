@@ -18,6 +18,18 @@ import { senderCounterKey, workspaceDay } from '../workflowData'
 import { getCurrentUser, getDb, isAdmin, nextId, nowIso } from '../store'
 import { notify, notifyOwnerAndAdmins } from './notify'
 import {
+  MAX_SEQUENCE_STEPS,
+  dueAfter,
+  initialRecipientSteps,
+  isRecipientComplete,
+  needsReapproval,
+  nextDueStep,
+  reconcileRecipientSteps,
+  sequenceSnapshot,
+  stopRemainingSteps,
+} from '@/lib/workflow/sequence'
+import { now } from '@/lib/workflow/clock'
+import {
   asRecord,
   fail,
   findOwned,
@@ -25,6 +37,7 @@ import {
   intParam,
   type MockResult,
   notFound,
+  num,
   ok,
   paginate,
   resolveTargetUser,
@@ -55,6 +68,16 @@ function currentWorkspaceDay(): string {
 export function successCount(userId: string, senderAccountId: string): number {
   const key = senderCounterKey(WORKSPACE_ID, userId, senderAccountId, currentWorkspaceDay())
   return getDb().senderCounters.find((c) => c.key === key)?.successCount ?? 0
+}
+
+/**
+ * Records one provider-accepted send against the shared daily counter.
+ *
+ * Exported so manual one-off sends consume the same allowance as automated
+ * steps — there is exactly one counter per workspace + user + sender + day.
+ */
+export function incrementSenderSuccess(userId: string, senderAccountId: string): number {
+  return incrementSuccess(userId, senderAccountId)
 }
 
 function incrementSuccess(userId: string, senderAccountId: string): number {
@@ -121,10 +144,9 @@ function stopReasonFor(recipient: BatchRecipient): StopReason | null {
   if (lead.repliedAt) return 'LEAD_REPLIED'
   if (!lead.email) return 'LEAD_INVALID'
 
-  const previous = db.emails.find(
-    (e) => e.leadId === lead.id && e.batchId === recipient.batchId,
-  )
-  if (previous) return 'DUPLICATE_STEP'
+  // No batch-level duplicate check: with a multi-step sequence, an earlier
+  // email for this batch is expected. Idempotency is guaranteed per step by
+  // RecipientStep.state, which only ever moves out of PENDING once.
 
   const bounced = db.emails.some((e) => e.leadId === lead.id && e.status === 'BOUNCED')
   if (bounced) return 'LEAD_BOUNCED'
@@ -145,10 +167,19 @@ function serialize(batch: AutomationBatch) {
     stateLabel: BATCH_STATE_META[batch.state].label,
     stateDescription: BATCH_STATE_META[batch.state].description,
     approvalBlocker: approvalBlocker(batch),
+    needsReapproval: needsReapproval(batch),
+    stepCount: batch.steps.length,
     dailySuccessCount: batch.senderAccountId
       ? successCount(batch.ownerId, batch.senderAccountId)
       : 0,
     dailyThreshold: SENDER_DAILY_SUCCESS_THRESHOLD,
+  }
+}
+
+/** Keeps every recipient's progress rows in step with the batch's sequence. */
+function syncRecipientSteps(batch: AutomationBatch): void {
+  for (const recipient of getDb().batchRecipients.filter((r) => r.batchId === batch.id)) {
+    recipient.steps = reconcileRecipientSteps(recipient, batch.steps)
   }
 }
 
@@ -216,6 +247,12 @@ export function handleBatches(
       templateId: null,
       subject: '',
       body: '',
+      // Every batch starts as a single initial email; follow-ups are added in
+      // the review wizard.
+      steps: [
+        { id: nextId('bst'), stepNumber: 1, delayDays: 0, templateId: null, subject: '', body: '' },
+      ],
+      approvedSnapshot: null,
       senderAccountId: owner?.defaultSenderAccountId ?? null,
       scheduledAt: null,
       approvedAt: null,
@@ -242,6 +279,7 @@ export function handleBatches(
         stopReason: null,
         emailLogId: null,
         sentAt: null,
+        steps: initialRecipientSteps(batch.steps),
       })
     }
 
@@ -315,18 +353,177 @@ export function handleBatches(
   const batch = found.record
   const verb = action[2] as string
 
+  // Adds more recipients to a batch that has not been approved yet.
+  if (verb === 'leads' && method === 'POST') {
+    // Never silently append to something already approved or running: the owner
+    // approved a specific list, and new names were not part of that decision.
+    if (batch.state !== 'DRAFT' && batch.state !== 'READY_FOR_REVIEW') {
+      return fail(
+        `“${batch.name}” is already ${BATCH_STATE_META[batch.state].label.toLowerCase()}. Create a new batch for these leads, or duplicate this one.`,
+        409,
+      )
+    }
+
+    const requested = Array.isArray(rec['leadIds']) ? (rec['leadIds'] as unknown[]) : []
+    if (requested.length === 0) return fail('Select at least one lead.', 400)
+
+    // Only the batch owner's own leads may be enrolled.
+    const leads = db.leads.filter(
+      (l) => requested.includes(l.id) && l.ownerId === batch.ownerId,
+    )
+    if (leads.length === 0) {
+      return fail('Select at least one lead belonging to this batch’s owner.', 400)
+    }
+
+    const alreadyHere = new Set(
+      db.batchRecipients.filter((r) => r.batchId === batch.id).map((r) => r.leadId),
+    )
+
+    let added = 0
+    const duplicates: string[] = []
+    const overlapping: string[] = []
+
+    for (const lead of leads) {
+      if (alreadyHere.has(lead.id)) {
+        duplicates.push(`${lead.firstName} ${lead.lastName}`.trim())
+        continue
+      }
+      // Two live sequences for one lead would send twice; refuse the overlap.
+      const clash = db.batches.find(
+        (b) =>
+          b.id !== batch.id &&
+          (b.state === 'SCHEDULED' || b.state === 'SENDING' || b.state === 'APPROVED') &&
+          db.batchRecipients.some(
+            (r) => r.batchId === b.id && r.leadId === lead.id && !isRecipientComplete(r),
+          ),
+      )
+      if (clash) {
+        overlapping.push(`${lead.firstName} ${lead.lastName}`.trim())
+        continue
+      }
+
+      db.batchRecipients.push({
+        id: nextId('brc'),
+        batchId: batch.id,
+        leadId: lead.id,
+        leadName: `${lead.firstName} ${lead.lastName}`.trim(),
+        leadEmail: lead.email,
+        leadCompany: lead.company,
+        state: 'PENDING',
+        stopReason: null,
+        emailLogId: null,
+        sentAt: null,
+        steps: initialRecipientSteps(batch.steps),
+      })
+      added += 1
+    }
+
+    recount(batch)
+    return ok({ batch: serialize(batch), added, duplicates, overlapping })
+  }
+
+  // ── sequence steps ───────────────────────────────────────────────────────
+  // Editable only while the batch has not started sending. Editing an approved
+  // batch is allowed but invalidates approval (see needsReapproval).
+  if (verb === 'steps') {
+    const editable = !TERMINAL_BATCH_STATES.includes(batch.state) && batch.state !== 'SENDING'
+
+    if (method === 'GET') return ok(batch.steps)
+
+    if (!editable) {
+      return fail('This batch can no longer have its sequence changed.', 409)
+    }
+
+    if (method === 'POST') {
+      if (batch.steps.length >= MAX_SEQUENCE_STEPS) {
+        return fail(`A sequence may have at most ${MAX_SEQUENCE_STEPS} steps.`, 422)
+      }
+      const delayDays = num(rec, 'delayDays')
+      const step = {
+        id: nextId('bst'),
+        stepNumber: batch.steps.length + 1,
+        delayDays: delayDays !== undefined && delayDays > 0 ? delayDays : 3,
+        templateId: str(rec, 'templateId') ?? null,
+        subject: str(rec, 'subject') ?? '',
+        body: str(rec, 'body') ?? '',
+      }
+      batch.steps.push(step)
+      syncRecipientSteps(batch)
+      batch.updatedAt = nowIso()
+      return ok(serialize(batch), 201)
+    }
+
+    if (method === 'PUT') {
+      // Whole-sequence replace: used by the wizard for edits and reordering.
+      const incoming = Array.isArray(rec['steps']) ? (rec['steps'] as unknown[]) : []
+      if (incoming.length === 0) return fail('A sequence needs at least one step.', 422)
+      if (incoming.length > MAX_SEQUENCE_STEPS) {
+        return fail(`A sequence may have at most ${MAX_SEQUENCE_STEPS} steps.`, 422)
+      }
+
+      const rebuilt = incoming.map((raw, index) => {
+        const row = asRecord(raw)
+        const delay = num(row, 'delayDays')
+        return {
+          id: str(row, 'id') ?? nextId('bst'),
+          stepNumber: index + 1,
+          // Step 1 always sends at the scheduled time.
+          delayDays: index === 0 ? 0 : delay !== undefined && delay > 0 ? delay : 3,
+          templateId: str(row, 'templateId') ?? null,
+          subject: str(row, 'subject') ?? '',
+          body: str(row, 'body') ?? '',
+        }
+      })
+
+      const missing = rebuilt.find((x) => !x.subject.trim() || !x.body.trim())
+      if (missing) {
+        return fail(`Step ${missing.stepNumber} needs a subject and a body.`, 422)
+      }
+
+      batch.steps = rebuilt
+      // Keep step 1 mirrored on the batch for list views and older callers.
+      batch.subject = rebuilt[0]?.subject ?? ''
+      batch.body = rebuilt[0]?.body ?? ''
+      batch.templateId = rebuilt[0]?.templateId ?? null
+      syncRecipientSteps(batch)
+      batch.updatedAt = nowIso()
+      return ok(serialize(batch))
+    }
+  }
+
+  const stepDetail = /^\/api\/batches\/([^/]+)\/steps\/([^/]+)$/.exec(path)
+  if (stepDetail && method === 'DELETE') {
+    if (batch.steps.length <= 1) {
+      return fail('A sequence must keep its initial email.', 422)
+    }
+    if (TERMINAL_BATCH_STATES.includes(batch.state) || batch.state === 'SENDING') {
+      return fail('This batch can no longer have its sequence changed.', 409)
+    }
+    batch.steps = batch.steps
+      .filter((x) => x.id !== stepDetail[2])
+      .map((x, index) => ({ ...x, stepNumber: index + 1, delayDays: index === 0 ? 0 : x.delayDays }))
+    syncRecipientSteps(batch)
+    batch.updatedAt = nowIso()
+    return ok(serialize(batch))
+  }
+
   if (verb === 'recipients' && method === 'GET') {
     const rows = db.batchRecipients.filter((r) => r.batchId === batch.id)
     return ok(paginate(rows, intParam(params, 'page', 1), intParam(params, 'limit', 50)))
   }
 
   if (verb === 'approve' && method === 'POST') {
-    // Idempotent: approving an already-approved batch is a no-op that returns
-    // the same result, so a double submit cannot re-stamp or re-notify.
-    if (batch.state === 'APPROVED' || batch.state === 'SCHEDULED') {
+    // Idempotent: approving an unchanged, already-approved batch is a no-op, so
+    // a double submit cannot re-stamp or re-notify. A batch edited since its
+    // approval is the exception — that genuinely needs approving again.
+    if (
+      (batch.state === 'APPROVED' || batch.state === 'SCHEDULED') &&
+      !needsReapproval(batch)
+    ) {
       return ok(serialize(batch))
     }
-    if (batch.state !== 'READY_FOR_REVIEW' && batch.state !== 'DRAFT') {
+    const reapproving = batch.state === 'APPROVED' || batch.state === 'SCHEDULED'
+    if (!reapproving && batch.state !== 'READY_FOR_REVIEW' && batch.state !== 'DRAFT') {
       return fail(
         `A ${BATCH_STATE_META[batch.state].label.toLowerCase()} batch cannot be approved.`,
         409,
@@ -344,7 +541,16 @@ export function handleBatches(
     batch.approvedAt = nowIso()
     batch.approvedById = me.id
     batch.pausedReason = null
+    // Freeze exactly what was approved, so a later edit is detectable.
+    batch.approvedSnapshot = sequenceSnapshot(batch)
     batch.updatedAt = nowIso()
+
+    // Step 1 becomes due at the scheduled time; later steps wait for it.
+    for (const recipient of db.batchRecipients.filter((r) => r.batchId === batch.id)) {
+      recipient.steps = reconcileRecipientSteps(recipient, batch.steps)
+      const first = recipient.steps.find((s) => s.stepNumber === 1)
+      if (first && first.state === 'PENDING') first.dueAt = batch.scheduledAt
+    }
 
     notifyOwnerAndAdmins({
       userId: batch.ownerId,
@@ -439,7 +645,8 @@ export function handleBatches(
     return ok(serialize(batch))
   }
 
-  // Advances simulated sending one step at a time. Nothing is transmitted.
+  // Advances simulated sending. Nothing is transmitted; this only mutates the
+  // in-memory store, and only ever one step per recipient per call.
   if (verb === 'simulate-send' && method === 'POST') {
     if (batch.state !== 'SCHEDULED' && batch.state !== 'SENDING') {
       return fail(
@@ -447,7 +654,15 @@ export function handleBatches(
         409,
       )
     }
-    if (batch.scheduledAt && new Date(batch.scheduledAt).getTime() > Date.now()) {
+    // An edit after approval invalidates it: nothing further may go out until
+    // the owner approves the changed sequence.
+    if (needsReapproval(batch)) {
+      return fail(
+        'This sequence changed after it was approved. Review and approve it again before sending continues.',
+        409,
+      )
+    }
+    if (batch.scheduledAt && new Date(batch.scheduledAt).getTime() > now().getTime()) {
       return fail('The scheduled send time has not arrived yet.', 409)
     }
     const senderId = batch.senderAccountId
@@ -457,39 +672,50 @@ export function handleBatches(
     if (!sender.isActive) return fail(`“${sender.name}” is inactive.`, 422)
 
     batch.state = 'SENDING'
-    const pending = db.batchRecipients.filter(
-      (r) => r.batchId === batch.id && r.state === 'PENDING',
-    )
+    const at = now()
+    const recipients = db.batchRecipients.filter((r) => r.batchId === batch.id)
 
     let sentNow = 0
     let paused = false
 
-    for (const recipient of pending) {
+    for (const recipient of recipients) {
+      recipient.steps = reconcileRecipientSteps(recipient, batch.steps)
+      if (isRecipientComplete(recipient)) continue
+
       if (successCount(batch.ownerId, senderId) >= SENDER_DAILY_SUCCESS_THRESHOLD) {
         paused = true
         break
       }
 
+      // A lead-level stop ends the whole remaining sequence, not just one step.
       const stop = stopReasonFor(recipient)
       if (stop) {
-        recipient.state = 'SKIPPED'
-        recipient.stopReason = stop
+        stopRemainingSteps(recipient, stop)
+        continue
+      }
+
+      const { step, reason } = nextDueStep(recipient, at)
+      if (!step) {
+        // Not an error — the recipient is simply waiting.
+        if (reason && recipient.state === 'PENDING') recipient.stopReason = reason
         continue
       }
 
       const lead = db.leads.find((l) => l.id === recipient.leadId)
       if (!lead) {
-        recipient.state = 'FAILED'
-        recipient.stopReason = 'LEAD_INVALID'
+        stopRemainingSteps(recipient, 'LEAD_DELETED')
         continue
       }
+
+      const content = batch.steps.find((x) => x.stepNumber === step.stepNumber)
+      if (!content) continue
 
       const emailId = nextId('eml')
       db.emails.unshift({
         id: emailId,
         to: lead.email,
-        subject: batch.subject,
-        body: batch.body,
+        subject: content.subject,
+        body: content.body,
         status: 'SENT',
         leadId: lead.id,
         batchId: batch.id,
@@ -501,12 +727,28 @@ export function handleBatches(
         createdAt: nowIso(),
       })
 
-      recipient.state = 'SENT'
-      recipient.stopReason = null
+      step.state = 'SENT'
+      step.stopReason = null
+      step.emailLogId = emailId
+      step.sentAt = nowIso()
+
+      // The next step's clock starts from this accepted send, not from import.
+      const following = recipient.steps.find((x) => x.stepNumber === step.stepNumber + 1)
+      const followingContent = batch.steps.find((x) => x.stepNumber === step.stepNumber + 1)
+      if (following && followingContent) {
+        following.dueAt = dueAfter(at, followingContent.delayDays)
+      }
+
+      // Mirror the latest send onto the recipient row for list views.
       recipient.emailLogId = emailId
-      recipient.sentAt = nowIso()
+      recipient.sentAt = step.sentAt
+      recipient.stopReason = null
+      recipient.state = isRecipientComplete(recipient) ? 'SENT' : 'PENDING'
+      if (isRecipientComplete(recipient)) recipient.state = 'SENT'
+
       if (lead.stage === 'NEW') lead.stage = 'CONTACTED'
       lead.emailStatus = 'SENT'
+      lead.activeBatchId = batch.id
 
       // Only sends the provider accepted increment the counter.
       const total = incrementSuccess(batch.ownerId, senderId)
@@ -519,18 +761,14 @@ export function handleBatches(
     }
 
     recount(batch)
-    const stillPending = db.batchRecipients.some(
-      (r) => r.batchId === batch.id && r.state === 'PENDING',
+    const unfinished = db.batchRecipients.filter(
+      (r) => r.batchId === batch.id && !isRecipientComplete(r),
     )
 
-    if (paused && stillPending) {
+    if (paused && unfinished.length > 0) {
       batch.state = 'PAUSED_SENDER_CHANGE_REQUIRED'
       batch.pausedReason = 'SENDER_THRESHOLD_REACHED'
-      for (const r of db.batchRecipients.filter(
-        (x) => x.batchId === batch.id && x.state === 'PENDING',
-      )) {
-        r.stopReason = 'BATCH_PAUSED_SENDER_CHANGE'
-      }
+      for (const r of unfinished) r.stopReason = 'BATCH_PAUSED_SENDER_CHANGE'
 
       notify({
         userId: batch.ownerId,
@@ -548,21 +786,23 @@ export function handleBatches(
         href: `/batches/${batch.id}`,
         dedupeKey: `sender-change:${batch.id}:${currentWorkspaceDay()}`,
       })
-    } else if (!stillPending) {
+    } else if (unfinished.length === 0) {
+      // Completion means every recipient's whole sequence is terminal, not
+      // merely that the initial email went out.
       batch.state = 'COMPLETED'
       batch.pausedReason = null
       notifyOwnerAndAdmins({
         userId: batch.ownerId,
-        type: 'BATCH_COMPLETED',
-        title: 'Batch completed',
-        message: `“${batch.name}” finished: ${batch.sentCount} sent, ${batch.skippedCount} skipped.`,
+        type: 'SEQUENCE_COMPLETED',
+        title: 'Sequence completed',
+        message: `“${batch.name}” finished every step: ${batch.sentCount} sent, ${batch.skippedCount} skipped.`,
         href: `/batches/${batch.id}`,
         dedupeKey: `completed:${batch.id}`,
       })
     }
 
     batch.updatedAt = nowIso()
-    return ok({ batch: serialize(batch), sentNow, paused })
+    return ok({ batch: serialize(batch), sentNow, paused, remaining: unfinished.length })
   }
 
   return null

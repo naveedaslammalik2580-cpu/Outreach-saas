@@ -22,9 +22,13 @@ import {
   type CreateFollowUpData,
 } from '@/lib/client/followups'
 import { listLeads } from '@/lib/client/leads'
+import { AutomatedStepsList } from '@/components/followups/AutomatedStepsList'
 import toast from 'react-hot-toast'
 
 type Tab = 'pending' | 'completed'
+
+/** Automatic emails and human tasks are different things; keep them apart. */
+type Section = 'automated' | 'tasks'
 
 interface CreateForm {
   leadId: string
@@ -35,6 +39,7 @@ interface CreateForm {
 const emptyForm: CreateForm = { leadId: '', scheduledAt: '', note: '' }
 
 export default function FollowUpsPage() {
+  const [section, setSection] = useState<Section>('automated')
   const [tab, setTab] = useState<Tab>('pending')
   const [modalOpen, setModalOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -124,11 +129,49 @@ export default function FollowUpsPage() {
     <DashboardLayout title="Follow-ups">
       <PageHeader
         title="Follow-ups"
-        subtitle={`${pendingFollowUps.length} pending · ${overdueCount} overdue`}
-        actions={<Button onClick={openCreate}>+ New Follow-up</Button>}
+        subtitle={
+          section === 'automated'
+            ? 'Emails your approved sequences send automatically'
+            : `Reminders you complete yourself · ${pendingFollowUps.length} pending · ${overdueCount} overdue`
+        }
+        actions={section === 'tasks' ? <Button onClick={openCreate}>+ New task</Button> : undefined}
       />
 
-      <div role="tablist" aria-label="Follow-up status" className="flex gap-1 mb-5 border-b border-[rgba(255,255,255,0.07)]">
+      <div
+        role="tablist"
+        aria-label="Follow-up type"
+        className="flex gap-1 mb-5 border-b border-[rgba(255,255,255,0.07)]"
+      >
+        {([
+          { value: 'automated' as Section, label: 'Automated emails' },
+          { value: 'tasks' as Section, label: 'My tasks' },
+        ]).map((item) => (
+          <button
+            key={item.value}
+            role="tab"
+            aria-selected={section === item.value}
+            onClick={() => setSection(item.value)}
+            className={`px-4 py-2.5 text-sm font-semibold transition-colors border-b-2 -mb-px ${
+              section === item.value
+                ? 'border-accent text-accent'
+                : 'border-transparent text-muted hover:text-[#f0f0f8]'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {section === 'automated' && <AutomatedStepsList />}
+
+      {section === 'tasks' && (
+        <>
+      <p className="text-sm text-muted mb-4">
+        Reminders for a person to act on — a call, a nudge, a piece of research. Completing one
+        records that <em>you</em> did it; it never sends an email.
+      </p>
+
+      <div role="tablist" aria-label="Task status" className="flex gap-1 mb-5 border-b border-[rgba(255,255,255,0.07)]">
         {(['pending', 'completed'] as Tab[]).map((t) => (
           <button
             key={t}
@@ -268,10 +311,12 @@ export default function FollowUpsPage() {
         onClose={() => setConfirmState({ open: false, id: null, loading: false })}
         onConfirm={() => void handleConfirmDelete()}
         loading={confirmState.loading}
-        title="Delete follow-up?"
-        message="This will permanently remove this follow-up. This cannot be undone."
-        confirmLabel="Delete Follow-up"
+        title="Delete task?"
+        message="This will permanently remove this task. This cannot be undone."
+        confirmLabel="Delete task"
       />
+        </>
+      )}
     </DashboardLayout>
   )
 }

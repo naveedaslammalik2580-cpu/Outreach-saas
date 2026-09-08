@@ -8,11 +8,30 @@
  * not collide with the bottom-right toast stack.
  */
 import { useState } from 'react'
+import { clientFetch } from '@/lib/client/http'
 import { isMockMode } from '@/lib/mock/config'
 import { useAuth } from '@/lib/context/auth-context'
 
 export function MockModeBanner() {
   const [expanded, setExpanded] = useState(false)
+  const [clockNote, setClockNote] = useState('')
+
+  /**
+   * Development-only: moves the simulated clock forward so a follow-up that is
+   * days away becomes due immediately. Backed by /api/dev/clock, which refuses
+   * outside mock mode and therefore cannot exist in a production build.
+   */
+  async function advanceClock(minutes?: number) {
+    const query = minutes ? `?minutes=${minutes}` : ''
+    const response = await clientFetch(`/api/dev/clock/advance${query}`, { method: 'POST' })
+    const payload = (await response.json()) as {
+      data?: { simulatedNow?: string; message?: string }
+    }
+    setClockNote(
+      payload.data?.message ??
+        `Simulated now: ${new Date(payload.data?.simulatedNow ?? Date.now()).toLocaleString()}`,
+    )
+  }
   const { user, devSwitchRole } = useAuth()
 
   if (!isMockMode()) return null
@@ -67,6 +86,30 @@ export function MockModeBanner() {
               >
                 Use Member
               </button>
+            </div>
+
+            <div className="mb-2 border-t border-amber-400/20 pt-2">
+              <p className="mb-1 text-amber-200/70">Simulated time</p>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void advanceClock()}
+                  className="rounded-md border border-amber-400/30 px-2 py-1 text-[11px] text-amber-100 transition-colors hover:bg-amber-400/10"
+                >
+                  Jump to next due step
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void advanceClock(60 * 24)}
+                  className="rounded-md border border-amber-400/30 px-2 py-1 text-[11px] text-amber-100 transition-colors hover:bg-amber-400/10"
+                >
+                  +1 day
+                </button>
+              </div>
+              {clockNote && <p className="mt-1 text-amber-200/60">{clockNote}</p>}
+              <p className="mt-1 text-amber-200/50">
+                Testing aid only. Sequences still need an explicit simulate-send.
+              </p>
             </div>
 
             <p className="text-amber-200/60">
