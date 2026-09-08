@@ -46,15 +46,20 @@ function batchById(id: string) {
   )
 }
 
+/** The workspace's own calendar day, so the reset happens at local midnight. */
+function currentWorkspaceDay(): string {
+  return workspaceDay(undefined, getDb().workspace.timezone)
+}
+
 /** Successful sends recorded for this user + sender on the workspace day. */
 export function successCount(userId: string, senderAccountId: string): number {
-  const key = senderCounterKey(WORKSPACE_ID, userId, senderAccountId, workspaceDay())
+  const key = senderCounterKey(WORKSPACE_ID, userId, senderAccountId, currentWorkspaceDay())
   return getDb().senderCounters.find((c) => c.key === key)?.successCount ?? 0
 }
 
 function incrementSuccess(userId: string, senderAccountId: string): number {
   const db = getDb()
-  const day = workspaceDay()
+  const day = currentWorkspaceDay()
   const key = senderCounterKey(WORKSPACE_ID, userId, senderAccountId, day)
   let counter = db.senderCounters.find((c) => c.key === key)
   if (!counter) {
@@ -316,8 +321,16 @@ export function handleBatches(
   }
 
   if (verb === 'approve' && method === 'POST') {
+    // Idempotent: approving an already-approved batch is a no-op that returns
+    // the same result, so a double submit cannot re-stamp or re-notify.
+    if (batch.state === 'APPROVED' || batch.state === 'SCHEDULED') {
+      return ok(serialize(batch))
+    }
     if (batch.state !== 'READY_FOR_REVIEW' && batch.state !== 'DRAFT') {
-      return fail('Only a batch under review can be approved.', 409)
+      return fail(
+        `A ${BATCH_STATE_META[batch.state].label.toLowerCase()} batch cannot be approved.`,
+        409,
+      )
     }
     // Fall back to the owner's default sender if the wizard did not set one.
     if (!batch.senderAccountId) {
@@ -525,7 +538,7 @@ export function handleBatches(
         title: 'Daily sender limit reached',
         message: `${sender.name} reached ${SENDER_DAILY_SUCCESS_THRESHOLD} successful sends today.`,
         href: '/sender-accounts',
-        dedupeKey: `threshold:${senderId}:${workspaceDay()}`,
+        dedupeKey: `threshold:${senderId}:${currentWorkspaceDay()}`,
       })
       notifyOwnerAndAdmins({
         userId: batch.ownerId,
@@ -533,7 +546,7 @@ export function handleBatches(
         title: 'Sender change required',
         message: `“${batch.name}” paused after ${SENDER_DAILY_SUCCESS_THRESHOLD} successful sends from ${sender.name}. Choose another sender assigned to you, or wait for the daily reset.`,
         href: `/batches/${batch.id}`,
-        dedupeKey: `sender-change:${batch.id}:${workspaceDay()}`,
+        dedupeKey: `sender-change:${batch.id}:${currentWorkspaceDay()}`,
       })
     } else if (!stillPending) {
       batch.state = 'COMPLETED'

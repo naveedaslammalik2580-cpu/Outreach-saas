@@ -2,7 +2,7 @@
 
 import { Button } from '@/components/ui/Button'
 import { IMPORT_FIELDS, IMPORT_FIELD_LABELS, type ImportField } from '@/lib/workflow/types'
-import type { ColumnMapping } from '@/lib/xlsx/buildRows'
+import { columnsFor, type ColumnMapping } from '@/lib/xlsx/buildRows'
 import type { ParsedWorksheet } from '@/lib/xlsx/parseWorkbook'
 
 const SELECT_STYLE: React.CSSProperties = {
@@ -20,7 +20,7 @@ const SELECT_STYLE: React.CSSProperties = {
 interface MappingStepProps {
   sheet: ParsedWorksheet
   mapping: ColumnMapping
-  onChange: (header: string, field: ImportField | '') => void
+  onChange: (columnIndex: number, field: ImportField | '') => void
   onBack: () => void
   onContinue: () => void
   validating: boolean
@@ -34,7 +34,7 @@ export function MappingStep({
   onContinue,
   validating,
 }: MappingStepProps) {
-  const emailColumns = sheet.headers.filter((h) => mapping[h] === 'email')
+  const emailColumns = columnsFor(mapping, 'email')
   const emailError =
     emailColumns.length === 0
       ? 'Map exactly one column to “Email” before continuing.'
@@ -100,8 +100,8 @@ export function MappingStep({
                   <td className="px-3 py-2" style={{ minWidth: '150px' }}>
                     <select
                       aria-label={`Map ${header || `column ${index + 1}`}`}
-                      value={mapping[header] ?? ''}
-                      onChange={(e) => onChange(header, e.target.value as ImportField | '')}
+                      value={mapping[index] ?? ''}
+                      onChange={(e) => onChange(index, e.target.value as ImportField | '')}
                       style={SELECT_STYLE}
                     >
                       <option value="">— Ignore —</option>

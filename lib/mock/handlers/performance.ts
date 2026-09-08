@@ -9,7 +9,7 @@
 import type { UserPerformance } from '@/lib/workflow/types'
 import type { EmailLog } from '@/lib/client/emails'
 import { getCurrentUser, getDb, isAdmin } from '../store'
-import { forbidden, type MockResult, ok, unauthorized } from './shared'
+import { forbidden, type MockResult, ok, unauthorized, workspaceMemberIds } from './shared'
 
 interface Filters {
   from: string | null
@@ -103,9 +103,12 @@ export function handlePerformance(
     return ok({ rows: [performanceFor(me.id, filters)], isAdminView: false })
   }
 
+  // Admins report on their own workspace only.
+  const colleagues = workspaceMemberIds(me.workspaceId)
+  const inWorkspace = db.users.filter((u) => colleagues.has(u.id))
   const targets = requested
-    ? db.users.filter((u) => u.id === requested)
-    : db.users
+    ? inWorkspace.filter((u) => u.id === requested)
+    : inWorkspace
   const rows = targets.map((u) => performanceFor(u.id, filters))
   return ok({ rows, isAdminView: true })
 }

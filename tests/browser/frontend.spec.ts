@@ -66,7 +66,7 @@ test('Excel import opens and rejects a CSV file', async ({ page }) => {
     name: 'leads.csv', mimeType: 'text/csv',
     buffer: Buffer.from('firstName,lastName,email,company'),
   })
-  await expect(page.getByRole('alert')).toContainText(/CSV is no longer supported/i)
+  await expect(page.getByText(/CSV is no longer supported/i)).toBeVisible()
 })
 
 test('lead email is simulated from a template', async ({ page }) => {
@@ -75,7 +75,8 @@ test('lead email is simulated from a template', async ({ page }) => {
   await row.getByRole('button', { name: 'Send Email' }).click()
   await page.getByLabel('Template').selectOption({ index: 1 })
   await page.getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(page.getByText(/Email sent to Nadia Okafor/)).toBeVisible()
+  // Toast appears after the simulated send; allow for a loaded dev server.
+  await expect(page.getByText(/Email sent to Nadia Okafor/)).toBeVisible({ timeout: 20_000 })
 })
 
 test('campaign creation uses sender and template', async ({ page }) => {

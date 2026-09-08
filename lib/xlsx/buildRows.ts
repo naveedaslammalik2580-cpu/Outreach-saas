@@ -16,26 +16,37 @@ import type {
   ImportSummary,
   RowErrorCode,
 } from '@/lib/workflow/types'
-import type { ParsedWorksheet } from './parseWorkbook'
+import { isFormulaCell, type ParsedWorksheet } from './parseWorkbook'
 import { cellToText, guessImportField, safeLinkedInUrl, validateEmailCell } from './normalize'
 
-/** header text -> lead field, or '' to ignore the column. */
-export type ColumnMapping = Record<string, ImportField | ''>
+/**
+ * Column position -> lead field, or '' to ignore that column.
+ *
+ * Keyed by index rather than header text on purpose: workbooks routinely repeat
+ * a header name, and keying by text would silently fuse those columns together.
+ */
+export type ColumnMapping = Array<ImportField | ''>
 
 /** Auto-maps headers, never assigning the same field to two columns. */
 export function buildInitialMapping(headers: string[]): ColumnMapping {
-  const mapping: ColumnMapping = {}
   const used = new Set<ImportField>()
-  for (const header of headers) {
+  return headers.map((header) => {
     const guess = guessImportField(header)
     if (guess && !used.has(guess)) {
-      mapping[header] = guess
       used.add(guess)
-    } else {
-      mapping[header] = ''
+      return guess
     }
-  }
-  return mapping
+    return ''
+  })
+}
+
+/** Column positions currently mapped to a given field. */
+export function columnsFor(mapping: ColumnMapping, field: ImportField): number[] {
+  const columns: number[] = []
+  mapping.forEach((value, index) => {
+    if (value === field) columns.push(index)
+  })
+  return columns
 }
 
 export interface BuildRowsInput {
@@ -55,11 +66,11 @@ export interface BuildRowsResult {
   summary: ImportSummary
 }
 
-function columnIndexes(headers: string[], mapping: ColumnMapping) {
+function columnIndexes(mapping: ColumnMapping) {
   const indexes: Partial<Record<ImportField, number>> = {}
-  headers.forEach((header, index) => {
-    const field = mapping[header]
-    if (field) indexes[field] = index
+  mapping.forEach((field, index) => {
+    // First mapped column wins, so a stray second mapping cannot shadow it.
+    if (field && indexes[field] === undefined) indexes[field] = index
   })
   return indexes
 }
@@ -70,7 +81,7 @@ export function buildRows({
   existingOwnerEmails,
   otherUserEmails,
 }: BuildRowsInput): BuildRowsResult {
-  const indexes = columnIndexes(sheet.headers, mapping)
+  const indexes = columnIndexes(mapping)
 
   const read = (row: string[], field: ImportField): string => {
     const index = indexes[field]
@@ -86,8 +97,18 @@ export function buildRows({
   let duplicateForUser = 0
 
   sheet.rows.forEach((raw, index) => {
-    const emailCell = indexes.email === undefined ? '' : (raw[indexes.email] ?? '')
-    const { email, errors: emailErrors } = validateEmailCell(emailCell)
+    const emailColumn = indexes.email
+    const emailCell = emailColumn === undefined ? '' : (raw[emailColumn] ?? '')
+
+    // Workbook metadata is authoritative: a formula-backed required cell is
+    // rejected even when its cached result looks like a valid address. The
+    // formula itself is never evaluated.
+    const emailIsFormula =
+      emailColumn !== undefined && isFormulaCell(sheet, index, emailColumn)
+
+    const { email, errors: emailErrors } = emailIsFormula
+      ? { email: '', errors: ['EMAIL_FORMULA'] as RowErrorCode[] }
+      : validateEmailCell(emailCell)
     const errors: RowErrorCode[] = [...emailErrors]
 
     if (errors.length === 0) {
@@ -111,8 +132,9 @@ export function buildRows({
     else invalid += 1
 
     rows.push({
-      // +2: worksheet rows are 1-based and the header occupies row 1.
-      rowNumber: index + 2,
+      // Real worksheet row (1-based), so numbers still point at the right
+      // line when blank rows were skipped.
+      rowNumber: (sheet.rowIndexes[index] ?? index + 1) + 1,
       email,
       firstName: read(raw, 'firstName'),
       lastName: read(raw, 'lastName'),

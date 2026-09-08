@@ -13,6 +13,7 @@ import type {
 } from '@/lib/workflow/types'
 import { NOTIFICATION_TYPE_META } from '@/lib/workflow/types'
 import type { Lead } from '@/lib/client/leads'
+import { DEFAULT_WORKSPACE_TIMEZONE, now, workspaceDayFor } from '@/lib/workflow/clock'
 
 /**
  * Successful sends counted per workspace + user + sender + workspace day.
@@ -28,8 +29,14 @@ export interface SenderDailyCounter {
   successCount: number
 }
 
-export function workspaceDay(iso: string = new Date().toISOString()): string {
-  return iso.slice(0, 10)
+/**
+ * Workspace calendar day for the threshold counter.
+ *
+ * Goes through the shared clock so tests can pin an instant, and through the
+ * workspace timezone so the reset happens at local midnight rather than UTC.
+ */
+export function workspaceDay(at?: Date, timeZone: string = DEFAULT_WORKSPACE_TIMEZONE): string {
+  return workspaceDayFor(at ?? now(), timeZone)
 }
 
 export function senderCounterKey(
@@ -384,5 +391,7 @@ export function buildNotifications(ctx: SeedContext): AppNotification[] {
     ...seed,
     workspaceId: ctx.workspaceId,
     severity: NOTIFICATION_TYPE_META[seed.type].severity,
+    // Fixture rows are marked so genuine events are distinguishable.
+    seeded: true,
   }))
 }

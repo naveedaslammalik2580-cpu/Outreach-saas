@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react'
+import { useSWRConfig } from 'swr'
 import { login as clientLogin, logout as clientLogout, getMe, type AuthUser } from '@/lib/client/auth'
 
 interface AuthContextValue {
@@ -22,6 +23,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [loading, setLoading] = useState(true)
   const authVersion = useRef(0)
+  const { cache, mutate } = useSWRConfig()
+
+  /**
+   * Drops every cached response when the signed-in identity changes.
+   *
+   * SWR keys are not scoped by user, so without this a role switch or sign-out
+   * would leave the previous user's leads, batches and notifications on screen
+   * until each key happened to revalidate.
+   */
+  const clearCachedData = useCallback(() => {
+    const store = cache as unknown as { keys?: () => Iterable<string> }
+    if (typeof store.keys === 'function') {
+      for (const key of Array.from(store.keys())) {
+        void mutate(key, undefined, { revalidate: false })
+      }
+    }
+  }, [cache, mutate])
 
   useEffect(() => {
     const version = authVersion.current
@@ -34,18 +52,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(async (email: string, password: string): Promise<string | null> => {
     authVersion.current += 1
+    clearCachedData()
     const { user: u, error } = await clientLogin(email, password)
     if (error) { setLoading(false); return error }
+    clearCachedData()
     setUser(u)
     setLoading(false)
     return null
-  }, [])
+  }, [clearCachedData])
 
   const logout = useCallback(async () => {
     authVersion.current += 1
+    // Clear before and after: nothing from this session may outlive it.
+    clearCachedData()
     await clientLogout()
+    clearCachedData()
     setUser(null)
-  }, [])
+  }, [clearCachedData])
 
   const devSwitchRole = useCallback(async (role: 'ADMIN' | 'USER') => {
     // Inline guard (not isMockMode()) so both reads are the build-time-inlined
@@ -60,9 +83,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { signInAsRole } = await import('@/lib/mock/store')
     authVersion.current += 1
     signInAsRole(role)
+    clearCachedData()
     const { user: u } = await getMe()
     setUser(u)
-  }, [])
+  }, [clearCachedData])
 
   const isAdmin = user?.role === 'ADMIN'
 

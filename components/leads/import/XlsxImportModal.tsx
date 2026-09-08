@@ -72,7 +72,7 @@ export function XlsxImportModal({ isOpen, onClose, onSuccess }: XlsxImportModalP
   const [step, setStep] = useState<Step>('upload')
   const [sheets, setSheets] = useState<ParsedWorksheet[]>([])
   const [sheetName, setSheetName] = useState<string | null>(null)
-  const [mapping, setMapping] = useState<ColumnMapping>({})
+  const [mapping, setMapping] = useState<ColumnMapping>([])
   const [rows, setRows] = useState<ImportRow[]>([])
   const [summary, setSummary] = useState<ImportSummary>(EMPTY_IMPORT_SUMMARY)
   const [result, setResult] = useState<ImportLeadsResult | null>(null)
@@ -100,7 +100,7 @@ export function XlsxImportModal({ isOpen, onClose, onSuccess }: XlsxImportModalP
     setStep('upload')
     setSheets([])
     setSheetName(null)
-    setMapping({})
+    setMapping([])
     setRows([])
     setSummary(EMPTY_IMPORT_SUMMARY)
     setResult(null)
@@ -302,8 +302,12 @@ export function XlsxImportModal({ isOpen, onClose, onSuccess }: XlsxImportModalP
         <MappingStep
           sheet={sheet}
           mapping={mapping}
-          onChange={(header: string, field: ImportField | '') =>
-            setMapping((prev) => ({ ...prev, [header]: field }))
+          onChange={(columnIndex: number, field: ImportField | '') =>
+            setMapping((prev) => {
+              const next = [...prev]
+              next[columnIndex] = field
+              return next
+            })
           }
           onBack={() => setStep(sheets.length > 1 ? 'worksheet' : 'upload')}
           onContinue={() => void validate()}

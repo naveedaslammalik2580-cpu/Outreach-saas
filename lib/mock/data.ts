@@ -21,6 +21,7 @@ import type {
   AutomationBatch,
   BatchRecipient,
 } from '@/lib/workflow/types'
+import { DEFAULT_WORKSPACE_TIMEZONE } from '@/lib/workflow/clock'
 import {
   buildBatchRecipients,
   buildBatches,
@@ -90,6 +91,17 @@ export const WORKSPACE_ID = 'ws_demo_0001'
 export const ADMIN_ID = 'usr_admin_0001'
 export const USER_ID = 'usr_user_0001'
 export const SECOND_USER_ID = 'usr_user_0002'
+
+/**
+ * A second workspace with its own admin and lead.
+ *
+ * Present so cross-workspace isolation can actually be exercised: nothing from
+ * this tenant may ever surface for a user of the primary workspace, not even
+ * for an admin.
+ */
+export const OTHER_WORKSPACE_ID = 'ws_demo_0002'
+export const OTHER_ADMIN_ID = 'usr_other_admin_0001'
+export const OTHER_ADMIN_EMAIL = 'bea.other@example.com'
 
 export const DEMO_ADMIN_EMAIL = 'ada.admin@example.com'
 export const DEMO_USER_EMAIL = 'uma.user@example.com'
@@ -212,6 +224,17 @@ function buildUsers(): MockUser[] {
       workspaceId: WORKSPACE_ID,
       createdAt: daysAgo(90),
       updatedAt: daysAgo(2),
+    },
+    {
+      id: OTHER_ADMIN_ID,
+      name: 'Bea Other',
+      email: OTHER_ADMIN_EMAIL,
+      role: 'ADMIN',
+      emailVerified: true,
+      defaultSenderAccountId: null,
+      workspaceId: OTHER_WORKSPACE_ID,
+      createdAt: daysAgo(200),
+      updatedAt: daysAgo(10),
     },
     {
       id: SECOND_USER_ID,
@@ -529,9 +552,40 @@ function buildActivity(): MockActivityEntry[] {
   }))
 }
 
+/**
+ * One lead belonging to the second workspace.
+ *
+ * Deliberately reuses an address that exists in the primary workspace, so a
+ * leak across tenants would be visible rather than subtle.
+ */
+function buildOtherWorkspaceLead(): Lead {
+  const now = daysAgo(30)
+  return {
+    id: 'lead_other_0001',
+    firstName: 'Nadia',
+    lastName: 'Okafor',
+    email: 'nadia.okafor@brightline-labs.example.com',
+    company: 'Brightline Labs',
+    phone: null,
+    linkedinUrl: null,
+    notes: null,
+    stage: 'NEW',
+    unsubscribed: false,
+    repliedAt: null,
+    replyHandled: false,
+    country: 'Nigeria',
+    subscribers: null,
+    channelUrl: null,
+    ownerId: OTHER_ADMIN_ID,
+    workspaceId: OTHER_WORKSPACE_ID,
+    createdAt: now,
+    updatedAt: now,
+  }
+}
+
 /** Builds a complete, self-consistent demo dataset. */
 export function createSeedData(): MockDb {
-  const leads = buildLeads()
+  const leads = [...buildLeads(), buildOtherWorkspaceLead()]
   const workflowCtx = {
     workspaceId: WORKSPACE_ID,
     adminId: ADMIN_ID,
@@ -547,6 +601,7 @@ export function createSeedData(): MockDb {
       name: 'Northwind Outreach',
       slug: 'northwind-outreach',
       plan: 'PRO',
+      timezone: DEFAULT_WORKSPACE_TIMEZONE,
       emailProvider: 'auto',
       createdAt: daysAgo(120),
       updatedAt: daysAgo(4),

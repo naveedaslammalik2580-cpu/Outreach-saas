@@ -15,7 +15,8 @@
     "db:push": "node scripts/require-capability.cjs DATABASE_OPERATIONS_ENABLED && prisma db push",
     "db:migrate": "node scripts/require-capability.cjs DATABASE_OPERATIONS_ENABLED && prisma migrate dev",
     "db:studio": "node scripts/require-capability.cjs DATABASE_OPERATIONS_ENABLED && prisma studio",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "test:unit": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --require ./tests/unit/register-aliases.cjs --test \".test-build/tests/unit/*.test.js\""
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",

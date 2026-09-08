@@ -48,6 +48,7 @@ import {
   unauthorized,
   visibleTo,
   wantsServerError,
+  workspaceMemberIds,
 } from './handlers/shared'
 import { handleBatches, sendersFor } from './handlers/batches'
 import { handleNotifications } from './handlers/notifications'
@@ -888,6 +889,8 @@ function handleFollowUps(method: string, path: string, params: URLSearchParams, 
 function handleWorkspace(method: string, path: string, body: unknown): MockResult | null {
   const db = getDb()
   const rec = asRecord(body)
+  const me = getCurrentUser()
+  if (!me) return unauthorized()
 
   if (path === '/api/workspace' && method === 'GET') return ok(db.workspace)
 
@@ -916,7 +919,9 @@ function handleWorkspace(method: string, path: string, body: unknown): MockResul
   }
 
   if (path === '/api/workspace/members' && method === 'GET') {
-    return ok(db.users.map((u): WorkspaceMember => ({
+    // Only members of the caller's own workspace.
+    const colleagues = workspaceMemberIds(me.workspaceId)
+    return ok(db.users.filter((u) => colleagues.has(u.id)).map((u): WorkspaceMember => ({
       id: u.id,
       email: u.email,
       name: u.name,
@@ -933,7 +938,9 @@ function handleWorkspace(method: string, path: string, body: unknown): MockResul
   const memberSender = /^\/api\/workspace\/members\/([^/]+)\/sender$/.exec(path)
   if (memberSender && method === 'PATCH') {
     if (!isAdmin()) return forbidden()
-    const member = db.users.find((u) => u.id === memberSender[1])
+    const member = db.users.find(
+      (u) => u.id === memberSender[1] && u.workspaceId === me.workspaceId,
+    )
     if (!member) return notFound('Member')
 
     const senderAccountId = str(rec, 'senderAccountId')
@@ -972,8 +979,10 @@ function handleWorkspace(method: string, path: string, body: unknown): MockResul
   const memberSenders = /^\/api\/workspace\/members\/([^/]+)\/senders$/.exec(path)
   if (memberSenders && method === 'GET') {
     const memberId = memberSenders[1] as string
-    if (!isAdmin() && memberId !== getCurrentUser()?.id) return forbidden()
-    if (!db.users.some((u) => u.id === memberId)) return notFound('Member')
+    if (!isAdmin() && memberId !== me.id) return forbidden()
+    if (!db.users.some((u) => u.id === memberId && u.workspaceId === me.workspaceId)) {
+      return notFound('Member')
+    }
     return ok(sendersFor(memberId))
   }
 
@@ -1014,8 +1023,10 @@ function handleWorkspace(method: string, path: string, body: unknown): MockResul
   if (member && method === 'DELETE') {
     if (!isAdmin()) return forbidden()
     const id = member[1] as string
-    if (id === getCurrentUser()?.id) return fail('You cannot remove yourself', 400)
-    if (!db.users.some((u) => u.id === id)) return notFound('Member')
+    if (id === me.id) return fail('You cannot remove yourself', 400)
+    if (!db.users.some((u) => u.id === id && u.workspaceId === me.workspaceId)) {
+      return notFound('Member')
+    }
     db.users = db.users.filter((u) => u.id !== id)
     logActivity('MEMBER_REMOVED', `Removed member ${id}`)
     return ok(null)

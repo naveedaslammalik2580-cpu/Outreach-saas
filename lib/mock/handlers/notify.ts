@@ -47,6 +47,7 @@ export function notify(input: NotifyInput): AppNotification | null {
     actorId: input.actorId ?? null,
     actorName: input.actorName ?? null,
     dedupeKey: input.dedupeKey,
+    seeded: false,
   }
 
   db.notifications.unshift(notification)

@@ -1,0 +1,49 @@
+/**
+ * Test harness for driving the mock API directly.
+ *
+ * Talks to the same router the browser talks to, so authorization is exercised
+ * at the handler rather than inferred from whether a button is rendered.
+ */
+import { routeMockRequest, type MockResult } from '@/lib/mock/handler'
+import { resetMockDb, getDb, signIn } from '@/lib/mock/store'
+import {
+  ADMIN_ID,
+  USER_ID,
+  SECOND_USER_ID,
+  OTHER_ADMIN_ID,
+  DEMO_ADMIN_EMAIL,
+  DEMO_USER_EMAIL,
+} from '@/lib/mock/data'
+
+export const IDS = {
+  admin: ADMIN_ID,
+  user: USER_ID,
+  second: SECOND_USER_ID,
+  otherWorkspaceAdmin: OTHER_ADMIN_ID,
+} as const
+
+export const EMAILS = {
+  admin: DEMO_ADMIN_EMAIL,
+  user: DEMO_USER_EMAIL,
+} as const
+
+export function req(method: string, path: string, body?: unknown): MockResult {
+  return routeMockRequest(method, path, body)
+}
+
+/** Unwraps the `{ success, data }` envelope. */
+export function data<T = any>(result: MockResult): T {
+  return (result.payload as { data: T })?.data
+}
+
+export function errorOf(result: MockResult): string {
+  return (result.payload as { error?: string })?.error ?? ''
+}
+
+/** Resets to pristine fixtures and signs the given demo user in. */
+export function reset(as: keyof typeof IDS = 'admin'): void {
+  resetMockDb()
+  signIn(IDS[as])
+}
+
+export { getDb, signIn, resetMockDb }

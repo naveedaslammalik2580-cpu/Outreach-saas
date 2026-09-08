@@ -57,9 +57,33 @@ can be mapped by hand, or ignored.
 ### Formulas are never evaluated
 
 The parser reads stored cell values only; it does not compute formulas and does
-not run macros. If a **required** field's text begins with `=`, that row is
-marked invalid with "Cell contains a formula instead of a plain value" rather
-than being guessed at.
+not run macros.
+
+Detection is based on **workbook metadata, not on the text**. A formula cell in
+an .xlsx file looks like this:
+
+```xml
+<c r="A2" t="str"><f>CONCATENATE(B2,"@example.com")</f><v>a@example.com</v></c>
+```
+
+The value parser hands that back as the plain string `a@example.com`, so judging
+by the text alone (does it start with `=`) would miss every formula that has a
+cached result — which is the normal case for a workbook saved by Excel. Instead
+the worksheet XML is read directly and every cell carrying an `<f>` element is
+recorded. A **required** field backed by a formula is rejected with "Cell
+contains a formula instead of a plain value", *regardless of how valid its
+cached result looks*. A formula with no cached value is rejected too.
+
+Text that merely begins with `=` in a required cell is also rejected, so a
+formula typed as text is not treated as an address.
+
+### Archive limits
+
+Because an .xlsx file is a ZIP archive, the workbook is opened through a bounded
+reader (`lib/xlsx/zip.ts`) before anything is parsed. Entry count, per-entry
+uncompressed size, total uncompressed size and compression ratio are all capped,
+and the caps are enforced *while* decompressing, so a small file that expands
+enormously ("zip bomb") is refused part-way rather than after the fact.
 
 ### Email validation is syntax-only
 
@@ -260,6 +284,27 @@ complained; the lead is invalid or suppressed; the sequence step was already
 sent; the user paused the batch; the sender is inactive or missing; the sender
 threshold was reached; or the scheduled time has not arrived. Each is surfaced
 in the recipients table with a plain-language explanation.
+
+## Automated verification
+
+Two suites cover this workflow, both runnable offline with no database or
+provider:
+
+| Command | What it covers |
+| --- | --- |
+| `npm run test:unit` | Mock API handlers and the XLSX pipeline: parsing, limits, duplicates, ownership, batch states, sender threshold, notifications, performance. Uses genuine .xlsx fixtures built in `tests/fixtures/xlsx.ts`. |
+| `npx playwright test` | The real UI in Chromium at 1440×900 and Pixel 5: upload wizard, batch review and approval, notifications, settings and team performance. |
+
+The browser suite needs a dev server with `NEXT_PUBLIC_MOCK_MODE=true` and all
+five safety controls false; point it at one with `PLAYWRIGHT_BASE_URL`.
+
+Fixtures are written as real ZIP archives containing worksheet XML, so the
+importer is exercised against the same bytes Excel would produce. A CSV renamed
+to `.xlsx` is rejected on content, not on filename.
+
+Cross-workspace isolation is covered by a second seeded tenant
+(`ws_demo_0002`), which no user of the primary workspace may ever observe —
+including an admin.
 
 ## Deferred to the backend phases
 

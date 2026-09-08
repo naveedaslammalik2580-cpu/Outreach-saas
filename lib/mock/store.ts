@@ -7,6 +7,7 @@
  * token can ever be persisted by mock mode.
  */
 import { createSeedData, ADMIN_ID, type MockDb, type MockRole, type MockUser } from './data'
+import { nowIso as clockNowIso } from '@/lib/workflow/clock'
 
 let db: MockDb = createSeedData()
 
@@ -88,7 +89,7 @@ export function nextId(prefix: string): string {
 }
 
 export function nowIso(): string {
-  return new Date().toISOString()
+  return clockNowIso()
 }
 
 /** The seeded admin, used as a fallback owner for records created while out. */

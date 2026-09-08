@@ -1,9 +1,17 @@
 /**
  * Reads an Excel Open XML (.xlsx) workbook in the browser.
  *
- * Wraps `read-excel-file`, a focused read-only XLSX parser. It never evaluates
- * formulas, never executes macros, and does no network I/O — the file is read
- * from the user's `File` object entirely in the page.
+ * Two passes over the same file, for two different reasons:
+ *
+ *  1. `read-excel-file` gives us cell *values*. It is a focused read-only
+ *     parser: no formula engine, no macros, no network.
+ *  2. `readWorkbookFormulas` reads the worksheet XML directly to see which
+ *     cells carry an `<f>` element. The value parser cannot tell us this — a
+ *     formula with a cached result arrives as an ordinary string — and that
+ *     metadata is what lets us reject formula-backed required fields.
+ *
+ * The second pass also bounds archive expansion, so a small file cannot inflate
+ * past the configured limits.
  *
  * All failure modes are converted into a single `WorkbookError` carrying a
  * message that is safe and useful to show a user.
@@ -17,6 +25,8 @@ import {
   XLSX_EXTENSION,
 } from '@/lib/workflow/constants'
 import { cellToText } from './normalize'
+import { formulaKey, readWorkbookFormulas } from './formulaCells'
+import { ZipError, ZipLimitError } from './zip'
 
 export class WorkbookError extends Error {
   constructor(message: string) {
@@ -28,13 +38,20 @@ export class WorkbookError extends Error {
 export interface ParsedWorksheet {
   /** Worksheet name as written in the workbook. */
   name: string
-  /** First row treated as headers. */
+  /** First non-empty row, treated as headers. */
   headers: string[]
   /** Data rows, header row excluded, as display-safe text. */
   rows: string[][]
+  /**
+   * Zero-based worksheet row index for each entry in `rows`, so formula
+   * coordinates stay aligned after blank rows are dropped.
+   */
+  rowIndexes: number[]
+  /** "row:col" keys (both zero-based, worksheet coordinates) holding formulas. */
+  formulaCells: Set<string>
 }
 
-/** Rejects by extension before any bytes are parsed. */
+/** Rejects by extension and size before any bytes are parsed. */
 function assertAcceptableFile(file: File): void {
   const lower = file.name.toLowerCase()
 
@@ -61,6 +78,19 @@ function assertAcceptableFile(file: File): void {
 
 /** Maps parser failures onto messages a user can act on. */
 function toWorkbookError(error: unknown): WorkbookError {
+  if (error instanceof WorkbookError) return error
+
+  // Limit violations are a deliberate refusal; surface them verbatim.
+  if (error instanceof ZipLimitError) return new WorkbookError(error.message)
+
+  // A structural ZIP failure means this simply is not a workbook. Say that,
+  // rather than leaking archive internals at the user.
+  if (error instanceof ZipError) {
+    return new WorkbookError(
+      'This file could not be read as an Excel workbook. Make sure it is a genuine, unprotected .xlsx file — renaming another format to .xlsx does not convert it.',
+    )
+  }
+
   const code =
     error && typeof error === 'object' && 'code' in error
       ? String((error as { code: unknown }).code)
@@ -95,6 +125,18 @@ function isBlankRow(cells: string[]): boolean {
 export async function parseWorkbook(file: File): Promise<ParsedWorksheet[]> {
   assertAcceptableFile(file)
 
+  // Structural pass first: it enforces the archive limits, so a bomb is
+  // refused before the value parser is handed the file at all.
+  let formulaMap: Map<string, Set<string>>
+  try {
+    formulaMap = (await readWorkbookFormulas(file)).byWorksheet
+  } catch (error) {
+    if (error instanceof ZipLimitError) throw toWorkbookError(error)
+    // A file the structural reader cannot make sense of may still be a valid
+    // workbook shape it does not recognise; let the value parser decide.
+    formulaMap = new Map()
+  }
+
   let sheets: Array<{ sheet: string; data: unknown[][] }>
   try {
     sheets = (await readXlsxFile(file)) as unknown as Array<{
@@ -109,17 +151,28 @@ export async function parseWorkbook(file: File): Promise<ParsedWorksheet[]> {
 
   for (const sheet of sheets) {
     const grid = (sheet.data ?? []).map((row) => row.map((cell) => cellToText(cell)))
-    const meaningful = grid.filter((row) => !isBlankRow(row))
-    if (meaningful.length === 0) continue
 
-    const [headerRow, ...dataRows] = meaningful
-    const headers = (headerRow ?? []).map((h) => h.trim())
+    // Keep worksheet coordinates while dropping blank rows.
+    const indexed = grid
+      .map((cells, rowIndex) => ({ cells, rowIndex }))
+      .filter((entry) => !isBlankRow(entry.cells))
+    if (indexed.length === 0) continue
+
+    const headerEntry = indexed[0]
+    if (!headerEntry) continue
+    const headers = headerEntry.cells.map((h) => h.trim())
     if (headers.every((h) => h === '')) continue
 
-    const rows = dataRows.filter((row) => !isBlankRow(row))
-    if (rows.length === 0) continue
+    const dataEntries = indexed.slice(1)
+    if (dataEntries.length === 0) continue
 
-    parsed.push({ name: sheet.sheet, headers, rows })
+    parsed.push({
+      name: sheet.sheet,
+      headers,
+      rows: dataEntries.map((entry) => entry.cells),
+      rowIndexes: dataEntries.map((entry) => entry.rowIndex),
+      formulaCells: formulaMap.get(sheet.sheet) ?? new Set<string>(),
+    })
   }
 
   if (parsed.length === 0) {
@@ -145,4 +198,15 @@ export function assertRowLimit(sheet: ParsedWorksheet): void {
       `“${sheet.name}” has ${sheet.rows.length} data rows, over the ${MAX_IMPORT_ROWS}-row limit. Split it into smaller workbooks.`,
     )
   }
+}
+
+/** True when the given data row's cell at `columnIndex` holds a formula. */
+export function isFormulaCell(
+  sheet: ParsedWorksheet,
+  dataRowIndex: number,
+  columnIndex: number,
+): boolean {
+  const worksheetRow = sheet.rowIndexes[dataRowIndex]
+  if (worksheetRow === undefined) return false
+  return sheet.formulaCells.has(formulaKey(worksheetRow, columnIndex))
 }

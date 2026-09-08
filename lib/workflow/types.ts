@@ -318,6 +318,11 @@ export interface AppNotification {
   actorName: string | null
   /** Stable key used to suppress duplicate notifications for one event. */
   dedupeKey: string
+  /**
+   * True for demo fixture rows, false for notifications raised by a real
+   * action. Lets tests and the UI tell staged data from genuine events.
+   */
+  seeded?: boolean
 }
 
 // ── Admin per-user performance ──────────────────────────────────────────────

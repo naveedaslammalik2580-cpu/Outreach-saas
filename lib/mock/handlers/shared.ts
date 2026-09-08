@@ -6,7 +6,7 @@
  * once. Handlers call `requireOwned...` rather than re-deriving the check.
  */
 import { MOCK_SERVER_ERROR_TRIGGER } from '../config'
-import { getCurrentUser, isAdmin } from '../store'
+import { getCurrentUser, getDb, isAdmin } from '../store'
 
 export interface MockResult {
   status: number
@@ -98,9 +98,24 @@ export function currentUserId(): string | null {
  * the workspace, members get only rows they own.
  */
 export function visibleTo<T>(rows: T[], ownerOf: (row: T) => string | undefined): T[] {
-  if (isAdmin()) return rows
-  const me = currentUserId()
-  return rows.filter((row) => ownerOf(row) === me)
+  const me = getCurrentUser()
+  if (!me) return []
+  if (!isAdmin()) return rows.filter((row) => ownerOf(row) === me.id)
+  // An admin is scoped to their own workspace, never across workspaces.
+  const colleagues = workspaceMemberIds(me.workspaceId)
+  return rows.filter((row) => {
+    const owner = ownerOf(row)
+    return owner !== undefined && colleagues.has(owner)
+  })
+}
+
+/** Ids of every user in one workspace. */
+export function workspaceMemberIds(workspaceId: string): Set<string> {
+  return new Set(
+    getDb()
+      .users.filter((u) => u.workspaceId === workspaceId)
+      .map((u) => u.id),
+  )
 }
 
 /**
@@ -117,11 +132,19 @@ export function findOwned<T>(
   idOf: (row: T) => string,
   ownerOf: (row: T) => string | undefined,
 ): { record: T } | { error: MockResult } {
+  const me = getCurrentUser()
+  if (!me) return { error: unauthorized() }
+
   const record = rows.find((row) => idOf(row) === id)
   if (!record) return { error: notFound('Record') }
-  if (!isAdmin() && ownerOf(record) !== currentUserId()) {
-    return { error: notFound('Record') }
-  }
+
+  const owner = ownerOf(record)
+  const permitted = isAdmin()
+    // Admins reach any record in their own workspace, and none outside it.
+    ? owner !== undefined && workspaceMemberIds(me.workspaceId).has(owner)
+    : owner === me.id
+
+  if (!permitted) return { error: notFound('Record') }
   return { record }
 }
 
@@ -146,6 +169,11 @@ export function resolveTargetUser(
   if (!requested || requested === me) return { userId: me }
   if (!isAdmin()) {
     return { error: forbidden() }
+  }
+  // The requested user must be in the caller's own workspace.
+  const me2 = getCurrentUser()
+  if (!me2 || !workspaceMemberIds(me2.workspaceId).has(requested)) {
+    return { error: notFound('Member') }
   }
   if (!memberIds.includes(requested)) return { error: notFound('Member') }
   return { userId: requested }

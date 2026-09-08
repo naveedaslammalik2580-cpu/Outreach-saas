@@ -60,6 +60,8 @@ export interface WorkspaceInfo {
   name: string
   slug: string
   plan: string
+  /** IANA zone the workspace's calendar day (and sender reset) is measured in. */
+  timezone?: string
   emailProvider: 'auto' | 'brevo' | 'resend'
   createdAt: string
   updatedAt: string
