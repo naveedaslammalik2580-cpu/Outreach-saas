@@ -163,13 +163,6 @@ export interface SendLeadEmailResult {
   provider?: string
 }
 
-export function sendLeadEmail(
-  id: string,
-  data: SendLeadEmailData,
-): Promise<ApiResponse<SendLeadEmailResult>> {
-  return apiRequest<SendLeadEmailResult>('POST', `/api/leads/${id}/send`, data)
-}
-
 export function markReplied(id: string): Promise<ApiResponse<Lead>> {
   return apiRequest<Lead>('POST', `/api/leads/${id}/mark-replied`)
 }

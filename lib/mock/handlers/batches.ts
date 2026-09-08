@@ -434,25 +434,6 @@ export function handleBatches(
       return fail('This batch can no longer have its sequence changed.', 409)
     }
 
-    if (method === 'POST') {
-      if (batch.steps.length >= MAX_SEQUENCE_STEPS) {
-        return fail(`A sequence may have at most ${MAX_SEQUENCE_STEPS} steps.`, 422)
-      }
-      const delayDays = num(rec, 'delayDays')
-      const step = {
-        id: nextId('bst'),
-        stepNumber: batch.steps.length + 1,
-        delayDays: delayDays !== undefined && delayDays > 0 ? delayDays : 3,
-        templateId: str(rec, 'templateId') ?? null,
-        subject: str(rec, 'subject') ?? '',
-        body: str(rec, 'body') ?? '',
-      }
-      batch.steps.push(step)
-      syncRecipientSteps(batch)
-      batch.updatedAt = nowIso()
-      return ok(serialize(batch), 201)
-    }
-
     if (method === 'PUT') {
       // Whole-sequence replace: used by the wizard for edits and reordering.
       const incoming = Array.isArray(rec['steps']) ? (rec['steps'] as unknown[]) : []
@@ -489,22 +470,6 @@ export function handleBatches(
       batch.updatedAt = nowIso()
       return ok(serialize(batch))
     }
-  }
-
-  const stepDetail = /^\/api\/batches\/([^/]+)\/steps\/([^/]+)$/.exec(path)
-  if (stepDetail && method === 'DELETE') {
-    if (batch.steps.length <= 1) {
-      return fail('A sequence must keep its initial email.', 422)
-    }
-    if (TERMINAL_BATCH_STATES.includes(batch.state) || batch.state === 'SENDING') {
-      return fail('This batch can no longer have its sequence changed.', 409)
-    }
-    batch.steps = batch.steps
-      .filter((x) => x.id !== stepDetail[2])
-      .map((x, index) => ({ ...x, stepNumber: index + 1, delayDays: index === 0 ? 0 : x.delayDays }))
-    syncRecipientSteps(batch)
-    batch.updatedAt = nowIso()
-    return ok(serialize(batch))
   }
 
   if (verb === 'recipients' && method === 'GET') {

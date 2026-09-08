@@ -6,7 +6,11 @@ A professional email outreach management platform built with Next.js 14, Postgre
 
 - **Multi-tenant workspaces** — each organisation gets its own isolated workspace with role-based access (Admin / User)
 - **Campaign management** — create, pause, and complete drip campaigns with status tracking (Draft → Active → Paused → Completed)
-- **Lead management** — import and manage leads through a full sales pipeline (New → Contacted → Replied → Meeting → Closed)
+- **Lead management** — import leads from Excel workbooks (`.xlsx`) and manage them through a
+  full sales pipeline (New → Contacted → Replied → Meeting → Closed). CSV is not supported.
+- **Approval-based outreach** — imported leads become a batch that a person reviews and approves
+  once; the approved sequence then sends on its own. One-off manual emails remain available as an
+  optional action.
 - **Email templates** — Handlebars-powered templates with variable substitution
 - **Follow-up sequences** — automated timed follow-ups per campaign lead
 - **Reply detection** — inbound webhook via Resend marks leads as REPLIED automatically
@@ -132,22 +136,31 @@ app/                 Next.js App Router pages and API routes
 ├── dashboard/       Analytics dashboard
 ├── emails/          Email log viewer
 ├── leads/           Lead management UI
+├── batches/         Automated outreach batches and the review wizard
+├── notifications/   Notification centre
+├── replies/         Reply triage, qualification and handled state
 ├── sender-accounts/ Sender identity management
 ├── settings/        Workspace and user settings
+├── team-performance/ Admin per-user performance
 └── templates/       Email template editor
 
 components/          Shared React components
 lib/
+├── api/             Route constants, response helpers, request validation
 ├── auth/            JWT helpers, session management
 ├── client/          Browser-side API utilities
 ├── config/          App-wide configuration
 ├── db/              Prisma client singleton
 ├── email/           Email providers (Brevo, Resend, transactional)
 ├── jobs/            Cron job definitions (send campaigns, follow-ups, retries)
+├── mock/            Development-only in-memory API (never present in production)
 ├── retry/           Auto-retry logic for failed sends
+├── safety/          Fail-closed capability controls
 ├── security/        Rate limiting, encryption helpers
 ├── utils/           Shared utilities
-└── webhooks/        Webhook signature validation
+├── webhooks/        Webhook signature validation
+├── workflow/        Shared batch, sequence and notification contracts
+└── xlsx/            Bounded .xlsx reader, formula detection, row validation
 
 prisma/
 ├── schema.prisma    Database schema

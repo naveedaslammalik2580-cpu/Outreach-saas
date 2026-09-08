@@ -148,11 +148,6 @@ export function findOwned<T>(
   return { record }
 }
 
-/** Guard for endpoints only an admin may call at all. */
-export function requireAdmin(): MockResult | null {
-  return isAdmin() ? null : forbidden()
-}
-
 /**
  * Resolves the user a write should apply to.
  *

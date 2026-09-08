@@ -1,5 +1,5 @@
 import { apiRequest, type ApiResponse, type PaginatedResult } from './api'
-import type { AutomationBatch, BatchStep, BatchRecipient } from '@/lib/workflow/types'
+import type { AutomationBatch, BatchRecipient } from '@/lib/workflow/types'
 
 /** A batch as returned by the API, with display fields resolved server-side. */
 export interface BatchView extends AutomationBatch {
@@ -128,27 +128,12 @@ export interface SequenceStepInput {
   delayDays?: number
 }
 
-export function listBatchSteps(id: string): Promise<ApiResponse<BatchStep[]>> {
-  return apiRequest<BatchStep[]>('GET', `/api/batches/${id}/steps`)
-}
-
 /** Replaces the whole sequence — also how steps are reordered and removed. */
 export function saveBatchSteps(
   id: string,
   steps: SequenceStepInput[],
 ): Promise<ApiResponse<BatchView>> {
   return apiRequest<BatchView>('PUT', `/api/batches/${id}/steps`, { steps })
-}
-
-export function addBatchStep(
-  id: string,
-  step: SequenceStepInput,
-): Promise<ApiResponse<BatchView>> {
-  return apiRequest<BatchView>('POST', `/api/batches/${id}/steps`, step)
-}
-
-export function removeBatchStep(id: string, stepId: string): Promise<ApiResponse<BatchView>> {
-  return apiRequest<BatchView>('DELETE', `/api/batches/${id}/steps/${stepId}`)
 }
 
 export interface AddLeadsResult {

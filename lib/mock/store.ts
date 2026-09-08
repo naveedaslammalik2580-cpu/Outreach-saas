@@ -21,9 +21,6 @@ function readSessionUserId(): string | null {
 
 let currentUserId: string | null = readSessionUserId()
 
-/** Bumped on every session change so React can re-read the current user. */
-const sessionListeners = new Set<() => void>()
-
 export function getDb(): MockDb {
   return db
 }
@@ -33,7 +30,6 @@ export function resetMockDb(): void {
   db = createSeedData()
   currentUserId = null
   if (typeof window !== 'undefined') window.sessionStorage.removeItem(MOCK_SESSION_KEY)
-  notifySession()
 }
 
 export function getCurrentUser(): MockUser | null {
@@ -47,14 +43,12 @@ export function signIn(userId: string): MockUser | null {
   if (!user) return null
   currentUserId = user.id
   if (typeof window !== 'undefined') window.sessionStorage.setItem(MOCK_SESSION_KEY, user.id)
-  notifySession()
   return user
 }
 
 export function signOut(): void {
   currentUserId = null
   if (typeof window !== 'undefined') window.sessionStorage.removeItem(MOCK_SESSION_KEY)
-  notifySession()
 }
 
 /** Dev-only helper used by the mock banner to swap between demo roles. */
@@ -65,19 +59,6 @@ export function signInAsRole(role: MockRole): MockUser | null {
 
 export function isAdmin(): boolean {
   return getCurrentUser()?.role === 'ADMIN'
-}
-
-export function subscribeToSession(listener: () => void): () => void {
-  sessionListeners.add(listener)
-  return () => {
-    sessionListeners.delete(listener)
-  }
-}
-
-function notifySession(): void {
-  sessionListeners.forEach((listener) => {
-    listener()
-  })
 }
 
 let idCounter = 1000

@@ -5,6 +5,7 @@ import {
   MAX_IMPORT_ROWS,
   MAX_WORKBOOK_LABEL,
   XLSX_EXTENSION,
+  XLSX_MIME,
 } from '@/lib/workflow/constants'
 
 interface UploadStepProps {
@@ -71,7 +72,7 @@ export function UploadStep({ onFile, error, busy, targetPicker }: UploadStepProp
       <input
         ref={fileRef}
         type="file"
-        accept={XLSX_EXTENSION}
+        accept={`${XLSX_EXTENSION},${XLSX_MIME}`}
         aria-label="Excel workbook"
         className="sr-only"
         onChange={(event) => {

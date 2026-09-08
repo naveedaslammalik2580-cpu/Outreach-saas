@@ -112,10 +112,6 @@ export function looksLikeFormula(text: string): boolean {
   return text.startsWith('=')
 }
 
-export function normalizeEmail(value: string): string {
-  return cellToText(value).toLowerCase()
-}
-
 /**
  * Deliberately syntax-only. Confirming a mailbox exists needs MX/SMTP checks
  * that belong to the real backend, so this never claims deliverability.
