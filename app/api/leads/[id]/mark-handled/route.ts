@@ -1,35 +1,31 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { withAuth } from '@/middleware/auth'
-import type { AuthContext } from '@/middleware/auth'
-import { getLeadById, getUserById, markLeadHandled } from '@/lib/db'
-import { Role } from '@/lib/db/types'
-import {
-  successResponse,
-  errorResponse,
-  notFoundResponse,
-  forbiddenResponse,
-} from '@/lib/api/response'
+import type { NextRequest, NextResponse } from 'next/server'
+import { prisma } from '@/lib/db/client'
+import { successResponse, notFoundResponse } from '@/lib/api/response'
+import { withActor, serviceError } from '@/lib/server/route'
+import { canAccessRecord } from '@/lib/server/authz'
+import { markRepliesHandled } from '@/lib/server/replies'
 
+/**
+ * Records that a person has reviewed and dealt with the replies on a lead.
+ *
+ * Deliberately narrow. It sends nothing, changes no qualification, deletes no
+ * history and never restarts a sequence — and a reply arriving afterwards
+ * clears the flag again, so each new reply needs attention on its own.
+ */
 export async function POST(
   request: NextRequest,
   { params }: { params: { id: string } },
 ): Promise<NextResponse> {
-  return withAuth(async (_req, ctx: AuthContext) => {
-    try {
-      const lead = await getLeadById(params.id)
-      if (!lead) return notFoundResponse('Lead')
-      if (lead.workspaceId !== ctx.workspaceId) return forbiddenResponse()
+  return withActor(async (_req, actor) => {
+    const lead = await prisma.lead.findFirst({
+      where: { id: params.id, workspaceId: actor.workspaceId },
+      select: { id: true, ownerId: true, workspaceId: true },
+    })
+    // 404 rather than 403 for another member's lead, so existence stays private.
+    if (!lead || !canAccessRecord(actor, lead)) return notFoundResponse('Lead')
 
-      const user = await getUserById(ctx.userId)
-      if (!user) return errorResponse('User not found', 404)
-      if (user.role === Role.USER && lead.ownerId !== ctx.userId) return forbiddenResponse()
-
-      const updated = await markLeadHandled(params.id)
-      if (!updated) return errorResponse('Failed to mark reply as handled', 500)
-
-      return successResponse(updated)
-    } catch {
-      return errorResponse('Failed to mark reply as handled', 500)
-    }
+    const result = await markRepliesHandled({ leadId: lead.id, workspaceId: actor.workspaceId })
+    if (!result.ok) return serviceError(result)
+    return successResponse(result.value)
   })(request)
 }

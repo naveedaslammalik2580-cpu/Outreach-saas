@@ -1,0 +1,382 @@
+/**
+ * The one path every outbound outreach message travels.
+ *
+ * Sequences, one-off manual messages, campaigns and retries all call
+ * `dispatchOutreach`. There is no second route to the provider, so eligibility,
+ * suppression, quota and attribution cannot be bypassed by using a different
+ * endpoint.
+ *
+ * Ordering matters and is deliberate:
+ *
+ *   1. eligibility + suppression   (cheap refusals, no side effects)
+ *   2. reserve capacity            (short transaction, before any provider call)
+ *   3. call the provider           (no transaction held open)
+ *   4. commit or release capacity  (short transaction)
+ *
+ * An ambiguous provider outcome — a timeout after the message may already have
+ * been accepted — is recorded as UNCERTAIN and the reservation is *kept*. Such
+ * a message is never blindly resent; it must be reconciled against the provider
+ * first. See `reconcileUncertain` below.
+ */
+import crypto from 'crypto'
+import { EmailSource, SendOutcome } from '@prisma/client'
+import { prisma } from '@/lib/db/client'
+import { sendEmail as dispatchToProvider } from '@/lib/email/sendEmail'
+import type { Provider } from '@/lib/email/sendEmail'
+import { renderTemplate, buildLeadVariables } from '@/lib/email/renderer'
+import { normalizeProviderMessageId } from '@/lib/email/messageId'
+import {
+  EMAIL_DELIVERY_DISABLED_MESSAGE,
+  isEmailDeliveryEnabled,
+} from '@/lib/safety/controls'
+import { checkLeadSendable, checkSenderEligibility } from './senderPolicy'
+import {
+  commitSenderCapacity,
+  releaseSenderCapacity,
+  reserveSenderCapacity,
+  workspaceDay,
+  type QuotaKey,
+} from './quota'
+
+export interface DispatchInput {
+  workspaceId: string
+  /** The member whose outreach this is. Quota and sender eligibility use this. */
+  ownerId: string
+  /** Set when an admin sends on the owner's behalf. Never replaces ownerId. */
+  actingUserId?: string | null
+  leadId: string
+  senderAccountId: string
+  subject: string
+  body: string
+  source: EmailSource
+  batchId?: string | null
+  batchStepNumber?: number | null
+  inReplyToEmailLogId?: string | null
+  /**
+   * Stable across retries of the same logical send. Two calls with the same key
+   * produce one message; the second returns the original result.
+   */
+  idempotencyKey: string
+}
+
+export interface DispatchResult {
+  ok: boolean
+  outcome: SendOutcome
+  emailLogId?: string
+  providerMessageId?: string
+  provider?: Provider
+  /** Machine-readable refusal, for callers that must react (e.g. pause a batch). */
+  reason?: string
+  error?: string
+}
+
+/** Sends one message, or explains precisely why it did not. */
+export async function dispatchOutreach(input: DispatchInput): Promise<DispatchResult> {
+  if (!isEmailDeliveryEnabled()) {
+    return {
+      ok: false,
+      outcome: SendOutcome.FAILED,
+      reason: 'DELIVERY_DISABLED',
+      error: EMAIL_DELIVERY_DISABLED_MESSAGE,
+    }
+  }
+
+  // Replaying the same logical send returns the original result rather than
+  // producing a second message.
+  const existing = await prisma.emailLog.findUnique({
+    where: { idempotencyKey: input.idempotencyKey },
+    select: { id: true, outcome: true, providerMessageId: true },
+  })
+  if (existing) {
+    return {
+      ok: existing.outcome === SendOutcome.ACCEPTED,
+      outcome: existing.outcome,
+      emailLogId: existing.id,
+      providerMessageId: existing.providerMessageId ?? undefined,
+    }
+  }
+
+  const workspace = await prisma.workspace.findUnique({
+    where: { id: input.workspaceId },
+    select: { timezone: true, emailProvider: true },
+  })
+  if (!workspace) {
+    return { ok: false, outcome: SendOutcome.FAILED, reason: 'WORKSPACE_NOT_FOUND' }
+  }
+
+  // ── 1. eligibility, before anything with a side effect ──────────────────
+  const leadCheck = await checkLeadSendable({ leadId: input.leadId, workspaceId: input.workspaceId })
+  if (!leadCheck.ok) {
+    return { ok: false, outcome: SendOutcome.FAILED, reason: leadCheck.reason, error: leadCheck.message }
+  }
+
+  const senderCheck = await checkSenderEligibility({
+    senderAccountId: input.senderAccountId,
+    ownerId: input.ownerId,
+    workspaceId: input.workspaceId,
+    timezone: workspace.timezone,
+  })
+  if (!senderCheck.ok || !senderCheck.sender) {
+    return {
+      ok: false,
+      outcome: SendOutcome.FAILED,
+      reason: senderCheck.reason,
+      error: senderCheck.message,
+    }
+  }
+  const sender = senderCheck.sender
+
+  const lead = await prisma.lead.findUnique({ where: { id: input.leadId } })
+  if (!lead) {
+    return { ok: false, outcome: SendOutcome.FAILED, reason: 'LEAD_NOT_FOUND' }
+  }
+
+  // ── 2. reserve capacity before the provider is touched ──────────────────
+  const quotaKey: QuotaKey = {
+    workspaceId: input.workspaceId,
+    userId: input.ownerId,
+    senderAccountId: sender.id,
+    day: workspaceDay(new Date(), workspace.timezone),
+  }
+  const reservation = await reserveSenderCapacity(quotaKey)
+  if (!reservation.ok) {
+    return {
+      ok: false,
+      outcome: SendOutcome.FAILED,
+      reason: 'SENDER_THRESHOLD_REACHED',
+      error:
+        `“${sender.name}” has reached ${reservation.limit} successful sends today. ` +
+        'Choose another sender assigned to this user, or wait for the daily reset.',
+    }
+  }
+
+  // ── 3. render and hand to the provider, with no transaction open ────────
+  const variables = {
+    ...buildLeadVariables(lead),
+    senderName: sender.name,
+    senderEmail: sender.email,
+  }
+  const renderedSubject = renderTemplate(input.subject, variables)
+  const renderedBody = renderTemplate(input.body, variables)
+
+  const unsubscribeToken = crypto.randomBytes(32).toString('hex')
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'
+  const unsubscribeUrl = `${appUrl}/api/unsubscribe?token=${unsubscribeToken}`
+  const textBody = `${renderedBody}\n\n---\nTo stop receiving these emails: ${unsubscribeUrl}`
+  const htmlBody =
+    `${renderedBody.replace(/\n/g, '<br>')}<br><br>` +
+    '<hr style="border:none;border-top:1px solid #eee;margin:24px 0;">' +
+    `<p style="font-size:11px;color:#999;margin:0;">Don't want these emails? ` +
+    `<a href="${unsubscribeUrl}" style="color:#999;">Unsubscribe</a></p>`
+
+  let providerResult: Awaited<ReturnType<typeof dispatchToProvider>>
+  let ambiguous = false
+  try {
+    providerResult = await dispatchToProvider({
+      to: lead.email,
+      from: `"${sender.name}" <${sender.email}>`,
+      subject: renderedSubject,
+      html: htmlBody,
+      text: textBody,
+      forceProvider: (workspace.emailProvider ?? 'auto') as 'auto' | Provider,
+      workspaceId: input.workspaceId,
+      replyTo: process.env.INBOUND_EMAIL_ADDRESS?.trim() || undefined,
+      idempotencyKey: input.idempotencyKey,
+    })
+  } catch (error) {
+    // The call did not complete. The provider may still have accepted it, so
+    // this is explicitly *not* a failure we may retry blindly.
+    ambiguous = isAmbiguousError(error)
+    providerResult = {
+      success: false,
+      error: error instanceof Error ? error.message : 'Provider call failed',
+    } as Awaited<ReturnType<typeof dispatchToProvider>>
+  }
+
+  // ── 4. record the outcome and settle the reservation ────────────────────
+  if (ambiguous) {
+    const log = await writeLog(input, {
+      to: lead.email,
+      subject: renderedSubject,
+      body: renderedBody,
+      status: 'FAILED',
+      outcome: SendOutcome.UNCERTAIN,
+      senderAccountId: sender.id,
+      unsubscribeToken: null,
+      providerMessageId: null,
+      provider: null,
+    })
+    // Reservation deliberately kept: the message may have gone out.
+    return {
+      ok: false,
+      outcome: SendOutcome.UNCERTAIN,
+      emailLogId: log.id,
+      reason: 'PROVIDER_UNCERTAIN',
+      error:
+        'The provider did not confirm this message. It is recorded as uncertain and will be ' +
+        'reconciled before any resend.',
+    }
+  }
+
+  if (!providerResult.success) {
+    const log = await writeLog(input, {
+      to: lead.email,
+      subject: renderedSubject,
+      body: renderedBody,
+      status: 'FAILED',
+      outcome: SendOutcome.FAILED,
+      senderAccountId: sender.id,
+      unsubscribeToken: null,
+      providerMessageId: null,
+      provider: providerResult.provider ?? null,
+    })
+    await releaseSenderCapacity(quotaKey)
+    return {
+      ok: false,
+      outcome: SendOutcome.FAILED,
+      emailLogId: log.id,
+      reason: 'PROVIDER_REJECTED',
+      error: providerResult.error ?? 'Send failed',
+    }
+  }
+
+  const log = await writeLog(input, {
+    to: lead.email,
+    subject: renderedSubject,
+    body: renderedBody,
+    status: 'SENT',
+    outcome: SendOutcome.ACCEPTED,
+    senderAccountId: sender.id,
+    unsubscribeToken,
+    providerMessageId: normalizeProviderMessageId(providerResult.providerMessageId),
+    provider: providerResult.provider ?? null,
+  })
+
+  await commitSenderCapacity(quotaKey)
+
+  // The per-account counter is separate from the per-user daily threshold and
+  // enforces the provider/account limit independently.
+  await prisma.senderAccount
+    .update({ where: { id: sender.id }, data: { dailySent: { increment: 1 } } })
+    .catch(() => undefined)
+
+  await prisma.lead
+    .update({
+      where: { id: lead.id },
+      data: { lastContact: new Date(), stage: lead.stage === 'NEW' ? 'CONTACTED' : lead.stage },
+    })
+    .catch(() => undefined)
+
+  return {
+    ok: true,
+    outcome: SendOutcome.ACCEPTED,
+    emailLogId: log.id,
+    providerMessageId: providerResult.providerMessageId,
+    provider: providerResult.provider,
+  }
+}
+
+function writeLog(
+  input: DispatchInput,
+  fields: {
+    to: string
+    subject: string
+    body: string
+    status: 'SENT' | 'FAILED'
+    outcome: SendOutcome
+    senderAccountId: string
+    unsubscribeToken: string | null
+    providerMessageId: string | null
+    provider: string | null
+  },
+) {
+  return prisma.emailLog.create({
+    data: {
+      to: fields.to,
+      subject: fields.subject,
+      body: fields.body,
+      status: fields.status,
+      outcome: fields.outcome,
+      uncertainAt: fields.outcome === SendOutcome.UNCERTAIN ? new Date() : null,
+      leadId: input.leadId,
+      // Attribution is frozen here and never rewritten by later reassignment.
+      sentById: input.ownerId,
+      ownerId: input.ownerId,
+      actingUserId: input.actingUserId ?? null,
+      workspaceId: input.workspaceId,
+      senderAccountId: fields.senderAccountId,
+      source: input.source,
+      batchId: input.batchId ?? null,
+      batchStepNumber: input.batchStepNumber ?? null,
+      inReplyToEmailLogId: input.inReplyToEmailLogId ?? null,
+      provider: fields.provider,
+      unsubscribeToken: fields.unsubscribeToken,
+      providerMessageId: fields.providerMessageId,
+      idempotencyKey: input.idempotencyKey,
+    },
+    select: { id: true },
+  })
+}
+
+/**
+ * Whether a thrown provider error leaves delivery genuinely unknown.
+ *
+ * Timeouts and aborted sockets can occur *after* the provider accepted the
+ * message, so they must not be treated as a clean failure. A 4xx validation
+ * error, by contrast, is unambiguous.
+ */
+function isAmbiguousError(error: unknown): boolean {
+  const text = (error instanceof Error ? `${error.name} ${error.message}` : String(error)).toLowerCase()
+  return (
+    text.includes('timeout') ||
+    text.includes('etimedout') ||
+    text.includes('econnreset') ||
+    text.includes('socket hang up') ||
+    text.includes('aborted') ||
+    text.includes('network')
+  )
+}
+
+/**
+ * Builds the idempotency key for a sequence step.
+ *
+ * Deterministic, so a retry of the same step reuses it and the unique index on
+ * EmailLog makes a duplicate send impossible.
+ */
+export function sequenceIdempotencyKey(
+  batchId: string,
+  recipientId: string,
+  stepNumber: number,
+  approvalVersion: number,
+): string {
+  return `seq:${batchId}:${recipientId}:${stepNumber}:v${approvalVersion}`
+}
+
+/** Idempotency key for a one-off manual message. */
+export function manualIdempotencyKey(leadId: string, actorId: string, nonce: string): string {
+  return `manual:${leadId}:${actorId}:${nonce}`
+}
+
+/**
+ * Messages whose provider outcome was never resolved.
+ *
+ * Phase 6 must reconcile these against the provider's message-search or
+ * idempotency APIs before any resend. They are surfaced here so the state is
+ * visible rather than silently stuck.
+ */
+export function listUncertainSends(workspaceId: string, limit = 50) {
+  return prisma.emailLog.findMany({
+    where: { workspaceId, outcome: SendOutcome.UNCERTAIN },
+    select: {
+      id: true,
+      to: true,
+      subject: true,
+      leadId: true,
+      senderAccountId: true,
+      uncertainAt: true,
+      idempotencyKey: true,
+    },
+    orderBy: { uncertainAt: 'desc' },
+    take: limit,
+  })
+}

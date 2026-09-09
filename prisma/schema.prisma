@@ -67,6 +67,9 @@ model Workspace {
   slug           String             @unique
   plan           Plan               @default(FREE)
   emailProvider  String             @default("auto")
+  // Workspace calendar timezone. The daily sender threshold resets at local
+  // midnight in this zone, not UTC midnight.
+  timezone       String             @default("UTC")
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt
   users          User[]
@@ -77,6 +80,11 @@ model Workspace {
   activityLogs   ActivityLog[]
   suppressions   EmailSuppression[]
   leadReplies    LeadReply[]
+  batches        OutreachBatch[]
+  notifications  Notification[]
+  importPreviews LeadImportPreview[]
+  senderDayUsage SenderDayUsage[]
+  sendWorkItems  SendWorkItem[]
 }
 
 model User {
@@ -96,8 +104,25 @@ model User {
   senderAccounts    SenderAccount[]
   emailTemplates    EmailTemplate[]
   refreshTokens     RefreshToken[]
+  // The sender this member sends through. Must be a SenderAccount they own.
+  // SetNull so deactivating a sender does not delete the member.
+  defaultSenderAccountId String?
+  defaultSenderAccount   SenderAccount? @relation("UserDefaultSender", fields: [defaultSenderAccountId], references: [id], onDelete: SetNull)
+  ownedBatches      OutreachBatch[] @relation("BatchOwner")
+  createdBatches    OutreachBatch[] @relation("BatchCreatedBy")
+  approvals         BatchApproval[]
+  notifications     Notification[]
+  importPreviews    LeadImportPreview[]
+  senderDayUsage    SenderDayUsage[]
+  recordedReplies   LeadReply[]     @relation("ReplyRecordedBy")
+  actedEmailLogs    EmailLog[]      @relation("EmailActingUser")
+  ownedEmailLogs    EmailLog[]      @relation("EmailOwner")
+  sendWorkItems     SendWorkItem[]
   resetToken        String?
   resetTokenExpiry  DateTime?
+  // Refresh tokens issued before this instant are rejected. Set on password
+  // reset and on explicit "sign out everywhere".
+  sessionsValidFrom DateTime?
   emailVerified     Boolean         @default(false)
   verifyToken       String?
   verifyTokenExpiry DateTime?
@@ -109,6 +134,10 @@ model User {
 
 model SenderAccount {
   id           String       @id @default(uuid())
+  defaultForUsers User[]    @relation("UserDefaultSender")
+  batches         OutreachBatch[]
+  dayUsage        SenderDayUsage[]
+  sendWorkItems   SendWorkItem[]
   // H-11: scoped to workspace — two workspaces can share a from-address
   email        String
   name         String
@@ -161,6 +190,9 @@ model Lead {
   lastName      String
   // C-11: scoped uniqueness — two workspaces can have the same lead email
   email         String
+  // Lowercased/trimmed form of `email`. All duplicate checks use this, so a
+  // difference in casing or spacing cannot create a second record.
+  normalizedEmail String       @default("")
   company       String
   phone         String?
   linkedinUrl   String?
@@ -177,6 +209,9 @@ model Lead {
   emailStatus   String         @default("ok")
   repliedAt     DateTime?
   replyHandled  Boolean        @default(false)
+  // Assessment of a reply. Deliberately independent of `stage`: qualifying a
+  // lead never implies a booked meeting or a closed deal.
+  qualification LeadQualification @default(NOT_ASSESSED)
   ownerId       String
   // C-10
   owner         User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
@@ -187,6 +222,8 @@ model Lead {
   followUps     FollowUp[]
   campaignLeads CampaignLead[]
   leadReplies   LeadReply[]
+  batchRecipients BatchRecipient[]
+  sendWorkItems SendWorkItem[]
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 
@@ -196,8 +233,10 @@ model Lead {
   @@index([unsubscribed])
   @@index([emailStatus])
   @@index([workspaceId, repliedAt])
-  // C-11: one email per workspace (not globally unique)
-  @@unique([workspaceId, email])
+  // Phase 5: uniqueness is per owner, not per workspace. Two members may each
+  // own the same address; one member may not own it twice.
+  @@unique([workspaceId, ownerId, normalizedEmail])
+  @@index([workspaceId, normalizedEmail])
   // H-12: pipeline view
   @@index([workspaceId, stage])
   // H-12: compliance queries
@@ -276,9 +315,34 @@ model EmailLog {
   campaignId        String?
   // C-10: SetNull — keep log for audit even if campaign deleted
   campaign          Campaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  // The user whose outreach this represents. Frozen at send time so later
+  // reassignment of the lead never rewrites history.
   sentById          String
   // C-10: cascade — delete logs when user is deleted
   sentBy            User           @relation(fields: [sentById], references: [id], onDelete: Cascade)
+  // Lead owner at send time. Usually equals sentById; kept separately so a
+  // reassignment is visible rather than silently rewritten.
+  ownerId           String?
+  owner             User?          @relation("EmailOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  // Set when an admin sent on another member's behalf. Never overwrites sentById.
+  actingUserId      String?
+  actingUser        User?          @relation("EmailActingUser", fields: [actingUserId], references: [id], onDelete: SetNull)
+  workspaceId       String?
+  source            EmailSource    @default(MANUAL)
+  // Which batch/step produced this, when it came from a sequence.
+  batchId           String?
+  batch             OutreachBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  batchStepNumber   Int?
+  // The reply this message answers, for conversation threading.
+  inReplyToEmailLogId String?
+  // Provider that accepted it, and the outcome we are certain of.
+  provider          String?
+  outcome           SendOutcome    @default(ACCEPTED)
+  // Set when a provider call timed out after the message may already have been
+  // accepted. Such a row must be reconciled, never blindly resent.
+  uncertainAt       DateTime?
+  // Caller-supplied key that makes a send idempotent across retries.
+  idempotencyKey    String?        @unique
   senderAccountId   String?
   // C-10: SetNull — keep log even if sender account deleted
   senderAccount     SenderAccount? @relation(fields: [senderAccountId], references: [id], onDelete: SetNull)
@@ -293,6 +357,10 @@ model EmailLog {
   @@index([campaignId])
   @@index([status])
   @@index([senderAccountId])
+  @@index([batchId])
+  @@index([workspaceId, createdAt])
+  @@index([ownerId])
+  @@index([outcome])
   // H-12: lead history by status
   @@index([leadId, status])
   // H-12: campaign analytics
@@ -455,10 +523,27 @@ model LeadReply {
   subject           String?
   bodyText          String
   receivedAt        DateTime
-  providerMessageId String    @unique
+  // Unique only for provider-matched mail. Manually recorded replies have no
+  // provider id, so this is nullable and uniqueness is enforced on the
+  // partial index below rather than by the column alone.
+  providerMessageId String?   @unique
+  // The exact email this answers. Replies are resolved through this, never by
+  // matching the recipient address, so two members who both own the same
+  // address keep separate conversations.
+  emailLogId        String?
+  source            ReplySource @default(PROVIDER)
+  // Who recorded a MANUAL reply. Null for provider-matched mail.
+  recordedByUserId  String?
+  recordedBy        User?     @relation("ReplyRecordedBy", fields: [recordedByUserId], references: [id], onDelete: SetNull)
+  // Each reply needs attention on its own; handling one does not clear a later one.
+  handled           Boolean   @default(false)
+  handledAt         DateTime?
   createdAt         DateTime  @default(now())
 
   @@index([workspaceId, leadId])
+  @@index([emailLogId])
+  @@index([workspaceId, handled])
+  @@index([source])
 }
 
 model WebhookLog {
@@ -497,4 +582,335 @@ model RateLimit {
   updatedAt DateTime @updatedAt
 
   @@index([resetAt])
+}
+
+// ─── Phase 5: approved outreach workflow ──────────────────────────────────────
+//
+// Everything below backs the approval-based sequence workflow the frontend
+// already implements. No SQL migration is created in this phase; Phase 6 must
+// generate one (see docs/PHASE_5_BACKEND.md for the required steps).
+
+/// Reply assessment, deliberately independent of the pipeline Stage.
+enum LeadQualification {
+  NOT_ASSESSED
+  QUALIFIED
+  NOT_QUALIFIED
+}
+
+/// How a reply reached us.
+enum ReplySource {
+  /// Matched to an original email through provider identifiers.
+  PROVIDER
+  /// Logged by a person. Never counted as a provider-confirmed reply.
+  MANUAL
+}
+
+/// What produced an EmailLog row. Kept distinct so metrics can separate
+/// automated outreach from manual messages and account mail.
+enum EmailSource {
+  MANUAL
+  SEQUENCE_INITIAL
+  SEQUENCE_FOLLOWUP
+  CAMPAIGN
+  REPLY
+  TRANSACTIONAL
+}
+
+/// Whether the provider actually accepted a message.
+enum SendOutcome {
+  /// Provider returned success. Counts against quota exactly once.
+  ACCEPTED
+  /// Provider rejected it. Does not count against quota.
+  FAILED
+  /// The call did not complete cleanly and the message may or may not have
+  /// been accepted. Must be reconciled against the provider before any resend.
+  UNCERTAIN
+}
+
+enum BatchState {
+  DRAFT
+  READY_FOR_REVIEW
+  APPROVED
+  SCHEDULED
+  SENDING
+  PAUSED_SENDER_CHANGE_REQUIRED
+  PAUSED_BY_USER
+  COMPLETED
+  CANCELLED
+}
+
+enum RecipientStepState {
+  PENDING
+  SENT
+  SKIPPED
+  FAILED
+}
+
+enum WorkItemState {
+  /// Waiting for its due time.
+  PENDING
+  /// Claimed by a worker; leaseExpiresAt guards against a dead worker.
+  CLAIMED
+  /// Provider accepted it.
+  SUCCEEDED
+  /// Terminal failure after classification.
+  FAILED
+  /// Cancelled by a stop condition.
+  CANCELLED
+  /// Provider outcome unknown; awaiting reconciliation.
+  UNCERTAIN
+}
+
+/// A reviewed, approved set of leads that an approved sequence is sent to.
+model OutreachBatch {
+  id              String         @id @default(uuid())
+  name            String
+  state           BatchState     @default(DRAFT)
+  workspaceId     String
+  workspace       Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// The member whose outreach this is. Sender eligibility is judged against
+  /// this user, not against whoever is operating the UI.
+  ownerId         String
+  owner           User           @relation("BatchOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  /// Admin who created it on the owner's behalf, when applicable.
+  createdById     String
+  createdBy       User           @relation("BatchCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+  senderAccountId String?
+  senderAccount   SenderAccount? @relation(fields: [senderAccountId], references: [id], onDelete: SetNull)
+  scheduledAt     DateTime?
+  /// Increments on every approval. Work items carry the version they were
+  /// approved under, so edits cannot silently change queued messages.
+  approvalVersion Int            @default(0)
+  approvedAt      DateTime?
+  approvedById    String?
+  /// Fingerprint of the approved sequence + sender + schedule. A mismatch with
+  /// the live content means unsent work is blocked pending re-approval.
+  approvedSnapshot String?
+  pausedReason    String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  steps           BatchStep[]
+  recipients      BatchRecipient[]
+  approvals       BatchApproval[]
+  emailLogs       EmailLog[]
+  workItems       SendWorkItem[]
+
+  @@index([workspaceId, state])
+  @@index([ownerId])
+  @@index([workspaceId, scheduledAt])
+}
+
+/// One email in a batch's sequence. Copied from a template at review time;
+/// editing a step never edits the template it came from.
+model BatchStep {
+  id         String        @id @default(uuid())
+  batchId    String
+  batch      OutreachBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  stepNumber Int
+  /// Days after the previous accepted send. Always 0 for step 1, which is
+  /// governed by the batch schedule instead.
+  delayDays  Int           @default(0)
+  templateId String?
+  subject    String
+  body       String
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  @@unique([batchId, stepNumber])
+  @@index([batchId])
+}
+
+/// An immutable record of one approval, so a superseded snapshot stays auditable.
+model BatchApproval {
+  id           String        @id @default(uuid())
+  batchId      String
+  batch        OutreachBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  version      Int
+  snapshot     String
+  /// Full serialized sequence as approved, for dispute and audit.
+  sequenceJson Json
+  approvedById String
+  approvedBy   User          @relation(fields: [approvedById], references: [id], onDelete: Cascade)
+  approvedAt   DateTime      @default(now())
+
+  @@unique([batchId, version])
+  @@index([batchId])
+}
+
+model BatchRecipient {
+  id          String        @id @default(uuid())
+  batchId     String
+  batch       OutreachBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  leadId      String
+  /// Cascade: removing a lead removes its queued work, while EmailLog history
+  /// is retained separately for attribution.
+  lead        Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  /// Denormalised so a completed batch still reads correctly after a lead is
+  /// deleted or renamed.
+  leadEmail   String
+  leadName    String
+  leadCompany String
+  stopReason  String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  steps       BatchRecipientStep[]
+
+  /// A lead may appear at most once in a batch.
+  @@unique([batchId, leadId])
+  @@index([batchId])
+  @@index([leadId])
+}
+
+model BatchRecipientStep {
+  id          String             @id @default(uuid())
+  recipientId String
+  recipient   BatchRecipient     @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  stepNumber  Int
+  state       RecipientStepState @default(PENDING)
+  stopReason  String?
+  emailLogId  String?
+  sentAt      DateTime?
+  /// When this step becomes eligible. Null until the previous step is accepted.
+  dueAt       DateTime?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  @@unique([recipientId, stepNumber])
+  @@index([recipientId, state])
+  @@index([state, dueAt])
+}
+
+/// A durable unit of sending work, claimed by a worker under a lease.
+///
+/// This is what makes dispatch safe across multiple workers: claiming is a
+/// conditional update, and idempotencyKey is unique so the same step can
+/// never be queued twice.
+model SendWorkItem {
+  id              String         @id @default(uuid())
+  workspaceId     String
+  workspace       Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// The member whose quota and sender eligibility apply.
+  ownerId         String
+  owner           User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  leadId          String
+  lead            Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  senderAccountId String?
+  senderAccount   SenderAccount? @relation(fields: [senderAccountId], references: [id], onDelete: SetNull)
+  batchId         String?
+  batch           OutreachBatch? @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  batchStepNumber Int?
+  /// Approval version this item was queued under. A worker refuses to send if
+  /// the batch has since been re-approved with different content.
+  approvalVersion Int?
+  source          EmailSource    @default(SEQUENCE_INITIAL)
+  subject         String
+  body            String
+  state           WorkItemState  @default(PENDING)
+  runAfter        DateTime       @default(now())
+  attempts        Int            @default(0)
+  maxAttempts     Int            @default(5)
+  lastError       String?
+  /// Worker identity and lease. A claim is only valid until leaseExpiresAt,
+  /// after which another worker may take over.
+  claimedBy       String?
+  claimedAt       DateTime?
+  leaseExpiresAt  DateTime?
+  /// Stable across retries, so a provider that supports idempotency keys will
+  /// not deliver the same message twice.
+  idempotencyKey  String         @unique
+  emailLogId      String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  /// Worker polling: the hot path.
+  @@index([state, runAfter])
+  @@index([workspaceId, state])
+  @@index([batchId, state])
+  @@index([leaseExpiresAt])
+}
+
+/// Provider-accepted sends per workspace + user + sender + workspace-local day.
+///
+/// reserved is incremented before the provider call and accepted after,
+/// so concurrent workers cannot collectively exceed the threshold.
+model SenderDayUsage {
+  id              String        @id @default(uuid())
+  workspaceId     String
+  workspace       Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  senderAccountId String
+  senderAccount   SenderAccount @relation(fields: [senderAccountId], references: [id], onDelete: Cascade)
+  /// Workspace-local calendar day, YYYY-MM-DD.
+  day             String
+  /// Capacity taken before dispatch. Released if the provider rejects.
+  reserved        Int           @default(0)
+  /// Provider-accepted sends. Never decremented — a later bounce does not
+  /// refund a send the provider already accepted.
+  accepted        Int           @default(0)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@unique([workspaceId, userId, senderAccountId, day])
+  @@index([workspaceId, day])
+}
+
+model Notification {
+  id          String    @id @default(uuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// Recipient. Admin-wide notifications are written once per admin so read
+  /// state is genuinely per user.
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type        String
+  severity    String    @default("INFO")
+  title       String
+  message     String
+  href        String?
+  /// The member the notification is about, when that differs from the reader.
+  actorId     String?
+  actorName   String?
+  read        Boolean   @default(false)
+  readAt      DateTime?
+  /// Suppresses duplicates for one logical event, per recipient.
+  dedupeKey   String
+  createdAt   DateTime  @default(now())
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, read])
+  @@index([workspaceId, createdAt])
+}
+
+/// A server-validated import awaiting confirmation.
+///
+/// The parsed rows are stored server-side so confirmation cannot trust
+/// client-side validation results, and so duplicates can be re-checked against
+/// state as it stands at confirmation time.
+model LeadImportPreview {
+  id            String    @id @default(uuid())
+  workspaceId   String
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// Who uploaded it. Only this user may confirm it.
+  createdById   String
+  createdBy     User      @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  /// Whose leads these will become. A member may only ever target themselves.
+  targetOwnerId String
+  fileName      String
+  worksheetName String
+  /// Digest of the uploaded bytes, so a confirmation cannot swap the file.
+  fileHash      String
+  mappingJson   Json
+  rowsJson      Json
+  summaryJson   Json
+  /// Set once confirmed, making confirmation idempotent.
+  confirmedAt   DateTime?
+  importedCount Int       @default(0)
+  expiresAt     DateTime
+  createdAt     DateTime  @default(now())
+
+  @@index([workspaceId, createdById])
+  @@index([expiresAt])
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
 import { getLeadsPage, createLead, getUserById } from '@/lib/db'
+import { DuplicateLeadError } from '@/lib/db/leads'
 import { Stage, Role } from '@prisma/client'
 import { successResponse, errorResponse } from '@/lib/api/response'
 import { createLeadSchema } from '@/lib/api/validation'
@@ -52,12 +53,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
       const lead = await createLead({
         ...parsed.data,
+        // A member always creates leads for themselves.
         ownerId: ctx.userId,
         workspaceId: ctx.workspaceId,
       })
 
       return successResponse(lead, 201)
-    } catch {
+    } catch (error) {
+      // Uniqueness is per owner: another member may hold this address, but this
+      // member may not hold it twice.
+      if (error instanceof DuplicateLeadError) return errorResponse(error.message, 409)
       return errorResponse('Failed to create lead', 500)
     }
   })(request)

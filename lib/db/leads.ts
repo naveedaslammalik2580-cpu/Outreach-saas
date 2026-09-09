@@ -1,4 +1,5 @@
 import { prisma } from './client'
+import { normalizeLeadEmail } from '@/lib/server/leadEmail'
 import { createActivity } from './activity'
 import type { CreateLeadInput, UpdateLeadInput } from './types'
 import type { Stage } from '@prisma/client'
@@ -52,10 +53,28 @@ export async function getLeadsByWorkspace(workspaceId: string, take = 500, skip 
   }
 }
 
+/**
+ * Thrown when the owner already holds this address.
+ *
+ * Distinguished from a generic failure so routes can answer 409 rather than a
+ * misleading 500 — the caller can act on a duplicate, not on "something broke".
+ */
+export class DuplicateLeadError extends Error {
+  constructor() {
+    super('You already have a lead with this email address.')
+    this.name = 'DuplicateLeadError'
+  }
+}
+
 export async function createLead(data: CreateLeadInput) {
   try {
-    return await prisma.lead.create({ data })
+    // Normalization happens here so every caller — API, import, seed — stores
+    // the same canonical form the per-owner unique index is built on.
+    return await prisma.lead.create({
+      data: { ...data, normalizedEmail: normalizeLeadEmail(data.email) },
+    })
   } catch (error) {
+    if (isUniqueViolation(error)) throw new DuplicateLeadError()
     console.error('[leads:createLead]', error)
     return null
   }
@@ -63,11 +82,27 @@ export async function createLead(data: CreateLeadInput) {
 
 export async function updateLead(id: string, data: UpdateLeadInput) {
   try {
-    return await prisma.lead.update({ where: { id }, data })
+    // Changing the address must move the normalized form with it, or the
+    // duplicate rule would compare against a stale value.
+    return await prisma.lead.update({
+      where: { id },
+      data: data.email ? { ...data, normalizedEmail: normalizeLeadEmail(data.email) } : data,
+    })
   } catch (error) {
+    if (isUniqueViolation(error)) throw new DuplicateLeadError()
     console.error('[leads:updateLead]', error)
     return null
   }
+}
+
+/** Prisma's unique-constraint failure code. */
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'P2002'
+  )
 }
 
 export async function updateLeadStage(id: string, stage: Stage) {

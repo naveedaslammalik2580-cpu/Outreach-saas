@@ -10,6 +10,15 @@ export interface ProviderSendOptions {
   html: string
   text: string
   replyTo?: string
+  /**
+   * Stable key for one logical send.
+   *
+   * Only honoured by providers that actually implement idempotent requests.
+   * Resend does (see providers/resend.ts); Brevo's transactional API has no
+   * equivalent, so a Brevo send that ends uncertain must be reconciled through
+   * message lookup rather than resent. Never assume the two behave alike.
+   */
+  idempotencyKey?: string
 }
 
 export interface ProviderSendResult {

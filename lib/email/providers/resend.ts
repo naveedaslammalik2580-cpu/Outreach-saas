@@ -24,14 +24,20 @@ export async function sendViaResend(opts: ProviderSendOptions): Promise<Provider
   }
 
   try {
-    const { data, error } = await getResend().emails.send({
-      from: opts.from,
-      to: opts.to,
-      subject: opts.subject,
-      html: opts.html,
-      text: opts.text,
-      ...(opts.replyTo && { reply_to: opts.replyTo }),
-    })
+    // The installed SDK (resend@6) takes idempotencyKey as a request option.
+    // Replaying the same key returns the original message instead of sending a
+    // second copy, which is what makes an uncertain outcome safe to reconcile.
+    const { data, error } = await getResend().emails.send(
+      {
+        from: opts.from,
+        to: opts.to,
+        subject: opts.subject,
+        html: opts.html,
+        text: opts.text,
+        ...(opts.replyTo && { reply_to: opts.replyTo }),
+      },
+      opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : undefined,
+    )
 
     if (error) {
       console.error('[resend:sendViaResend]', error)

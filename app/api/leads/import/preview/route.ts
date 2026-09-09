@@ -1,0 +1,55 @@
+import type { NextRequest, NextResponse } from 'next/server'
+import { successResponse, errorResponse } from '@/lib/api/response'
+import { withActor, serviceError } from '@/lib/server/route'
+import { resolveTargetOwner } from '@/lib/server/authz'
+import { createPreview } from '@/lib/server/leadImport'
+import { MAX_WORKBOOK_BYTES, MAX_WORKBOOK_LABEL } from '@/lib/workflow/constants'
+import type { ColumnMapping } from '@/lib/xlsx/buildRows'
+
+/**
+ * Validates an uploaded workbook on the server and stores the result.
+ *
+ * The browser's own parse is never trusted: the bytes are re-parsed here with
+ * the same bounded reader, the mapping is checked against the real headers, and
+ * duplicates are computed from the database. The stored preview is tied to the
+ * uploader, workspace, target owner, file digest and worksheet, and expires.
+ */
+export async function POST(request: NextRequest): Promise<NextResponse> {
+  return withActor(async (req, actor) => {
+    const form = await req.formData().catch(() => null)
+    if (!form) return errorResponse('Upload the workbook as multipart/form-data.')
+
+    const file = form.get('file')
+    if (!(file instanceof File)) return errorResponse('A workbook file is required.')
+    if (file.size > MAX_WORKBOOK_BYTES) {
+      return errorResponse(`That workbook is larger than the ${MAX_WORKBOOK_LABEL} limit.`, 413)
+    }
+
+    const target = await resolveTargetOwner(actor, (form.get('targetUserId') as string) || undefined)
+    if ('error' in target) return target.error
+
+    let mapping: ColumnMapping | undefined
+    const rawMapping = form.get('mapping')
+    if (typeof rawMapping === 'string' && rawMapping.trim()) {
+      try {
+        const parsed: unknown = JSON.parse(rawMapping)
+        if (Array.isArray(parsed)) mapping = parsed as ColumnMapping
+      } catch {
+        return errorResponse('mapping must be a JSON array of column assignments.')
+      }
+    }
+
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    const result = await createPreview({
+      workspaceId: actor.workspaceId,
+      createdById: actor.userId,
+      targetOwnerId: target.ownerId,
+      fileName: file.name,
+      bytes,
+      worksheetName: (form.get('worksheet') as string) || undefined,
+      mapping,
+    })
+    if (!result.ok) return serviceError(result)
+    return successResponse(result.value, 201)
+  })(request)
+}

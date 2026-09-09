@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/client'
 import { markLeadReplied } from '@/lib/db/leads'
-import { createLeadReplyIdempotent } from '@/lib/db/leadReplies'
 import { verifyResendWebhook } from '@/lib/webhooks/verifyResend'
 import { markEmailReplied } from '@/lib/db/emails'
 import { normalizeProviderMessageId } from '@/lib/email/messageId'
+import { recordProviderReply } from '@/lib/server/replies'
 import { getResend } from '@/lib/email/providers/resend'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -174,18 +174,47 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ ok: true, skipped: true })
   }
 
-  // 8. Match leads — after C-11 the same email can exist in multiple workspaces.
-  //    We process all of them so every workspace sees the reply.
+  // 8. Resolve the conversation from provider identifiers, not from the address.
+  //
+  //    Two members of the same workspace may each own the same address. Matching
+  //    on the address alone would attach one person's reply to the other's lead
+  //    and mix their conversations, so the In-Reply-To header is authoritative:
+  //    it identifies the exact EmailLog we sent, which in turn identifies the
+  //    lead, its owner and its workspace.
   try {
-    const leads = await prisma.lead.findMany({
-      where: { email: { equals: fromEmail, mode: 'insensitive' } },
-      select: { id: true, workspaceId: true, firstName: true, lastName: true },
-    })
+    const inReplyTo = normalizeProviderMessageId(data.headers?.['in-reply-to'])
 
-    if (leads.length === 0) {
-      console.info('[webhook/inbound] No lead matched for:', fromEmail, '— ignoring (not a lead)')
-      await finaliseLog(logId, true, 'no-lead-match', t0)
-      return NextResponse.json({ ok: true, noMatch: true })
+    let originating: {
+      id: string
+      leadId: string
+      workspaceId: string | null
+      lead: { id: string; workspaceId: string; firstName: string; lastName: string }
+    } | null = null
+
+    if (inReplyTo) {
+      originating = await prisma.emailLog.findFirst({
+        where: { providerMessageId: inReplyTo },
+        select: {
+          id: true,
+          leadId: true,
+          workspaceId: true,
+          lead: { select: { id: true, workspaceId: true, firstName: true, lastName: true } },
+        },
+      })
+    }
+
+    if (!originating) {
+      // Without a resolvable identifier we deliberately do not guess. Attaching
+      // by address could credit the wrong owner, so the event is acknowledged
+      // and recorded as unmatched instead. See docs/PHASE_5_BACKEND.md for the
+      // provider configuration needed to make In-Reply-To reliable.
+      console.info(
+        '[webhook/inbound] No originating email resolved for reply from',
+        fromEmail,
+        inReplyTo ? '(In-Reply-To did not match a sent message)' : '(no In-Reply-To header)',
+      )
+      await finaliseLog(logId, true, 'unresolved-conversation', t0)
+      return NextResponse.json({ ok: true, unmatched: true })
     }
 
     // BUG 1 FIX: Resend's inbound webhook delivers only metadata — text/html are
@@ -203,60 +232,36 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         }
       } catch (err) {
         console.warn('[webhook/inbound] Resend receiving.get threw:', err)
-        // Body unavailable — reply is still recorded; bodyText will be empty
       }
     }
     const bodyText = sanitizeBodyText(fetchedText, fetchedHtml)
-
-    // BUG 2 FIX: normalise In-Reply-To once here; the per-lead EmailLog lookup uses it below.
-    const inReplyTo = normalizeProviderMessageId(data.headers?.['in-reply-to'])
-
     const subject = typeof data.subject === 'string' ? data.subject : null
     const receivedAt = payload.created_at ? new Date(payload.created_at) : new Date()
 
-    for (const lead of leads) {
-      // 9. Flag the lead — repliedAt, replyHandled=false, stage upgrade-if-earlier
-      const updated = await markLeadReplied(lead.id)
-      if (updated) {
-        console.info(
-          `[webhook/inbound] Flagged lead ${lead.firstName} ${lead.lastName} (${fromEmail}) in workspace ${lead.workspaceId}`,
-          { leadId: lead.id, stage: updated.stage },
-        )
-      }
-
-      // 9b. Mark the originating EmailLog REPLIED when In-Reply-To matches a sent
-      //     email's providerMessageId. No-op if header absent or no match found.
-      if (inReplyTo) {
-        try {
-          const emailLog = await prisma.emailLog.findFirst({
-            where: { leadId: lead.id, providerMessageId: inReplyTo },
-            select: { id: true },
-          })
-          if (emailLog) {
-            await markEmailReplied(emailLog.id)
-          }
-        } catch (err) {
-          console.warn('[webhook/inbound] markEmailReplied lookup failed for lead', lead.id, err)
-        }
-      }
-
-      // 10. Store plain-text reply body per workspace (idempotent on providerMessageId).
-      //     LeadReply.providerMessageId is globally @unique, so when the same email
-      //     address exists in multiple workspaces only the first iteration stores the
-      //     body — subsequent calls hit the upsert no-op path. The lead flag above
-      //     fires for all workspaces regardless.
-      if (emailId) {
-        await createLeadReplyIdempotent({
-          workspaceId: lead.workspaceId,
-          leadId: lead.id,
-          fromEmail,
-          subject,
-          bodyText,
-          receivedAt,
-          providerMessageId: emailId,
-        })
-      }
+    // One reply, attached to exactly one conversation. recordProviderReply is
+    // idempotent on the provider message id, stops the lead's remaining cold
+    // outreach and notifies the owner once.
+    if (emailId) {
+      await recordProviderReply({
+        workspaceId: originating.lead.workspaceId,
+        leadId: originating.lead.id,
+        emailLogId: originating.id,
+        providerMessageId: emailId,
+        fromEmail,
+        subject,
+        bodyText,
+        receivedAt,
+      })
+    } else {
+      // No provider id to deduplicate on; flag the lead without storing a body.
+      await markLeadReplied(originating.lead.id)
+      await markEmailReplied(originating.id)
     }
+
+    console.info(
+      `[webhook/inbound] Reply attached to ${originating.lead.firstName} ${originating.lead.lastName}`,
+      { leadId: originating.lead.id, emailLogId: originating.id },
+    )
 
     await finaliseLog(logId, true, null, t0)
     return NextResponse.json({ ok: true })
