@@ -85,6 +85,7 @@ model Workspace {
   importPreviews LeadImportPreview[]
   senderDayUsage SenderDayUsage[]
   sendWorkItems  SendWorkItem[]
+  emailLogs      EmailLog[]
 }
 
 model User {
@@ -140,6 +141,10 @@ model User {
   updatedAt         DateTime        @updatedAt
 
   @@index([workspaceId])
+  /// Target of every `(actorId, workspaceId)` composite foreign key below. It
+  /// is what makes a cross-workspace reference impossible in the database
+  /// rather than only in application code.
+  @@unique([id, workspaceId])
 }
 
 model SenderAccount {
@@ -156,8 +161,9 @@ model SenderAccount {
   dailyLimit   Int          @default(50)
   isActive     Boolean      @default(true)
   ownerId      String
-  // C-10: cascade — removing user removes their sender accounts
-  owner        User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  // C-10: cascade — removing user removes their sender accounts.
+  // Composite: the owner must belong to this same workspace.
+  owner        User         @relation(fields: [ownerId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   workspaceId  String
   // C-10: cascade — removing workspace removes its sender accounts
   workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -172,6 +178,8 @@ model SenderAccount {
   @@unique([workspaceId, email])
   // H-12: active senders lookup
   @@index([workspaceId, isActive])
+  /// Target of SenderDayUsage's composite foreign key.
+  @@unique([id, workspaceId])
 }
 
 model EmailTemplate {
@@ -181,8 +189,8 @@ model EmailTemplate {
   body        String
   variables   String[]
   ownerId     String
-  // C-10
-  owner       User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  // C-10, composite: the owner must belong to this same workspace
+  owner       User       @relation(fields: [ownerId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   workspaceId String
   // C-10
   workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -227,12 +235,13 @@ model Lead {
   // lead never implies a booked meeting or a closed deal.
   qualification LeadQualification @default(NOT_ASSESSED)
   ownerId       String
-  // C-10
-  owner         User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  // C-10, composite: the owner must belong to this same workspace
+  owner         User           @relation(fields: [ownerId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   workspaceId   String
   // C-10
   workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   emailLogs     EmailLog[]
+  activityLogs  ActivityLog[]
   followUps     FollowUp[]
   campaignLeads CampaignLead[]
   leadReplies   LeadReply[]
@@ -255,6 +264,12 @@ model Lead {
   @@index([workspaceId, stage])
   // H-12: compliance queries
   @@index([workspaceId, unsubscribed])
+  // Owner-scoped pagination: getLeadsPage and getLeadsByOwner order by createdAt.
+  @@index([workspaceId, ownerId, createdAt])
+  // The replies queue: workspace + handled state, newest reply first.
+  @@index([workspaceId, replyHandled, repliedAt])
+  /// Target of the composite foreign keys on LeadReply and SendWorkItem.
+  @@unique([id, workspaceId])
 }
 
 model Campaign {
@@ -277,8 +292,8 @@ model Campaign {
   // C-10: SetNull — campaign survives template deletion
   template          EmailTemplate?     @relation(fields: [templateId], references: [id], onDelete: SetNull)
   ownerId           String
-  // C-10
-  owner             User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  // C-10, composite: the owner must belong to this same workspace
+  owner             User               @relation(fields: [ownerId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   workspaceId       String
   // C-10
   workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -301,6 +316,10 @@ model Campaign {
   @@index([status])
   // H-12: active campaigns per workspace
   @@index([workspaceId, status])
+  // Previously unindexed foreign keys. Without these, deleting a sender
+  // account or a template scans every campaign row to apply SetNull.
+  @@index([senderAccountId])
+  @@index([templateId])
 }
 
 model CampaignLead {
@@ -350,13 +369,18 @@ model EmailLog {
   actingUserId      String?
   actingUser        User?          @relation("EmailActingUser", fields: [actingUserId], references: [id], onDelete: SetNull)
   workspaceId       String?
+  // C-10: cascade — a deleted workspace takes its message history with it.
+  workspace         Workspace?     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   source            EmailSource    @default(MANUAL)
   // Which batch/step produced this, when it came from a sequence.
   batchId           String?
   batch             OutreachBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
   batchStepNumber   Int?
-  // The reply this message answers, for conversation threading.
+  // The reply this message answers, for conversation threading. A real foreign
+  // key, so the pointer cannot outlive the message it names.
   inReplyToEmailLogId String?
+  inReplyTo           EmailLog?  @relation("EmailThread", fields: [inReplyToEmailLogId], references: [id], onDelete: SetNull)
+  threadReplies       EmailLog[] @relation("EmailThread")
   // Provider that accepted it, and the outcome we are certain of.
   provider          String?
   outcome           SendOutcome    @default(ACCEPTED)
@@ -372,6 +396,11 @@ model EmailLog {
   providerMessageId String?
   retries           EmailRetry[]
   deadLetter        EmailDeadLetter?
+  // Correlation back-references. Each is SetNull on the far side, so removing
+  // a message never removes the reply or the work item that pointed at it.
+  replies             LeadReply[]
+  workItems           SendWorkItem[]
+  batchRecipientSteps BatchRecipientStep[]
   createdAt         DateTime       @default(now())
 
   @@index([leadId])
@@ -387,8 +416,19 @@ model EmailLog {
   @@index([leadId, status])
   // H-12: campaign analytics
   @@index([campaignId, status])
-  // H-12: webhook open/click lookup — heavily queried
+  // H-12: webhook open/click lookup — heavily queried.
+  // Deliberately NOT unique: a provider message id is unique within one
+  // provider at best, and two providers may issue the same string.
   @@index([providerMessageId])
+  // Provider message lookup, scoped by provider. A message id is only ever
+  // meaningful together with the provider that issued it.
+  @@index([provider, providerMessageId])
+  // The uncertain-sends queue, newest attempt first.
+  @@index([workspaceId, outcome, uncertainAt])
+  // Per-member metrics over a date range.
+  @@index([workspaceId, sentById, createdAt])
+  // Threading lookups, and the SetNull path when a message is removed.
+  @@index([inReplyToEmailLogId])
 }
 
 model FollowUpSequence {
@@ -430,6 +470,11 @@ model FollowUp {
   @@index([scheduledAt])
   // H-12: dispatch query — pending follow-ups due now
   @@index([done, scheduledAt])
+  // Previously unindexed foreign key: deleting a sequence applied SetNull with
+  // a full scan of FollowUp.
+  @@index([sequenceId])
+  // A member's own pending follow-ups, in due order.
+  @@index([userId, done, scheduledAt])
 }
 
 model ActivityLog {
@@ -437,12 +482,15 @@ model ActivityLog {
   action      String
   description String
   userId      String
-  // C-10: cascade
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // C-10: cascade, composite — the actor must belong to this same workspace
+  user        User      @relation(fields: [userId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   workspaceId String
   // C-10: cascade
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   leadId      String?
+  // SetNull, not cascade: deleting a lead must not erase the audit trail of
+  // what was done to it. The description text carries the readable record.
+  lead        Lead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
 
   @@index([leadId])
   createdAt DateTime @default(now())
@@ -450,19 +498,8 @@ model ActivityLog {
   @@index([userId])
   @@index([workspaceId])
   @@index([createdAt])
-}
-
-model WebhookEvent {
-  id         String   @id @default(uuid())
-  provider   String
-  eventType  String
-  payload    Json
-  processed  Boolean  @default(false)
-  emailId    String?
-  receivedAt DateTime @default(now())
-
-  @@index([processed])
-  @@index([eventType])
+  // The activity feed: one workspace, newest first.
+  @@index([workspaceId, createdAt])
 }
 
 model RefreshToken {
@@ -490,6 +527,8 @@ model EmailRetry {
   @@index([emailLogId])
   @@index([scheduledAt])
   @@index([success])
+  /// The retry sweep: unsuccessful attempts whose time has come.
+  @@index([success, scheduledAt])
 }
 
 // H-06: dead-letter queue for emails that exhausted all retries
@@ -539,20 +578,24 @@ model LeadReply {
   // C-10: cascade
   workspace         Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   leadId            String
-  // C-10: cascade
-  lead              Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  // C-10: cascade, composite — the lead must belong to this same workspace
+  lead              Lead      @relation(fields: [leadId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   fromEmail         String
   subject           String?
   bodyText          String
   receivedAt        DateTime
   // Unique only for provider-matched mail. Manually recorded replies have no
-  // provider id, so this is nullable and uniqueness is enforced on the
-  // partial index below rather than by the column alone.
+  // provider id, so the column is nullable; Postgres permits many NULLs under
+  // a unique index, which is exactly what that needs. The scope of the
+  // guarantee is one inbound provider — see docs/PHASE_6_DATABASE_BASELINE.md.
   providerMessageId String?   @unique
   // The exact email this answers. Replies are resolved through this, never by
   // matching the recipient address, so two members who both own the same
   // address keep separate conversations.
   emailLogId        String?
+  // SetNull: a reply outlives the message it answers, but the pointer is a real
+  // foreign key so it can never name a message that does not exist.
+  emailLog          EmailLog? @relation(fields: [emailLogId], references: [id], onDelete: SetNull)
   source            ReplySource @default(PROVIDER)
   // Who recorded a MANUAL reply. Null for provider-matched mail.
   recordedByUserId  String?
@@ -566,6 +609,9 @@ model LeadReply {
   @@index([emailLogId])
   @@index([workspaceId, handled])
   @@index([source])
+  // Previously unindexed foreign key: the composite index above starts with
+  // workspaceId, so a lead-only lookup was not served by it.
+  @@index([leadId])
 }
 
 model WebhookLog {
@@ -584,6 +630,11 @@ model WebhookLog {
   @@index([provider])
   @@index([eventType])
   @@index([receivedAt])
+  /// Webhook-event deduplication. A provider redelivering the same event cannot
+  /// create a second row, so the dedup decision belongs to the database rather
+  /// than to a read-then-write race. `emailId` is nullable and Postgres permits
+  /// many NULLs here, so events carrying no id are unaffected.
+  @@unique([provider, eventType, emailId])
 }
 
 // C-03: distributed job locking — prevents duplicate cron execution across instances
@@ -692,11 +743,13 @@ model OutreachBatch {
   workspace       Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   /// The member whose outreach this is. Sender eligibility is judged against
   /// this user, not against whoever is operating the UI.
+  /// Composite: the owner must belong to this same workspace.
   ownerId         String
-  owner           User           @relation("BatchOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  /// Admin who created it on the owner's behalf, when applicable.
+  owner           User           @relation("BatchOwner", fields: [ownerId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  /// Admin who created it on the owner's behalf, when applicable. Composite for
+  /// the same reason: an admin of another tenant cannot be recorded here.
   createdById     String
-  createdBy       User           @relation("BatchCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+  createdBy       User           @relation("BatchCreatedBy", fields: [createdById, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   senderAccountId String?
   senderAccount   SenderAccount? @relation(fields: [senderAccountId], references: [id], onDelete: SetNull)
   scheduledAt     DateTime?
@@ -758,6 +811,7 @@ model BatchApproval {
 
   @@unique([batchId, version])
   @@index([batchId])
+  @@index([approvedById])
 }
 
 model BatchRecipient {
@@ -792,7 +846,9 @@ model BatchRecipientStep {
   stepNumber  Int
   state       RecipientStepState @default(PENDING)
   stopReason  String?
+  /// SetNull: a step keeps its record even if the message row is removed.
   emailLogId  String?
+  emailLog    EmailLog?          @relation(fields: [emailLogId], references: [id], onDelete: SetNull)
   sentAt      DateTime?
   /// When this step becomes eligible. Null until the previous step is accepted.
   dueAt       DateTime?
@@ -801,7 +857,9 @@ model BatchRecipientStep {
 
   @@unique([recipientId, stepNumber])
   @@index([recipientId, state])
+  /// Pending work ordered by due time.
   @@index([state, dueAt])
+  @@index([emailLogId])
 }
 
 /// A durable unit of sending work, claimed by a worker under a lease.
@@ -815,9 +873,12 @@ model SendWorkItem {
   workspace       Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   /// The member whose quota and sender eligibility apply.
   ownerId         String
-  owner           User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner           User           @relation(fields: [ownerId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  /// Composite: queued work can only ever name a lead of this same workspace.
+  /// Cascade is what makes "deleting a lead stops its pending work" true in the
+  /// database rather than only in the application.
   leadId          String
-  lead            Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  lead            Lead           @relation(fields: [leadId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   senderAccountId String?
   senderAccount   SenderAccount? @relation(fields: [senderAccountId], references: [id], onDelete: SetNull)
   batchId         String?
@@ -842,7 +903,10 @@ model SendWorkItem {
   /// Stable across retries, so a provider that supports idempotency keys will
   /// not deliver the same message twice.
   idempotencyKey  String         @unique
+  /// SetNull, not cascade: removing a message must not remove the record of the
+  /// work that produced it.
   emailLogId      String?
+  emailLog        EmailLog?      @relation(fields: [emailLogId], references: [id], onDelete: SetNull)
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
@@ -850,7 +914,12 @@ model SendWorkItem {
   @@index([state, runAfter])
   @@index([workspaceId, state])
   @@index([batchId, state])
+  /// Lease recovery: find items whose holder died.
   @@index([leaseExpiresAt])
+  /// A member's own queue, and the sender-quota view built from it.
+  @@index([ownerId, state])
+  @@index([senderAccountId])
+  @@index([emailLogId])
 }
 
 /// Provider-accepted sends per workspace + user + sender + workspace-local day.
@@ -861,10 +930,12 @@ model SenderDayUsage {
   id              String        @id @default(uuid())
   workspaceId     String
   workspace       Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// Composite on both: a counter can only ever be keyed to a user and a sender
+  /// that belong to the same workspace as the counter itself.
   userId          String
-  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user            User          @relation(fields: [userId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   senderAccountId String
-  senderAccount   SenderAccount @relation(fields: [senderAccountId], references: [id], onDelete: Cascade)
+  senderAccount   SenderAccount @relation(fields: [senderAccountId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   /// Workspace-local calendar day, YYYY-MM-DD.
   day             String
   /// Capacity taken before dispatch. Released if the provider rejects.
@@ -875,8 +946,12 @@ model SenderDayUsage {
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
+  /// Unique sender/day counter. Concurrent reservations serialise on this key.
   @@unique([workspaceId, userId, senderAccountId, day])
   @@index([workspaceId, day])
+  /// Sender quota lookup for one member on one day.
+  @@index([workspaceId, userId, day])
+  @@index([senderAccountId, day])
 }
 
 model Notification {
@@ -885,8 +960,10 @@ model Notification {
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   /// Recipient. Admin-wide notifications are written once per admin so read
   /// state is genuinely per user.
+  /// Composite: a notification cannot be addressed to a member of another
+  /// workspace than the one it was raised in.
   userId      String
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   type        String
   severity    String    @default("INFO")
   title       String
@@ -901,9 +978,13 @@ model Notification {
   dedupeKey   String
   createdAt   DateTime  @default(now())
 
+  /// Notification deduplication, per recipient.
   @@unique([userId, dedupeKey])
+  /// Unread badge and the unread filter.
   @@index([userId, read])
   @@index([workspaceId, createdAt])
+  /// The notification list: one reader, newest first.
+  @@index([userId, createdAt])
 }
 
 /// A server-validated import awaiting confirmation.
@@ -916,8 +997,9 @@ model LeadImportPreview {
   workspaceId   String
   workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   /// Who uploaded it. Only this user may confirm it.
+  /// Composite: only a member of this workspace can have uploaded it.
   createdById   String
-  createdBy     User      @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  createdBy     User      @relation(fields: [createdById, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   /// Whose leads these will become. A member may only ever target themselves.
   targetOwnerId String
   fileName      String
@@ -934,5 +1016,6 @@ model LeadImportPreview {
   createdAt     DateTime  @default(now())
 
   @@index([workspaceId, createdById])
+  /// Expiry sweep: purgeExpiredPreviews deletes unconfirmed rows past this.
   @@index([expiresAt])
 }

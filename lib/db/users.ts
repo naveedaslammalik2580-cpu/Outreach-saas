@@ -77,10 +77,37 @@ export async function updateUser(id: string, data: UpdateUserInput) {
   }
 }
 
+/**
+ * Thrown when a member still carries history that a delete would destroy.
+ *
+ * Every one of those relations cascades in the database, so a plain delete is
+ * silent data loss. Removing a member has to be preceded by reassigning their
+ * leads and retiring their sender accounts; the send history itself is not
+ * transferable, which is exactly why this refuses rather than warns.
+ */
+export class UserHasHistoryError extends Error {
+  constructor(readonly counts: Record<string, number>) {
+    super('This member still has outreach history. Reassign it before removing them.')
+    this.name = 'UserHasHistoryError'
+  }
+}
+
 export async function deleteUser(id: string) {
   try {
+    const [emailLogs, leads, batches, activityLogs, workItems] = await Promise.all([
+      prisma.emailLog.count({ where: { sentById: id } }),
+      prisma.lead.count({ where: { ownerId: id } }),
+      prisma.outreachBatch.count({ where: { ownerId: id } }),
+      prisma.activityLog.count({ where: { userId: id } }),
+      prisma.sendWorkItem.count({ where: { ownerId: id } }),
+    ])
+    const counts = { emailLogs, leads, batches, activityLogs, workItems }
+    if (Object.values(counts).some((n) => n > 0)) {
+      throw new UserHasHistoryError(counts)
+    }
     return await prisma.user.delete({ where: { id } })
   } catch (error) {
+    if (error instanceof UserHasHistoryError) throw error
     console.error('[users:deleteUser]', error)
     return null
   }

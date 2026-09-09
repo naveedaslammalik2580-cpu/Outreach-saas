@@ -228,8 +228,10 @@ export async function confirmPreview(input: {
     }
   }
 
-  await prisma.leadImportPreview.update({
-    where: { id: preview.id },
+  // The claim is the `confirmedAt IS NULL` filter, not the earlier read: two
+  // concurrent confirmations both pass that read, and only one may import.
+  await prisma.leadImportPreview.updateMany({
+    where: { id: preview.id, confirmedAt: null },
     data: { confirmedAt: new Date(), importedCount: imported },
   })
 

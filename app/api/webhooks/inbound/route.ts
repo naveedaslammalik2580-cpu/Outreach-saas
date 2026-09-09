@@ -163,8 +163,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     })
     logId = log.id
   } catch (err) {
+    // A unique violation on (provider, eventType, emailId) means this exact
+    // event was already received. That is the authoritative dedup answer: the
+    // read above can be raced, this cannot.
+    if (isUniqueViolation(err)) {
+      console.info('[webhook/inbound] Duplicate event rejected by unique index:', emailId)
+      return NextResponse.json({ ok: true, duplicate: true })
+    }
     console.error('[webhook/inbound] Failed to create WebhookLog:', err)
-    // Non-fatal — proceed with processing
+    // Any other database error is non-fatal — proceed with processing.
   }
 
   // 7. Validate we have a usable from address; if not, log and acknowledge
@@ -293,4 +300,14 @@ async function finaliseLog(
   } catch {
     // Best-effort — don't let log update failure bubble
   }
+}
+
+/** Prisma's unique-constraint failure code. */
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'P2002'
+  )
 }

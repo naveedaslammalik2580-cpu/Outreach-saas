@@ -1,7 +1,46 @@
-import { PrismaClient, Role, Plan, Stage, CampaignStatus, CampaignLeadStatus, EmailStatus, WarmupStatus } from '@prisma/client'
+/**
+ * Development seed.
+ *
+ * Creates a fictional two-tenant fixture that exercises the parts of the schema
+ * that are easy to get wrong: the per-owner lead rule, sender assignment and
+ * defaults, approval snapshots, historical attribution, replies from two
+ * different sources, and a send whose outcome was never resolved.
+ *
+ * Three rules this file keeps:
+ *
+ *  1. **Nothing here is dispatchable.** Every `SendWorkItem` is in a terminal
+ *     state, both batches are COMPLETED or PAUSED_BY_USER, neither campaign is
+ *     ACTIVE, and the one follow-up is scheduled in the future. Running a
+ *     worker against a seeded database sends no email, because there is nothing
+ *     for it to claim.
+ *  2. **Every address is fictional.** `.example` and `.invalid` are reserved by
+ *     RFC 2606 and RFC 6761 and can never be registered, so a seeded database
+ *     cannot mail a real person even if delivery were switched on.
+ *  3. **It refuses to run unless two separate opt-ins are set.** See below.
+ *
+ * Passwords are the well-known development strings printed at the end. They are
+ * fine for a local database and are not fit for anything reachable.
+ */
+import {
+  PrismaClient,
+  BatchState,
+  CampaignStatus,
+  EmailSource,
+  EmailStatus,
+  LeadQualification,
+  Plan,
+  RecipientStepState,
+  ReplySource,
+  Role,
+  SendOutcome,
+  Stage,
+  WarmupStatus,
+  WorkItemState,
+} from '@prisma/client'
 import bcrypt from 'bcryptjs'
 
 // Mutating operation: require both database access and a seed-specific opt-in.
+// Fail closed — anything other than the exact lowercase string "true" is off.
 if (
   process.env.ALLOW_DATABASE_SEED !== 'true' ||
   process.env.DATABASE_OPERATIONS_ENABLED !== 'true'
@@ -13,501 +52,1076 @@ if (
 const prisma = new PrismaClient()
 
 const now = new Date()
-const daysAgo = (n: number) => new Date(now.getTime() - n * 24 * 60 * 60 * 1000)
-const daysFromNow = (n: number) => new Date(now.getTime() + n * 24 * 60 * 60 * 1000)
+const daysAgo = (n: number) => new Date(now.getTime() - n * 86_400_000)
+const daysFromNow = (n: number) => new Date(now.getTime() + n * 86_400_000)
+
+/** The canonical form the per-owner unique index is built on. */
+const normalize = (email: string) => email.trim().toLowerCase()
+
+/** Workspace-local calendar day, as the quota key stores it. */
+const dayKey = (at: Date, timeZone: string) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+    .format(at)
+
+/**
+ * Stands in for the approval fingerprint the application computes.
+ *
+ * The seed does not import the real snapshot helpers — it only needs a value
+ * that is present and stable, so that an approved row satisfies the
+ * "approved rows carry a snapshot" constraint. Re-approving through the UI
+ * recomputes it properly.
+ */
+const snapshotOf = (parts: string[]) => `seed:${parts.join('|')}`
 
 async function main() {
-  console.log('🌱 Seeding database...')
+  console.log('🌱 Seeding development fixtures…\n')
 
-  // ── 1. Workspace ──────────────────────────────────────────────────────────
+  // ── Workspaces ────────────────────────────────────────────────────────────
+  // Two tenants, with different timezones: the daily sender threshold resets at
+  // local midnight, so a single-timezone fixture would hide that entirely.
 
-  const workspace = await prisma.workspace.create({
-    data: { name: 'Acme Outreach', slug: 'acme-outreach', plan: Plan.PRO },
+  const northwind = await prisma.workspace.create({
+    data: {
+      name: 'Northwind Outreach',
+      slug: 'northwind-outreach',
+      plan: Plan.PRO,
+      timezone: 'Australia/Sydney',
+    },
   })
-  console.log(`✅ Workspace: ${workspace.name} (${workspace.id})`)
 
-  // ── 2. Users ──────────────────────────────────────────────────────────────
+  const harbourline = await prisma.workspace.create({
+    data: {
+      name: 'Harbourline Partners',
+      slug: 'harbourline-partners',
+      plan: Plan.FREE,
+      timezone: 'UTC',
+    },
+  })
+
+  console.log(`✅ Workspaces: ${northwind.name}, ${harbourline.name}`)
+
+  // ── Users ─────────────────────────────────────────────────────────────────
 
   const [adminHash, userHash] = await Promise.all([
     bcrypt.hash('Admin123!', 12),
     bcrypt.hash('User123!', 12),
   ])
 
-  const admin = await prisma.user.create({
+  const ada = await prisma.user.create({
     data: {
-      email: 'admin@outreach.com',
+      email: 'ada.admin@example.invalid',
       passwordHash: adminHash,
-      name: 'Alex Admin',
+      name: 'Ada Ostrowski',
       role: Role.ADMIN,
-      workspaceId: workspace.id,
+      workspaceId: northwind.id,
+      emailVerified: true,
     },
   })
 
-  const sam = await prisma.user.create({
+  const raf = await prisma.user.create({
     data: {
-      email: 'sam@outreach.com',
+      email: 'raf.rep@example.invalid',
       passwordHash: userHash,
-      name: 'Sam Sender',
+      name: 'Raf Mendel',
       role: Role.USER,
-      workspaceId: workspace.id,
+      workspaceId: northwind.id,
+      emailVerified: true,
     },
   })
 
-  const jordan = await prisma.user.create({
+  const mira = await prisma.user.create({
     data: {
-      email: 'jordan@outreach.com',
+      email: 'mira.rep@example.invalid',
       passwordHash: userHash,
-      name: 'Jordan Rep',
+      name: 'Mira Halvorsen',
       role: Role.USER,
-      workspaceId: workspace.id,
+      workspaceId: northwind.id,
+      emailVerified: true,
     },
   })
 
-  console.log(`✅ Users: ${admin.name}, ${sam.name}, ${jordan.name}`)
-
-  // ── 3. Sender Accounts ────────────────────────────────────────────────────
-
-  const alexAccount = await prisma.senderAccount.create({
+  const bo = await prisma.user.create({
     data: {
-      email: 'alex@acme.com',
-      name: 'Alex Admin',
+      email: 'bo.admin@example.invalid',
+      passwordHash: adminHash,
+      name: 'Bo Ferreira',
+      role: Role.ADMIN,
+      workspaceId: harbourline.id,
+      emailVerified: true,
+    },
+  })
+
+  const sena = await prisma.user.create({
+    data: {
+      email: 'sena.rep@example.invalid',
+      passwordHash: userHash,
+      name: 'Sena Adeyemi',
+      role: Role.USER,
+      workspaceId: harbourline.id,
+      emailVerified: true,
+    },
+  })
+
+  console.log(`✅ Users: 5 (2 admins, 3 members) across 2 workspaces`)
+
+  // ── Sender accounts ───────────────────────────────────────────────────────
+  // `ownerId` is the assignment: a member may only send through a sender
+  // assigned to them. `User.defaultSenderAccountId` is the one picked by
+  // default. Mira deliberately has an assigned sender and no default set, so
+  // the "choose a sender" path is reachable in a seeded database.
+
+  const northwindSender = await prisma.senderAccount.create({
+    data: {
+      email: 'outreach@northwind.example',
+      name: 'Northwind Outreach',
       warmupStatus: WarmupStatus.WARM,
       dailyLimit: 100,
-      dailySent: 45,
-      ownerId: admin.id,
-      workspaceId: workspace.id,
+      dailySent: 2,
+      ownerId: ada.id,
+      workspaceId: northwind.id,
     },
   })
 
-  const samAccount = await prisma.senderAccount.create({
+  const rafSender = await prisma.senderAccount.create({
     data: {
-      email: 'sam@acme.com',
-      name: 'Sam Sender',
-      warmupStatus: WarmupStatus.WARMING,
+      email: 'raf@northwind.example',
+      name: 'Raf Mendel',
+      warmupStatus: WarmupStatus.WARM,
       dailyLimit: 50,
-      dailySent: 22,
-      ownerId: admin.id,
-      workspaceId: workspace.id,
+      dailySent: 3,
+      ownerId: raf.id,
+      workspaceId: northwind.id,
     },
   })
 
-  const outreachAccount = await prisma.senderAccount.create({
+  const miraSender = await prisma.senderAccount.create({
     data: {
-      email: 'outreach@acme.com',
-      name: 'Acme Outreach',
+      email: 'mira@northwind.example',
+      name: 'Mira Halvorsen',
+      warmupStatus: WarmupStatus.WARMING,
+      dailyLimit: 25,
+      dailySent: 0,
+      ownerId: mira.id,
+      workspaceId: northwind.id,
+    },
+  })
+
+  const harbourSender = await prisma.senderAccount.create({
+    data: {
+      email: 'hello@harbourline.example',
+      name: 'Harbourline Partners',
       warmupStatus: WarmupStatus.COLD,
-      dailyLimit: 20,
-      dailySent: 5,
-      ownerId: admin.id,
-      workspaceId: workspace.id,
+      dailyLimit: 25,
+      dailySent: 1,
+      ownerId: sena.id,
+      workspaceId: harbourline.id,
     },
   })
 
-  console.log(`✅ Sender accounts: ${alexAccount.email}, ${samAccount.email}, ${outreachAccount.email}`)
+  await prisma.user.update({
+    where: { id: ada.id },
+    data: { defaultSenderAccountId: northwindSender.id },
+  })
+  await prisma.user.update({
+    where: { id: raf.id },
+    data: { defaultSenderAccountId: rafSender.id },
+  })
+  await prisma.user.update({
+    where: { id: sena.id },
+    data: { defaultSenderAccountId: harbourSender.id },
+  })
 
-  // ── 4. Email Templates ────────────────────────────────────────────────────
+  console.log('✅ Sender accounts: 4 assigned, 3 set as defaults (Mira has none)')
 
-  const initialTemplate = await prisma.emailTemplate.create({
+  // ── Templates ─────────────────────────────────────────────────────────────
+
+  const introTemplate = await prisma.emailTemplate.create({
     data: {
-      name: 'Initial Outreach',
-      subject: 'Quick question about {company}',
-      body: 'Hi {firstName},\n\nI came across {company} and wanted to reach out. Would love to connect.\n\nBest, {senderName}',
+      name: 'Intro — logistics',
+      subject: 'Quick question about {{company}} shipping',
+      body:
+        'Hi {{firstName}},\n\n' +
+        'I work with logistics teams at companies like {{company}} on reducing ' +
+        'per-shipment handling time.\n\n' +
+        'Worth a short conversation?\n\n{{senderName}}',
       variables: ['firstName', 'company', 'senderName'],
-      ownerId: admin.id,
-      workspaceId: workspace.id,
+      ownerId: ada.id,
+      workspaceId: northwind.id,
     },
   })
 
-  const followUpTemplate = await prisma.emailTemplate.create({
+  const nudgeTemplate = await prisma.emailTemplate.create({
     data: {
-      name: 'Follow Up',
-      subject: 'Following up — {company}',
-      body: 'Hey {firstName},\n\nJust checking in on my previous email. Still interested in connecting?\n\nBest, {senderName}',
+      name: 'Follow-up — gentle nudge',
+      subject: 'Re: Quick question about {{company}} shipping',
+      body:
+        'Hi {{firstName}},\n\nBringing this back to the top of your inbox in case ' +
+        'it got buried. Happy to close the loop either way.\n\n{{senderName}}',
       variables: ['firstName', 'company', 'senderName'],
-      ownerId: admin.id,
-      workspaceId: workspace.id,
+      ownerId: raf.id,
+      workspaceId: northwind.id,
     },
   })
 
-  console.log(`✅ Templates: ${initialTemplate.name}, ${followUpTemplate.name}`)
-
-  // ── 5. Leads (12 total) ───────────────────────────────────────────────────
-  //   3 NEW, 3 CONTACTED, 2 REPLIED, 2 MEETING, 2 CLOSED
-  //   2 unsubscribed, phone+linkedin on 6+
-
-  const lead1 = await prisma.lead.create({
+  await prisma.emailTemplate.create({
     data: {
-      firstName: 'John', lastName: 'Smith', email: 'john@techcorp.com',
-      company: 'TechCorp Inc', stage: Stage.NEW,
-      phone: '+1-415-555-0101', linkedinUrl: 'https://linkedin.com/in/johnsmith',
-      ownerId: sam.id, workspaceId: workspace.id,
+      name: 'Partner intro',
+      subject: 'Introduction from Harbourline',
+      body: 'Hello {{firstName}},\n\nA short note about {{company}}.\n\n{{senderName}}',
+      variables: ['firstName', 'company', 'senderName'],
+      ownerId: bo.id,
+      workspaceId: harbourline.id,
     },
   })
 
-  const lead2 = await prisma.lead.create({
+  console.log('✅ Templates: 3')
+
+  // ── Leads ─────────────────────────────────────────────────────────────────
+  //
+  // The point of this block is the tenant rule. `dana.fields@contoso.example`
+  // appears three times:
+  //
+  //   • owned by Raf in Northwind    — allowed
+  //   • owned by Mira in Northwind   — allowed: different members are separate
+  //                                    relationships with separate conversations
+  //   • owned by Sena in Harbourline — allowed: different workspace entirely
+  //
+  // What the unique index forbids is the fourth case — one member owning it
+  // twice — including under a different casing, which is why the first one is
+  // stored with mixed case and a normalized form that differs from it.
+
+  const danaRaf = await prisma.lead.create({
     data: {
-      firstName: 'Emily', lastName: 'Chen', email: 'emily@cloudbase.io',
-      company: 'CloudBase', stage: Stage.NEW,
-      phone: '+1-650-555-0102', linkedinUrl: 'https://linkedin.com/in/emilychen',
-      ownerId: jordan.id, workspaceId: workspace.id,
+      firstName: 'Dana',
+      lastName: 'Fields',
+      email: 'Dana.Fields@Contoso.example',
+      normalizedEmail: normalize('Dana.Fields@Contoso.example'),
+      company: 'Contoso Freight',
+      country: 'Australia',
+      stage: Stage.CONTACTED,
+      score: 72,
+      tags: ['logistics', 'inbound'],
+      lastContact: daysAgo(4),
+      ownerId: raf.id,
+      workspaceId: northwind.id,
     },
   })
 
-  const lead3 = await prisma.lead.create({
+  const danaMira = await prisma.lead.create({
     data: {
-      firstName: 'Marcus', lastName: 'Webb', email: 'marcus@streamlineai.com',
-      company: 'Streamline AI', stage: Stage.NEW,
-      phone: '+1-408-555-0103',
-      unsubscribed: true, unsubscribedAt: daysAgo(5),
-      ownerId: sam.id, workspaceId: workspace.id,
+      firstName: 'Dana',
+      lastName: 'Fields',
+      email: 'dana.fields@contoso.example',
+      normalizedEmail: normalize('dana.fields@contoso.example'),
+      company: 'Contoso Freight',
+      country: 'Australia',
+      stage: Stage.NEW,
+      score: 55,
+      notes: 'Same address as Raf’s lead. Deliberate: separate relationship.',
+      ownerId: mira.id,
+      workspaceId: northwind.id,
     },
   })
 
-  const lead4 = await prisma.lead.create({
+  const omar = await prisma.lead.create({
     data: {
-      firstName: 'Sarah', lastName: 'Miller', email: 'sarah@dataflow.co',
-      company: 'DataFlow', stage: Stage.CONTACTED,
-      phone: '+1-213-555-0104', linkedinUrl: 'https://linkedin.com/in/sarahmiller',
-      ownerId: jordan.id, workspaceId: workspace.id,
+      firstName: 'Omar',
+      lastName: 'Reyes',
+      email: 'omar.reyes@fabrikam.example',
+      normalizedEmail: normalize('omar.reyes@fabrikam.example'),
+      company: 'Fabrikam Logistics',
+      country: 'New Zealand',
+      stage: Stage.REPLIED,
+      score: 88,
+      qualification: LeadQualification.QUALIFIED,
+      repliedAt: daysAgo(2),
+      replyHandled: false,
+      lastContact: daysAgo(6),
+      ownerId: raf.id,
+      workspaceId: northwind.id,
     },
   })
 
-  const lead5 = await prisma.lead.create({
+  const lena = await prisma.lead.create({
     data: {
-      firstName: 'Alex', lastName: 'Torres', email: 'alex@speedupsaas.com',
-      company: 'SpeedUp SaaS', stage: Stage.CONTACTED,
-      unsubscribed: true, unsubscribedAt: daysAgo(3),
-      ownerId: sam.id, workspaceId: workspace.id,
+      firstName: 'Lena',
+      lastName: 'Hart',
+      email: 'lena.hart@tailspin.example',
+      normalizedEmail: normalize('lena.hart@tailspin.example'),
+      company: 'Tailspin Toys',
+      stage: Stage.CONTACTED,
+      score: 40,
+      unsubscribed: true,
+      unsubscribedAt: daysAgo(1),
+      lastContact: daysAgo(5),
+      ownerId: mira.id,
+      workspaceId: northwind.id,
     },
   })
 
-  const lead6 = await prisma.lead.create({
+  const pia = await prisma.lead.create({
     data: {
-      firstName: 'Rachel', lastName: 'Kim', email: 'rachel@buildpro.io',
-      company: 'BuildPro', stage: Stage.CONTACTED,
-      linkedinUrl: 'https://linkedin.com/in/rachelkim',
-      ownerId: jordan.id, workspaceId: workspace.id,
+      firstName: 'Pia',
+      lastName: 'Novak',
+      email: 'pia.novak@adventure.example',
+      normalizedEmail: normalize('pia.novak@adventure.example'),
+      company: 'Adventure Works',
+      stage: Stage.CONTACTED,
+      score: 61,
+      lastContact: daysAgo(1),
+      ownerId: ada.id,
+      workspaceId: northwind.id,
     },
   })
 
-  const lead7 = await prisma.lead.create({
+  const danaSena = await prisma.lead.create({
     data: {
-      firstName: 'David', lastName: 'Park', email: 'david@nextscale.com',
-      company: 'NextScale', stage: Stage.REPLIED,
-      phone: '+1-510-555-0107', linkedinUrl: 'https://linkedin.com/in/davidpark',
-      ownerId: sam.id, workspaceId: workspace.id,
+      firstName: 'Dana',
+      lastName: 'Fields',
+      email: 'dana.fields@contoso.example',
+      normalizedEmail: normalize('dana.fields@contoso.example'),
+      company: 'Contoso Freight',
+      stage: Stage.CONTACTED,
+      score: 50,
+      lastContact: daysAgo(3),
+      ownerId: sena.id,
+      workspaceId: harbourline.id,
     },
   })
 
-  const lead8 = await prisma.lead.create({
+  await prisma.lead.create({
     data: {
-      firstName: 'Lisa', lastName: 'Johnson', email: 'lisa@automatehq.com',
-      company: 'AutomateHQ', stage: Stage.REPLIED,
-      linkedinUrl: 'https://linkedin.com/in/lisajohnson',
-      ownerId: jordan.id, workspaceId: workspace.id,
+      firstName: 'Theo',
+      lastName: 'Lund',
+      email: 'theo.lund@fourthcoffee.example',
+      normalizedEmail: normalize('theo.lund@fourthcoffee.example'),
+      company: 'Fourth Coffee',
+      stage: Stage.NEW,
+      score: 50,
+      ownerId: bo.id,
+      workspaceId: harbourline.id,
     },
   })
 
-  const lead9 = await prisma.lead.create({
+  console.log('✅ Leads: 7 — one normalized address owned by 3 different people')
+
+  // Lena unsubscribed, so her address is suppressed for the whole workspace.
+  await prisma.emailSuppression.create({
     data: {
-      firstName: 'Michael', lastName: 'Brown', email: 'michael@quickdeploy.io',
-      company: 'QuickDeploy', stage: Stage.MEETING,
-      phone: '+1-312-555-0109', linkedinUrl: 'https://linkedin.com/in/michaelbrown',
-      ownerId: sam.id, workspaceId: workspace.id,
+      email: normalize('lena.hart@tailspin.example'),
+      reason: 'unsubscribed',
+      workspaceId: northwind.id,
     },
   })
 
-  const lead10 = await prisma.lead.create({
+  // ── Campaigns ─────────────────────────────────────────────────────────────
+  // Neither is ACTIVE. One has never been reviewed; the other was approved and
+  // then paused, which is the state where an edit must invalidate the approval.
+
+  const draftCampaign = await prisma.campaign.create({
     data: {
-      firstName: 'Priya', lastName: 'Patel', email: 'priya@innovatech.com',
-      company: 'Innovatech', stage: Stage.MEETING,
-      phone: '+1-617-555-0110',
-      ownerId: jordan.id, workspaceId: workspace.id,
-    },
-  })
-
-  const lead11 = await prisma.lead.create({
-    data: {
-      firstName: 'Chris', lastName: 'Davis', email: 'chris@funnelflow.com',
-      company: 'FunnelFlow', stage: Stage.CLOSED,
-      ownerId: sam.id, workspaceId: workspace.id,
-    },
-  })
-
-  const lead12 = await prisma.lead.create({
-    data: {
-      firstName: 'Amy', lastName: 'Wilson', email: 'amy@converge.io',
-      company: 'Converge Systems', stage: Stage.CLOSED,
-      ownerId: jordan.id, workspaceId: workspace.id,
-    },
-  })
-
-  console.log('✅ Leads: 12 created (3 NEW, 3 CONTACTED, 2 REPLIED, 2 MEETING, 2 CLOSED)')
-
-  // ── 6. Campaigns ──────────────────────────────────────────────────────────
-
-  const campaign1 = await prisma.campaign.create({
-    data: {
-      name: 'Q1 SaaS Outreach',
-      subject: 'Quick question about {company}',
-      body: 'Hi {firstName}, I came across {company} and wanted to connect. Best, Alex',
-      status: CampaignStatus.ACTIVE,
-      fromEmail: alexAccount.email,
-      senderAccountId: alexAccount.id,
-      templateId: initialTemplate.id,
-      dailyLimit: 80,
-      followUpDays: 3,
-      ownerId: admin.id,
-      workspaceId: workspace.id,
-    },
-  })
-
-  const campaign2 = await prisma.campaign.create({
-    data: {
-      name: 'Enterprise Follow-Up',
-      subject: 'Following up — {company}',
-      body: 'Hey {firstName}, just checking in on my previous email. Still interested? Best, Sam',
+      name: 'Q3 freight operators',
+      subject: 'Reducing handling time at {{company}}',
+      body: 'Hi {{firstName}},\n\nA short note about handling time.\n\n{{senderName}}',
       status: CampaignStatus.DRAFT,
-      fromEmail: samAccount.email,
-      senderAccountId: samAccount.id,
-      templateId: followUpTemplate.id,
-      dailyLimit: 30,
-      followUpDays: 5,
-      ownerId: admin.id,
-      workspaceId: workspace.id,
+      dailyLimit: 40,
+      followUpDays: 4,
+      fromEmail: northwindSender.email,
+      senderAccountId: northwindSender.id,
+      templateId: introTemplate.id,
+      ownerId: ada.id,
+      workspaceId: northwind.id,
     },
   })
 
-  console.log(`✅ Campaigns: ${campaign1.name} (ACTIVE), ${campaign2.name} (DRAFT)`)
-
-  // ── 7. Campaign Leads ─────────────────────────────────────────────────────
-  //   Campaign 1: 8 leads (2 PENDING, 2 SENT, 2 REPLIED, 1 BOUNCED, 1 UNSUBSCRIBED)
-  //   Campaign 2: 4 leads (all PENDING)
+  const approvedPausedCampaign = await prisma.campaign.create({
+    data: {
+      name: 'Regional carriers — paused',
+      subject: 'Introduction from Northwind',
+      body: 'Hi {{firstName}},\n\nWe work with carriers in your region.\n\n{{senderName}}',
+      status: CampaignStatus.PAUSED,
+      dailyLimit: 25,
+      followUpDays: 3,
+      fromEmail: rafSender.email,
+      senderAccountId: rafSender.id,
+      ownerId: raf.id,
+      workspaceId: northwind.id,
+      sent: 2,
+      opened: 1,
+      replied: 1,
+      // Approved, then paused by a person. An edit from here invalidates the
+      // approval: the snapshot no longer matches the live content.
+      approvedAt: daysAgo(7),
+      approvedById: ada.id,
+      approvedSnapshot: snapshotOf(['Introduction from Northwind', 'v1', rafSender.id]),
+    },
+  })
 
   await prisma.campaignLead.createMany({
     data: [
-      { campaignId: campaign1.id, leadId: lead1.id, status: CampaignLeadStatus.SENT },
-      { campaignId: campaign1.id, leadId: lead2.id, status: CampaignLeadStatus.SENT },
-      { campaignId: campaign1.id, leadId: lead3.id, status: CampaignLeadStatus.UNSUBSCRIBED },
-      { campaignId: campaign1.id, leadId: lead4.id, status: CampaignLeadStatus.REPLIED },
-      { campaignId: campaign1.id, leadId: lead5.id, status: CampaignLeadStatus.BOUNCED },
-      { campaignId: campaign1.id, leadId: lead6.id, status: CampaignLeadStatus.REPLIED },
-      { campaignId: campaign1.id, leadId: lead7.id, status: CampaignLeadStatus.PENDING },
-      { campaignId: campaign1.id, leadId: lead8.id, status: CampaignLeadStatus.PENDING },
-      { campaignId: campaign2.id, leadId: lead9.id, status: CampaignLeadStatus.PENDING },
-      { campaignId: campaign2.id, leadId: lead10.id, status: CampaignLeadStatus.PENDING },
-      { campaignId: campaign2.id, leadId: lead11.id, status: CampaignLeadStatus.PENDING },
-      { campaignId: campaign2.id, leadId: lead12.id, status: CampaignLeadStatus.PENDING },
+      { campaignId: approvedPausedCampaign.id, leadId: danaRaf.id, status: 'SENT' },
+      { campaignId: approvedPausedCampaign.id, leadId: omar.id, status: 'REPLIED' },
+      { campaignId: draftCampaign.id, leadId: pia.id, status: 'PENDING' },
     ],
   })
 
-  console.log('✅ Campaign leads: 8 in Campaign 1, 4 in Campaign 2')
+  await prisma.followUpSequence.createMany({
+    data: [
+      {
+        campaignId: approvedPausedCampaign.id,
+        stepNumber: 1,
+        delayDays: 0,
+        subject: 'Introduction from Northwind',
+        body: 'Hi {{firstName}},\n\nWe work with carriers in your region.\n\n{{senderName}}',
+      },
+      {
+        campaignId: approvedPausedCampaign.id,
+        stepNumber: 2,
+        delayDays: 4,
+        subject: 'Re: Introduction from Northwind',
+        body: 'Hi {{firstName}},\n\nClosing the loop on this.\n\n{{senderName}}',
+      },
+    ],
+  })
 
-  // ── 8. Follow-Up Sequences ────────────────────────────────────────────────
+  console.log('✅ Campaigns: 2 (1 draft/unreviewed, 1 approved then paused)')
 
-  const seq1 = await prisma.followUpSequence.create({
+  // ── Batches ───────────────────────────────────────────────────────────────
+  // A completed batch and a batch the owner paused. Neither can dispatch:
+  // COMPLETED has no pending steps, and PAUSED_BY_USER is never overridden.
+
+  const completedBatch = await prisma.outreachBatch.create({
     data: {
-      campaignId: campaign1.id,
-      stepNumber: 1,
-      delayDays: 3,
-      subject: 'Following up',
-      body: 'Hi {firstName}, just wanted to follow up on my previous email. Would love to hear your thoughts.',
+      name: 'Freight operators — March',
+      state: BatchState.COMPLETED,
+      workspaceId: northwind.id,
+      ownerId: raf.id,
+      createdById: ada.id,
+      senderAccountId: rafSender.id,
+      scheduledAt: daysAgo(9),
+      approvalVersion: 1,
+      approvedAt: daysAgo(9),
+      approvedById: ada.id,
+      approvedSnapshot: snapshotOf(['freight-march', 'v1', rafSender.id]),
     },
   })
 
-  const seq2 = await prisma.followUpSequence.create({
+  const pausedBatch = await prisma.outreachBatch.create({
     data: {
-      campaignId: campaign1.id,
-      stepNumber: 2,
-      delayDays: 7,
-      subject: 'Last check-in',
-      body: 'Hey {firstName}, this will be my last outreach. Happy to connect whenever the time is right.',
+      name: 'Toy distributors — paused by owner',
+      state: BatchState.PAUSED_BY_USER,
+      workspaceId: northwind.id,
+      ownerId: mira.id,
+      createdById: mira.id,
+      senderAccountId: miraSender.id,
+      scheduledAt: daysAgo(3),
+      approvalVersion: 1,
+      approvedAt: daysAgo(3),
+      approvedById: ada.id,
+      approvedSnapshot: snapshotOf(['toy-distributors', 'v1', miraSender.id]),
+      pausedReason: 'PAUSED_BY_USER',
     },
   })
 
-  console.log(`✅ Follow-up sequences: step ${seq1.stepNumber} (${seq1.delayDays}d), step ${seq2.stepNumber} (${seq2.delayDays}d)`)
-
-  // ── 9. Email Logs (10) ────────────────────────────────────────────────────
-
-  await prisma.emailLog.createMany({
+  await prisma.batchStep.createMany({
     data: [
       {
-        to: lead1.email, from: alexAccount.email,
-        subject: 'Quick question about TechCorp Inc', body: 'Hi John...',
-        status: EmailStatus.SENT,
-        leadId: lead1.id, sentById: admin.id,
-        campaignId: campaign1.id, senderAccountId: alexAccount.id,
+        batchId: completedBatch.id,
+        stepNumber: 1,
+        delayDays: 0,
+        templateId: introTemplate.id,
+        subject: 'Quick question about {{company}} shipping',
+        body: 'Hi {{firstName}},\n\nA question about handling time.\n\n{{senderName}}',
       },
       {
-        to: lead2.email, from: alexAccount.email,
-        subject: 'Quick question about CloudBase', body: 'Hi Emily...',
-        status: EmailStatus.OPENED, openedAt: daysAgo(2),
-        leadId: lead2.id, sentById: admin.id,
-        campaignId: campaign1.id, senderAccountId: alexAccount.id,
+        batchId: completedBatch.id,
+        stepNumber: 2,
+        delayDays: 3,
+        templateId: nudgeTemplate.id,
+        subject: 'Re: Quick question about {{company}} shipping',
+        body: 'Hi {{firstName}},\n\nBringing this back up.\n\n{{senderName}}',
       },
       {
-        to: lead4.email, from: alexAccount.email,
-        subject: 'Quick question about DataFlow', body: 'Hi Sarah...',
-        status: EmailStatus.OPENED, openedAt: daysAgo(3),
-        leadId: lead4.id, sentById: sam.id,
-        campaignId: campaign1.id, senderAccountId: alexAccount.id,
+        batchId: completedBatch.id,
+        stepNumber: 3,
+        delayDays: 5,
+        subject: 'Closing the loop, {{firstName}}',
+        body: 'Hi {{firstName}},\n\nLast note from me on this.\n\n{{senderName}}',
       },
       {
-        to: lead6.email, from: alexAccount.email,
-        subject: 'Quick question about BuildPro', body: 'Hi Rachel...',
-        status: EmailStatus.REPLIED, openedAt: daysAgo(4), repliedAt: daysAgo(3),
-        leadId: lead6.id, sentById: sam.id,
-        campaignId: campaign1.id, senderAccountId: alexAccount.id,
+        batchId: pausedBatch.id,
+        stepNumber: 1,
+        delayDays: 0,
+        subject: 'Introduction — {{company}}',
+        body: 'Hi {{firstName}},\n\nA short introduction.\n\n{{senderName}}',
       },
       {
-        to: lead7.email, from: alexAccount.email,
-        subject: 'Quick question about NextScale', body: 'Hi David...',
-        status: EmailStatus.REPLIED, openedAt: daysAgo(5), repliedAt: daysAgo(4),
-        leadId: lead7.id, sentById: sam.id,
-        campaignId: campaign1.id, senderAccountId: alexAccount.id,
-      },
-      {
-        to: lead5.email, from: alexAccount.email,
-        subject: 'Quick question about SpeedUp SaaS', body: 'Hi Alex...',
-        status: EmailStatus.BOUNCED, bouncedAt: daysAgo(1),
-        leadId: lead5.id, sentById: admin.id,
-        campaignId: campaign1.id, senderAccountId: alexAccount.id,
-      },
-      {
-        to: lead3.email, from: samAccount.email,
-        subject: 'Quick question about Streamline AI', body: 'Hi Marcus...',
-        status: EmailStatus.FAILED,
-        leadId: lead3.id, sentById: sam.id,
-        senderAccountId: samAccount.id,
-      },
-      {
-        to: lead9.email, from: samAccount.email,
-        subject: 'Following up — QuickDeploy', body: 'Hey Michael...',
-        status: EmailStatus.SENT,
-        leadId: lead9.id, sentById: jordan.id,
-        senderAccountId: samAccount.id,
-      },
-      {
-        to: lead10.email, from: samAccount.email,
-        subject: 'Quick question about Innovatech', body: 'Hi Priya...',
-        status: EmailStatus.OPENED, openedAt: daysAgo(1),
-        leadId: lead10.id, sentById: jordan.id,
-        senderAccountId: samAccount.id,
-      },
-      {
-        to: lead8.email, from: alexAccount.email,
-        subject: 'Quick question about AutomateHQ', body: 'Hi Lisa...',
-        status: EmailStatus.REPLIED, openedAt: daysAgo(6), repliedAt: daysAgo(5),
-        leadId: lead8.id, sentById: jordan.id,
-        senderAccountId: alexAccount.id,
+        batchId: pausedBatch.id,
+        stepNumber: 2,
+        delayDays: 4,
+        subject: 'Re: Introduction — {{company}}',
+        body: 'Hi {{firstName}},\n\nFollowing up.\n\n{{senderName}}',
       },
     ],
   })
 
-  console.log('✅ Email logs: 10 created (mixed statuses)')
-
-  // ── 10. Follow-Ups (6) ────────────────────────────────────────────────────
-  //   3 done, 3 pending; 2 linked to seq1, 4 standalone
-
-  await prisma.followUp.createMany({
+  await prisma.batchApproval.createMany({
     data: [
       {
-        scheduledAt: daysAgo(4), done: true, completedAt: daysAgo(3),
-        leadId: lead1.id, userId: sam.id, sequenceId: seq1.id,
-        note: 'Sent follow-up — no response yet',
+        batchId: completedBatch.id,
+        version: 1,
+        snapshot: snapshotOf(['freight-march', 'v1', rafSender.id]),
+        sequenceJson: [
+          { stepNumber: 1, delayDays: 0, subject: 'Quick question about {{company}} shipping' },
+          { stepNumber: 2, delayDays: 3, subject: 'Re: Quick question about {{company}} shipping' },
+          { stepNumber: 3, delayDays: 5, subject: 'Closing the loop, {{firstName}}' },
+        ],
+        approvedById: ada.id,
+        approvedAt: daysAgo(9),
       },
       {
-        scheduledAt: daysAgo(3), done: true, completedAt: daysAgo(2),
-        leadId: lead2.id, userId: jordan.id, sequenceId: seq1.id,
-        note: 'Reached out again via LinkedIn',
-      },
-      {
-        scheduledAt: daysAgo(2), done: true, completedAt: daysAgo(1),
-        leadId: lead4.id, userId: jordan.id,
-        note: 'Confirmed meeting time',
-      },
-      {
-        scheduledAt: daysFromNow(1), done: false,
-        leadId: lead7.id, userId: sam.id,
-        note: 'Schedule demo call',
-      },
-      {
-        scheduledAt: daysFromNow(3), done: false,
-        leadId: lead9.id, userId: sam.id,
-        note: 'Send pricing deck',
-      },
-      {
-        scheduledAt: daysFromNow(2), done: false,
-        leadId: lead10.id, userId: jordan.id,
-        note: 'Follow up on proposal',
+        batchId: pausedBatch.id,
+        version: 1,
+        snapshot: snapshotOf(['toy-distributors', 'v1', miraSender.id]),
+        sequenceJson: [
+          { stepNumber: 1, delayDays: 0, subject: 'Introduction — {{company}}' },
+          { stepNumber: 2, delayDays: 4, subject: 'Re: Introduction — {{company}}' },
+        ],
+        approvedById: ada.id,
+        approvedAt: daysAgo(3),
       },
     ],
   })
 
-  console.log('✅ Follow-ups: 6 created (3 done, 3 pending)')
+  const danaRecipient = await prisma.batchRecipient.create({
+    data: {
+      batchId: completedBatch.id,
+      leadId: danaRaf.id,
+      leadEmail: danaRaf.email,
+      leadName: 'Dana Fields',
+      leadCompany: 'Contoso Freight',
+    },
+  })
 
-  // ── 11. Activity Logs (8) ─────────────────────────────────────────────────
+  const omarRecipient = await prisma.batchRecipient.create({
+    data: {
+      batchId: completedBatch.id,
+      leadId: omar.id,
+      leadEmail: omar.email,
+      leadName: 'Omar Reyes',
+      leadCompany: 'Fabrikam Logistics',
+      stopReason: 'LEAD_REPLIED',
+    },
+  })
 
-  await prisma.activityLog.createMany({
+  const danaMiraRecipient = await prisma.batchRecipient.create({
+    data: {
+      batchId: pausedBatch.id,
+      leadId: danaMira.id,
+      leadEmail: danaMira.email,
+      leadName: 'Dana Fields',
+      leadCompany: 'Contoso Freight',
+    },
+  })
+
+  console.log('✅ Batches: 2 (1 completed, 1 paused by its owner), 5 steps, 2 approvals')
+
+  // ── Historical email, with attribution frozen at send time ────────────────
+  //
+  // `sentById` and `ownerId` are recorded here and are never rewritten by a
+  // later reassignment — that is the whole point of storing both. `from` is
+  // stored too, so the record still says who sent it after a sender account is
+  // deleted and `senderAccountId` becomes null.
+
+  const e1 = await prisma.emailLog.create({
+    data: {
+      to: danaRaf.email,
+      from: `"${rafSender.name}" <${rafSender.email}>`,
+      subject: 'Quick question about Contoso Freight shipping',
+      body: 'Hi Dana,\n\nA question about handling time.\n\nRaf Mendel',
+      status: EmailStatus.OPENED,
+      openedAt: daysAgo(8),
+      leadId: danaRaf.id,
+      sentById: raf.id,
+      ownerId: raf.id,
+      workspaceId: northwind.id,
+      senderAccountId: rafSender.id,
+      source: EmailSource.SEQUENCE_INITIAL,
+      batchId: completedBatch.id,
+      batchStepNumber: 1,
+      provider: 'brevo',
+      outcome: SendOutcome.ACCEPTED,
+      providerMessageId: 'seed-brevo-0001',
+      idempotencyKey: `seq:${completedBatch.id}:${danaRecipient.id}:1:v1`,
+      unsubscribeToken: 'seed-unsub-token-0001',
+      createdAt: daysAgo(9),
+    },
+  })
+
+  const e2 = await prisma.emailLog.create({
+    data: {
+      to: danaRaf.email,
+      from: `"${rafSender.name}" <${rafSender.email}>`,
+      subject: 'Re: Quick question about Contoso Freight shipping',
+      body: 'Hi Dana,\n\nBringing this back up.\n\nRaf Mendel',
+      status: EmailStatus.SENT,
+      leadId: danaRaf.id,
+      sentById: raf.id,
+      ownerId: raf.id,
+      workspaceId: northwind.id,
+      senderAccountId: rafSender.id,
+      source: EmailSource.SEQUENCE_FOLLOWUP,
+      batchId: completedBatch.id,
+      batchStepNumber: 2,
+      inReplyToEmailLogId: e1.id,
+      provider: 'brevo',
+      outcome: SendOutcome.ACCEPTED,
+      providerMessageId: 'seed-brevo-0002',
+      idempotencyKey: `seq:${completedBatch.id}:${danaRecipient.id}:2:v1`,
+      unsubscribeToken: 'seed-unsub-token-0002',
+      createdAt: daysAgo(6),
+    },
+  })
+
+  const e3 = await prisma.emailLog.create({
+    data: {
+      to: omar.email,
+      from: `"${rafSender.name}" <${rafSender.email}>`,
+      subject: 'Quick question about Fabrikam Logistics shipping',
+      body: 'Hi Omar,\n\nA question about handling time.\n\nRaf Mendel',
+      status: EmailStatus.REPLIED,
+      repliedAt: daysAgo(2),
+      leadId: omar.id,
+      sentById: raf.id,
+      ownerId: raf.id,
+      workspaceId: northwind.id,
+      senderAccountId: rafSender.id,
+      source: EmailSource.SEQUENCE_INITIAL,
+      batchId: completedBatch.id,
+      batchStepNumber: 1,
+      provider: 'brevo',
+      outcome: SendOutcome.ACCEPTED,
+      providerMessageId: 'seed-brevo-0003',
+      idempotencyKey: `seq:${completedBatch.id}:${omarRecipient.id}:1:v1`,
+      unsubscribeToken: 'seed-unsub-token-0003',
+      createdAt: daysAgo(6),
+    },
+  })
+
+  // An admin sending on a member's behalf. `sentById` and `ownerId` stay with
+  // the member; `actingUserId` records who actually pressed the button.
+  await prisma.emailLog.create({
+    data: {
+      to: lena.email,
+      from: `"${miraSender.name}" <${miraSender.email}>`,
+      subject: 'Introduction — Tailspin Toys',
+      body: 'Hi Lena,\n\nA short introduction.\n\nMira Halvorsen',
+      status: EmailStatus.SENT,
+      leadId: lena.id,
+      sentById: mira.id,
+      ownerId: mira.id,
+      actingUserId: ada.id,
+      workspaceId: northwind.id,
+      senderAccountId: miraSender.id,
+      source: EmailSource.MANUAL,
+      provider: 'resend',
+      outcome: SendOutcome.ACCEPTED,
+      providerMessageId: 'seed-resend-0004',
+      idempotencyKey: `manual:${lena.id}:${ada.id}:seed-0004`,
+      unsubscribeToken: 'seed-unsub-token-0004',
+      createdAt: daysAgo(5),
+    },
+  })
+
+  // The case the reconciliation queue exists for: the provider call did not
+  // complete cleanly, so the message may or may not have been accepted. It is
+  // recorded as UNCERTAIN, it is never retried automatically, and its reserved
+  // capacity stays held — see the SenderDayUsage row below.
+  await prisma.emailLog.create({
+    data: {
+      to: pia.email,
+      from: `"${northwindSender.name}" <${northwindSender.email}>`,
+      subject: 'Reducing handling time at Adventure Works',
+      body: 'Hi Pia,\n\nA short note about handling time.\n\nAda Ostrowski',
+      status: EmailStatus.FAILED,
+      leadId: pia.id,
+      sentById: ada.id,
+      ownerId: ada.id,
+      workspaceId: northwind.id,
+      senderAccountId: northwindSender.id,
+      source: EmailSource.MANUAL,
+      provider: null,
+      outcome: SendOutcome.UNCERTAIN,
+      uncertainAt: daysAgo(1),
+      providerMessageId: null,
+      idempotencyKey: `manual:${pia.id}:${ada.id}:seed-0005`,
+      createdAt: daysAgo(1),
+    },
+  })
+
+  await prisma.emailLog.create({
+    data: {
+      to: danaSena.email,
+      from: `"${harbourSender.name}" <${harbourSender.email}>`,
+      subject: 'Introduction from Harbourline',
+      body: 'Hello Dana,\n\nA short note.\n\nSena Adeyemi',
+      status: EmailStatus.SENT,
+      leadId: danaSena.id,
+      sentById: sena.id,
+      ownerId: sena.id,
+      workspaceId: harbourline.id,
+      senderAccountId: harbourSender.id,
+      source: EmailSource.MANUAL,
+      provider: 'resend',
+      outcome: SendOutcome.ACCEPTED,
+      providerMessageId: 'seed-resend-0006',
+      idempotencyKey: `manual:${danaSena.id}:${sena.id}:seed-0006`,
+      unsubscribeToken: 'seed-unsub-token-0006',
+      createdAt: daysAgo(3),
+    },
+  })
+
+  console.log('✅ Email logs: 6 (1 admin-on-behalf, 1 awaiting reconciliation)')
+
+  // ── Recipient step state ──────────────────────────────────────────────────
+
+  await prisma.batchRecipientStep.createMany({
     data: [
       {
-        action: 'lead_created',
-        description: 'New lead John Smith from TechCorp Inc added to pipeline',
-        userId: sam.id, workspaceId: workspace.id, leadId: lead1.id,
-        createdAt: daysAgo(10),
+        recipientId: danaRecipient.id,
+        stepNumber: 1,
+        state: RecipientStepState.SENT,
+        emailLogId: e1.id,
+        sentAt: daysAgo(9),
+        dueAt: daysAgo(9),
       },
       {
-        action: 'email_sent',
-        description: 'Outreach email sent to emily@cloudbase.io for Q1 SaaS Outreach campaign',
-        userId: admin.id, workspaceId: workspace.id, leadId: lead2.id,
-        createdAt: daysAgo(7),
+        recipientId: danaRecipient.id,
+        stepNumber: 2,
+        state: RecipientStepState.SENT,
+        emailLogId: e2.id,
+        sentAt: daysAgo(6),
+        dueAt: daysAgo(6),
       },
       {
-        action: 'lead_stage_updated',
-        description: 'Lead Sarah Miller moved to CONTACTED stage',
-        userId: jordan.id, workspaceId: workspace.id, leadId: lead4.id,
-        createdAt: daysAgo(6),
+        recipientId: danaRecipient.id,
+        stepNumber: 3,
+        state: RecipientStepState.SKIPPED,
+        stopReason: 'BATCH_COMPLETED',
       },
       {
-        action: 'campaign_started',
-        description: 'Campaign "Q1 SaaS Outreach" activated — 80 emails/day limit',
-        userId: admin.id, workspaceId: workspace.id,
-        createdAt: daysAgo(8),
+        recipientId: omarRecipient.id,
+        stepNumber: 1,
+        state: RecipientStepState.SENT,
+        emailLogId: e3.id,
+        sentAt: daysAgo(6),
+        dueAt: daysAgo(6),
+      },
+      // Answering ends the rest of the sequence: someone who replied should not
+      // keep receiving cold outreach.
+      {
+        recipientId: omarRecipient.id,
+        stepNumber: 2,
+        state: RecipientStepState.SKIPPED,
+        stopReason: 'LEAD_REPLIED',
       },
       {
-        action: 'follow_up_completed',
-        description: 'Follow-up with David Park from NextScale marked complete',
-        userId: sam.id, workspaceId: workspace.id, leadId: lead7.id,
+        recipientId: omarRecipient.id,
+        stepNumber: 3,
+        state: RecipientStepState.SKIPPED,
+        stopReason: 'LEAD_REPLIED',
+      },
+      // The paused batch: step 1 never went out, and its due time is in the
+      // future so a worker would not pick it up even if the batch resumed.
+      {
+        recipientId: danaMiraRecipient.id,
+        stepNumber: 1,
+        state: RecipientStepState.PENDING,
+        dueAt: daysFromNow(3),
+      },
+      { recipientId: danaMiraRecipient.id, stepNumber: 2, state: RecipientStepState.PENDING },
+    ],
+  })
+
+  // ── Replies, from both sources ────────────────────────────────────────────
+  //
+  // A reply is resolved through `emailLogId` — the exact message it answers —
+  // never by matching the recipient address. That is what keeps Raf's and
+  // Mira's conversations with the same address apart.
+
+  await prisma.leadReply.create({
+    data: {
+      workspaceId: northwind.id,
+      leadId: omar.id,
+      emailLogId: e3.id,
+      fromEmail: omar.email,
+      subject: 'Re: Quick question about Fabrikam Logistics shipping',
+      bodyText: 'Interested — can you send times for next week?',
+      receivedAt: daysAgo(2),
+      providerMessageId: 'seed-inbound-0001',
+      source: ReplySource.PROVIDER,
+      handled: false,
+    },
+  })
+
+  // Recorded by a person, from a conversation that happened elsewhere. It has
+  // no provider id, and metrics count it separately from a confirmed reply.
+  await prisma.leadReply.create({
+    data: {
+      workspaceId: northwind.id,
+      leadId: danaRaf.id,
+      emailLogId: e2.id,
+      fromEmail: danaRaf.email,
+      subject: 'Called back',
+      bodyText: 'Spoke on the phone; asked us to follow up after their Q3 close.',
+      receivedAt: daysAgo(4),
+      providerMessageId: null,
+      source: ReplySource.MANUAL,
+      recordedByUserId: raf.id,
+      handled: true,
+      handledAt: daysAgo(4),
+    },
+  })
+
+  console.log('✅ Replies: 2 (1 provider-matched, 1 recorded by a person)')
+
+  // ── Work items — every one terminal ───────────────────────────────────────
+  //
+  // A worker claims rows in PENDING or an expired CLAIMED whose `runAfter` has
+  // passed. Nothing below matches that, by construction. No holder or lease is
+  // set on any of them, which is also what the lease-consistency constraint
+  // requires of a row that is not CLAIMED.
+
+  await prisma.sendWorkItem.createMany({
+    data: [
+      {
+        workspaceId: northwind.id,
+        ownerId: raf.id,
+        leadId: danaRaf.id,
+        senderAccountId: rafSender.id,
+        batchId: completedBatch.id,
+        batchStepNumber: 1,
+        approvalVersion: 1,
+        source: EmailSource.SEQUENCE_INITIAL,
+        subject: 'Quick question about Contoso Freight shipping',
+        body: 'Hi Dana,\n\nA question about handling time.\n\nRaf Mendel',
+        state: WorkItemState.SUCCEEDED,
+        runAfter: daysAgo(9),
+        attempts: 1,
+        emailLogId: e1.id,
+        idempotencyKey: `seq:${completedBatch.id}:${danaRecipient.id}:1:v1`,
+      },
+      {
+        workspaceId: northwind.id,
+        ownerId: raf.id,
+        leadId: omar.id,
+        senderAccountId: rafSender.id,
+        batchId: completedBatch.id,
+        batchStepNumber: 1,
+        approvalVersion: 1,
+        source: EmailSource.SEQUENCE_INITIAL,
+        subject: 'Quick question about Fabrikam Logistics shipping',
+        body: 'Hi Omar,\n\nA question about handling time.\n\nRaf Mendel',
+        state: WorkItemState.SUCCEEDED,
+        runAfter: daysAgo(6),
+        attempts: 1,
+        emailLogId: e3.id,
+        idempotencyKey: `seq:${completedBatch.id}:${omarRecipient.id}:1:v1`,
+      },
+      {
+        workspaceId: northwind.id,
+        ownerId: mira.id,
+        leadId: danaMira.id,
+        senderAccountId: miraSender.id,
+        batchId: pausedBatch.id,
+        batchStepNumber: 1,
+        approvalVersion: 1,
+        source: EmailSource.SEQUENCE_INITIAL,
+        subject: 'Introduction — Contoso Freight',
+        body: 'Hi Dana,\n\nA short introduction.\n\nMira Halvorsen',
+        state: WorkItemState.CANCELLED,
+        runAfter: daysAgo(3),
+        attempts: 0,
+        lastError: 'Batch PAUSED_BY_USER',
+        idempotencyKey: `seq:${pausedBatch.id}:${danaMiraRecipient.id}:1:v1`,
+      },
+    ],
+  })
+
+  console.log('✅ Work items: 3, all terminal — nothing is dispatchable')
+
+  // ── Sender-day counters ───────────────────────────────────────────────────
+  // Ada's row keeps one unit reserved and not accepted: that is the capacity
+  // still held by the uncertain send above, and it is deliberately not
+  // released, because the message may have gone out.
+
+  const today = dayKey(now, northwind.timezone)
+
+  await prisma.senderDayUsage.createMany({
+    data: [
+      {
+        workspaceId: northwind.id,
+        userId: raf.id,
+        senderAccountId: rafSender.id,
+        day: today,
+        reserved: 0,
+        accepted: 3,
+      },
+      {
+        workspaceId: northwind.id,
+        userId: ada.id,
+        senderAccountId: northwindSender.id,
+        day: today,
+        reserved: 1,
+        accepted: 1,
+      },
+    ],
+  })
+
+  // ── Notifications ─────────────────────────────────────────────────────────
+  // Written once per recipient, so read state is genuinely per person: the
+  // admin copy of the reply notice is a separate row from the owner's.
+
+  await prisma.notification.createMany({
+    data: [
+      {
+        workspaceId: northwind.id,
+        userId: raf.id,
+        type: 'LEAD_REPLIED',
+        severity: 'SUCCESS',
+        title: 'Omar Reyes replied',
+        message: 'Fabrikam Logistics answered your first message.',
+        href: `/leads/${omar.id}`,
+        dedupeKey: `reply:${omar.id}:seed`,
+        read: false,
         createdAt: daysAgo(2),
       },
       {
-        action: 'lead_replied',
-        description: 'Rachel Kim from BuildPro replied to outreach email',
-        userId: jordan.id, workspaceId: workspace.id, leadId: lead6.id,
+        workspaceId: northwind.id,
+        userId: ada.id,
+        type: 'LEAD_REPLIED',
+        severity: 'SUCCESS',
+        title: 'Omar Reyes replied',
+        message: 'Fabrikam Logistics answered Raf Mendel’s first message.',
+        href: `/leads/${omar.id}`,
+        actorId: raf.id,
+        actorName: 'Raf Mendel',
+        dedupeKey: `reply:${omar.id}:seed:admin`,
+        read: false,
+        createdAt: daysAgo(2),
+      },
+      {
+        workspaceId: northwind.id,
+        userId: mira.id,
+        type: 'BATCH_PAUSED',
+        severity: 'WARNING',
+        title: 'Toy distributors paused',
+        message: 'You paused this sequence. Nothing further will be sent until you resume it.',
+        href: `/batches/${pausedBatch.id}`,
+        dedupeKey: `batch-paused:${pausedBatch.id}:seed`,
+        read: true,
+        readAt: daysAgo(2),
         createdAt: daysAgo(3),
       },
       {
-        action: 'email_opened',
-        description: 'Emily Chen from CloudBase opened initial outreach email',
-        userId: sam.id, workspaceId: workspace.id, leadId: lead2.id,
-        createdAt: daysAgo(2),
-      },
-      {
-        action: 'campaign_paused',
-        description: 'Campaign "Enterprise Follow-Up" kept in DRAFT pending review',
-        userId: admin.id, workspaceId: workspace.id,
+        workspaceId: harbourline.id,
+        userId: bo.id,
+        type: 'SENDER_WARMUP',
+        severity: 'INFO',
+        title: 'Sender still warming up',
+        message: 'hello@harbourline.example is cold. Keep daily volume low for now.',
+        href: '/sender-accounts',
+        dedupeKey: `warmup:${harbourSender.id}:seed`,
+        read: false,
         createdAt: daysAgo(1),
       },
     ],
   })
 
-  console.log('✅ Activity logs: 8 created')
+  console.log('✅ Notifications: 4 (per-recipient read state)')
 
-  console.log('\n🎉 Seed complete!')
-  console.log(`   Workspace ID : ${workspace.id}`)
-  console.log(`   Admin ID     : ${admin.id}`)
-  console.log(`   Sam ID       : ${sam.id}`)
-  console.log(`   Jordan ID    : ${jordan.id}`)
+  // ── One manual follow-up, deliberately not yet due ────────────────────────
+
+  await prisma.followUp.create({
+    data: {
+      scheduledAt: daysFromNow(5),
+      note: 'Dana asked us to come back after their Q3 close.',
+      done: false,
+      leadId: danaRaf.id,
+      userId: raf.id,
+    },
+  })
+
+  // ── A confirmed import ────────────────────────────────────────────────────
+  // Confirmed, so it is inert: confirmation is claimed with
+  // `WHERE confirmedAt IS NULL`, and this row can never be confirmed again.
+
+  await prisma.leadImportPreview.create({
+    data: {
+      workspaceId: northwind.id,
+      createdById: ada.id,
+      targetOwnerId: raf.id,
+      fileName: 'freight-operators.xlsx',
+      worksheetName: 'Sheet1',
+      fileHash: 'seed-file-hash-0001',
+      mappingJson: { firstName: 'A', lastName: 'B', email: 'C', company: 'D' },
+      rowsJson: [
+        { firstName: 'Dana', lastName: 'Fields', email: 'Dana.Fields@Contoso.example', company: 'Contoso Freight' },
+        { firstName: 'Omar', lastName: 'Reyes', email: 'omar.reyes@fabrikam.example', company: 'Fabrikam Logistics' },
+      ],
+      summaryJson: { total: 2, valid: 2, invalid: 0, duplicates: 0 },
+      confirmedAt: daysAgo(10),
+      importedCount: 2,
+      expiresAt: daysAgo(9),
+    },
+  })
+
+  // ── Activity ──────────────────────────────────────────────────────────────
+
+  await prisma.activityLog.createMany({
+    data: [
+      {
+        action: 'batch_approved',
+        description: 'Ada Ostrowski approved “Freight operators — March” (version 1)',
+        userId: ada.id,
+        workspaceId: northwind.id,
+        createdAt: daysAgo(9),
+      },
+      {
+        action: 'lead_replied',
+        description: 'Omar Reyes from Fabrikam Logistics replied',
+        userId: raf.id,
+        workspaceId: northwind.id,
+        leadId: omar.id,
+        createdAt: daysAgo(2),
+      },
+      {
+        action: 'lead_unsubscribed',
+        description: 'Lena Hart unsubscribed; her address is now suppressed workspace-wide',
+        userId: mira.id,
+        workspaceId: northwind.id,
+        leadId: lena.id,
+        createdAt: daysAgo(1),
+      },
+      {
+        action: 'batch_paused',
+        description: 'Mira Halvorsen paused “Toy distributors”',
+        userId: mira.id,
+        workspaceId: northwind.id,
+        createdAt: daysAgo(3),
+      },
+    ],
+  })
+
+  console.log('\n🎉 Seed complete.\n')
+  console.log('   Sign in with:')
+  console.log('     ada.admin@example.invalid  / Admin123!   (admin, Northwind)')
+  console.log('     raf.rep@example.invalid    / User123!    (member, Northwind)')
+  console.log('     mira.rep@example.invalid   / User123!    (member, no default sender)')
+  console.log('     bo.admin@example.invalid   / Admin123!   (admin, Harbourline)')
+  console.log('     sena.rep@example.invalid   / User123!    (member, Harbourline)')
+  console.log('\n   Nothing in this fixture is dispatchable: no PENDING work is due,')
+  console.log('   no campaign is ACTIVE, and every address is unroutable by RFC.')
 }
 
 main()

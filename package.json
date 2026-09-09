@@ -15,6 +15,9 @@
     "db:push": "node scripts/require-capability.cjs DATABASE_OPERATIONS_ENABLED && prisma db push",
     "db:migrate": "node scripts/require-capability.cjs DATABASE_OPERATIONS_ENABLED && prisma migrate dev",
     "db:studio": "node scripts/require-capability.cjs DATABASE_OPERATIONS_ENABLED && prisma studio",
+    "db:migrate:deploy": "node scripts/require-capability.cjs DATABASE_OPERATIONS_ENABLED && prisma migrate deploy",
+    "db:migrate:status": "node scripts/require-capability.cjs DATABASE_OPERATIONS_ENABLED && prisma migrate status",
+    "db:seed": "node scripts/require-capability.cjs DATABASE_OPERATIONS_ENABLED && node scripts/require-capability.cjs ALLOW_DATABASE_SEED && prisma db seed",
     "postinstall": "prisma generate",
     "test:unit": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --require ./tests/unit/register-aliases.cjs --test \".test-build/tests/unit/*.test.js\""
   },

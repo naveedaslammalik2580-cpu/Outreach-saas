@@ -158,6 +158,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   }
   const renderedSubject = renderTemplate(input.subject, variables)
   const renderedBody = renderTemplate(input.body, variables)
+  const fromHeader = `"${sender.name}" <${sender.email}>`
 
   const unsubscribeToken = crypto.randomBytes(32).toString('hex')
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'
@@ -174,7 +175,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   try {
     providerResult = await dispatchToProvider({
       to: lead.email,
-      from: `"${sender.name}" <${sender.email}>`,
+      from: fromHeader,
       subject: renderedSubject,
       html: htmlBody,
       text: textBody,
@@ -202,6 +203,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       status: 'FAILED',
       outcome: SendOutcome.UNCERTAIN,
       senderAccountId: sender.id,
+      from: fromHeader,
       unsubscribeToken: null,
       providerMessageId: null,
       provider: null,
@@ -226,6 +228,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       status: 'FAILED',
       outcome: SendOutcome.FAILED,
       senderAccountId: sender.id,
+      from: fromHeader,
       unsubscribeToken: null,
       providerMessageId: null,
       provider: providerResult.provider ?? null,
@@ -247,6 +250,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     status: 'SENT',
     outcome: SendOutcome.ACCEPTED,
     senderAccountId: sender.id,
+    from: fromHeader,
     unsubscribeToken,
     providerMessageId: normalizeProviderMessageId(providerResult.providerMessageId),
     provider: providerResult.provider ?? null,
@@ -285,6 +289,10 @@ function writeLog(
     status: 'SENT' | 'FAILED'
     outcome: SendOutcome
     senderAccountId: string
+    /// The literal from-header. Stored because `senderAccountId` is SetNull on
+    /// sender deletion, and a log that no longer says who sent it is not a
+    /// record of anything.
+    from: string
     unsubscribeToken: string | null
     providerMessageId: string | null
     provider: string | null
@@ -294,6 +302,7 @@ function writeLog(
     data: {
       to: fields.to,
       subject: fields.subject,
+      from: fields.from,
       body: fields.body,
       status: fields.status,
       outcome: fields.outcome,

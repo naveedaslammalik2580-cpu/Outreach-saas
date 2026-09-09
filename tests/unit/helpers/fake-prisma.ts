@@ -201,6 +201,14 @@ class FakeModel {
     return this.create({ data: { ...where, ...args['create'] }, select: args['select'] })
   }
 
+  async delete(args: Row): Promise<Row> {
+    const where = this.resolveWhere(args['where'] ?? {})
+    const index = this.rows.findIndex((r) => matches(r, where))
+    if (index === -1) throw new Error(`${this.name}.delete: no row matched`)
+    const [row] = this.rows.splice(index, 1)
+    return project(row as Row, args['select'])
+  }
+
   async deleteMany(args: Row = {}): Promise<{ count: number }> {
     const before = this.rows.length
     this.rows = this.rows.filter((r) => !matches(r, args['where']))
@@ -252,6 +260,7 @@ export interface FakePrisma {
   followUp: FakeModel
   campaign: FakeModel
   emailTemplate: FakeModel
+  activityLog: FakeModel
   $transaction: (arg: unknown) => Promise<unknown>
 }
 
@@ -317,6 +326,7 @@ export function createFakePrisma(): FakePrisma {
     followUp: new FakeModel('followUp'),
     campaign: new FakeModel('campaign'),
     emailTemplate: new FakeModel('emailTemplate'),
+    activityLog: new FakeModel('activityLog'),
   } as unknown as FakePrisma
 
   // Interactive and array transactions both run inline. This models atomicity
