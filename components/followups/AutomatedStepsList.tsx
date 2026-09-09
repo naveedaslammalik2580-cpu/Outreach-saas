@@ -94,7 +94,7 @@ export function AutomatedStepsList() {
             className={`px-3 py-1.5 rounded-lg text-xs font-medium min-h-[32px] transition-colors ${
               filter === f.value
                 ? 'bg-accent/15 text-accent border border-accent/40'
-                : 'text-muted border border-[rgba(255,255,255,0.1)] hover:text-[#f0f0f8]'
+                : 'text-muted border border-border hover:text-ink'
             }`}
           >
             {f.label}
@@ -125,12 +125,12 @@ export function AutomatedStepsList() {
             return (
               <li
                 key={step.id}
-                className="rounded-xl border border-[rgba(255,255,255,0.08)] bg-[#18181f] p-4"
+                className="rounded-xl border border-border bg-bg2 p-4"
               >
                 <div className="flex flex-col lg:flex-row lg:items-start gap-3">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-[#f0f0f8]">{step.leadName}</span>
+                      <span className="font-semibold text-ink">{step.leadName}</span>
                       <Badge variant="neutral" label={`Step ${step.stepNumber} of ${step.totalSteps}`} />
                       <Badge variant={status.tone} label={status.label} />
                     </div>
@@ -139,7 +139,7 @@ export function AutomatedStepsList() {
                       {step.leadCompany} · <span className="font-mono text-accent">{step.leadEmail}</span>
                     </p>
 
-                    <p className="text-sm text-[#c9c9d6] mt-2 truncate">
+                    <p className="text-sm text-ink mt-2 truncate">
                       <span className="text-muted">Subject:</span> {step.subject || '— not written yet —'}
                     </p>
                     {step.bodyPreview && (

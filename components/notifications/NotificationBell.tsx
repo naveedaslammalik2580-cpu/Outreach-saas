@@ -7,8 +7,10 @@
  * copies are separate records, so a member's list can never contain another
  * user's notification.
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import Link from 'next/link'
+import { createPortal } from 'react-dom'
+import { useAnchoredOverlay } from '@/components/ui/useAnchoredOverlay'
 import useSWR from 'swr'
 import { useAuth } from '@/lib/context/auth-context'
 import {
@@ -23,11 +25,13 @@ const PANEL_LIMIT = 8
 
 export function NotificationBell() {
   const { user } = useAuth()
-  const [open, setOpen] = useState(false)
-  const containerRef = useRef<HTMLDivElement>(null)
+  const { open, show, close, triggerRef, panelRef, style } = useAnchoredOverlay(352)
+  const panelId = useId()
+  const [marking, setMarking] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
 
   const { data: countRes, mutate: mutateCount } = useSWR(
-    user ? 'notifications-unread' : null,
+    user ? ['notifications-unread', user.id] : null,
     getUnreadCount,
   )
   const unread = countRes?.data?.count ?? 0
@@ -36,29 +40,12 @@ export function NotificationBell() {
     data: listRes,
     isLoading,
     mutate: mutateList,
-  } = useSWR(user && open ? 'notifications-panel' : null, () =>
+  } = useSWR(user && open ? ['notifications-panel', user.id] : null, () =>
     listNotifications({ limit: PANEL_LIMIT }),
   )
 
   const notifications = listRes?.data?.items ?? []
   const listError = listRes?.error ?? null
-
-  // Close on outside click and on Escape.
-  useEffect(() => {
-    if (!open) return
-    const onPointerDown = (event: MouseEvent) => {
-      if (!containerRef.current?.contains(event.target as Node)) setOpen(false)
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('mousedown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [open])
 
   const handleMarkRead = useCallback(
     async (id: string) => {
@@ -70,24 +57,31 @@ export function NotificationBell() {
   )
 
   const handleMarkAll = useCallback(async () => {
-    await markAllNotificationsRead()
-    void mutateList()
-    void mutateCount()
+    setMarking(true)
+    setActionError(null)
+    try {
+      const result = await markAllNotificationsRead()
+      if (result.error) setActionError(result.error)
+      await Promise.all([mutateList(), mutateCount()])
+    } catch { setActionError('Could not mark notifications read. Try again.') }
+    finally { setMarking(false) }
   }, [mutateList, mutateCount])
 
   if (!user) return null
 
   return (
-    <div className="relative" ref={containerRef}>
+    <div className="relative">
       <button
+        ref={triggerRef}
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => open ? close() : show()}
         aria-label={
           unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'
         }
         aria-expanded={open}
-        aria-haspopup="true"
-        className="relative flex items-center justify-center w-[44px] h-[44px] rounded-lg text-muted hover:text-[#f0f0f8] hover:bg-bg3 transition-colors duration-150"
+        aria-haspopup="dialog"
+        aria-controls={open ? panelId : undefined}
+        className="relative flex items-center justify-center w-[44px] h-[44px] rounded-lg text-muted hover:text-ink hover:bg-bg3 transition-colors duration-150"
       >
         <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
           <path
@@ -109,44 +103,49 @@ export function NotificationBell() {
         )}
       </button>
 
-      {open && (
+      {open && createPortal(
         <div
+          data-transient-overlay
+          ref={panelRef}
+          id={panelId}
+          tabIndex={-1}
+          style={style}
           role="dialog"
           aria-label="Notifications"
-          className="absolute right-0 mt-2 w-[min(22rem,calc(100vw-2rem))] max-h-[70vh] overflow-hidden rounded-xl border border-[#353071] bg-bg2 shadow-2xl z-50 flex flex-col"
+          className="z-notification overflow-hidden rounded-xl border border-border bg-bg2 shadow-xl flex flex-col"
         >
-          <div className="flex items-center justify-between px-4 py-2.5 border-b border-[rgba(255,255,255,0.07)]">
-            <span className="text-[13px] font-bold text-[#F2F1FA]">Notifications</span>
-            {unread > 0 && (
-              <button
+          <div className="flex items-center justify-between shrink-0 gap-2 px-4 py-2.5 border-b border-border">
+            <span className="text-[13px] font-bold text-ink">Notifications</span>
+            <button
                 type="button"
+                disabled={marking || unread === 0}
                 onClick={() => void handleMarkAll()}
                 className="text-[11px] text-accent hover:underline"
               >
-                Mark all read
+                {marking ? 'Marking...' : 'Mark all read'}
               </button>
-            )}
           </div>
 
-          <div className="overflow-y-auto flex-1">
+          {actionError && <p role="alert" className="px-4 text-xs text-danger">{actionError}</p>}
+          <div className="overflow-y-auto min-h-0 flex-1">
             <NotificationList
               notifications={notifications}
               loading={isLoading}
               error={listError}
               onMarkRead={(id) => void handleMarkRead(id)}
-              onNavigate={() => setOpen(false)}
+              onNavigate={close}
               compact
             />
           </div>
 
           <Link
             href="/notifications"
-            onClick={() => setOpen(false)}
-            className="block px-4 py-2.5 text-center text-[11px] text-accent hover:underline border-t border-[rgba(255,255,255,0.07)]"
+            onClick={close}
+            className="block shrink-0 px-4 py-2.5 text-center text-[11px] text-accent hover:underline border-t border-border"
           >
             View all notifications
           </Link>
-        </div>
+        </div>, document.body
       )}
     </div>
   )

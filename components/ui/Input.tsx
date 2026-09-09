@@ -60,12 +60,12 @@ export function Input({
         aria-describedby={errorId}
         className={`
           w-full px-3 py-2.5 rounded-lg text-sm font-sans
-          bg-bg3 text-[#f0f0f8] placeholder-muted
+          bg-bg3 text-ink placeholder-muted
           border outline-none transition-colors duration-150
           disabled:opacity-50 disabled:cursor-not-allowed
           ${error
             ? 'border-danger focus:border-danger'
-            : 'border-[rgba(255,255,255,0.07)] focus:border-accent'
+            : 'border-border focus:border-accent'
           }
         `}
       />

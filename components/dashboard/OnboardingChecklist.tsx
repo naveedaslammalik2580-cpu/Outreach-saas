@@ -34,17 +34,17 @@ export function OnboardingChecklist({ steps }: OnboardingChecklistProps) {
   const pct = Math.round((completedCount / steps.length) * 100)
 
   return (
-    <div className="bg-bg2 border border-[#353071] rounded-card p-5 mb-6">
+    <div className="bg-bg2 border border-border rounded-card p-5 mb-6">
       <div className="flex items-start justify-between mb-3">
         <div>
-          <h2 className="text-sm font-bold text-[#F2F1FA]">Get started with iSkillSpot</h2>
+          <h2 className="text-sm font-bold text-ink">Get started with iSkillSpot</h2>
           <p className="text-xs text-muted mt-0.5">
             {completedCount} of {steps.length} steps complete
           </p>
         </div>
         <button
           onClick={handleDismiss}
-          className="text-muted hover:text-[#f0f0f8] transition-colors text-xl leading-none"
+          className="text-muted hover:text-ink transition-colors text-xl leading-none"
           aria-label="Dismiss"
         >
           ×
@@ -63,21 +63,21 @@ export function OnboardingChecklist({ steps }: OnboardingChecklistProps) {
           const row = (
             <div
               className={`flex items-center gap-3 py-2 px-2 rounded-lg transition-colors ${
-                !step.done && step.href ? 'hover:bg-[rgba(255,255,255,0.04)]' : ''
+                !step.done && step.href ? 'hover:bg-bg3' : ''
               }`}
             >
               <div
                 className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
                   step.done
                     ? 'border-success bg-success/15'
-                    : 'border-[#4A4580]'
+                    : 'border-border2'
                 }`}
               >
                 {step.done && <span className="text-[10px] text-success font-bold">✓</span>}
               </div>
               <span
                 className={`text-sm ${
-                  step.done ? 'line-through text-muted' : 'text-[#F2F1FA]'
+                  step.done ? 'line-through text-muted' : 'text-ink'
                 }`}
               >
                 {step.label}

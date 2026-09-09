@@ -48,8 +48,8 @@ export function BatchRecipients({ batchId }: { batchId: string }) {
           <tr
             className="text-left"
             style={{
-              borderBottom: '1px solid rgba(255,255,255,0.07)',
-              background: 'rgba(255,255,255,0.03)',
+              borderBottom: '1px solid rgb(var(--color-border))',
+              background: 'rgb(var(--color-border))',
             }}
           >
             <th className="px-4 py-2.5 text-muted font-medium">Lead</th>
@@ -61,8 +61,8 @@ export function BatchRecipients({ batchId }: { batchId: string }) {
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.id} style={{ borderTop: '1px solid rgba(255,255,255,0.04)' }}>
-              <td className="px-4 py-2.5 text-[#f0f0f8] whitespace-nowrap">{r.leadName || '—'}</td>
+            <tr key={r.id} style={{ borderTop: '1px solid rgb(var(--color-border))' }}>
+              <td className="px-4 py-2.5 text-ink whitespace-nowrap">{r.leadName || '—'}</td>
               <td className="px-4 py-2.5 font-mono text-accent">{r.leadEmail}</td>
               <td className="px-4 py-2.5 text-muted whitespace-nowrap">{r.leadCompany || '—'}</td>
               <td className="px-4 py-2.5">

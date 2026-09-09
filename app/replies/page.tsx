@@ -22,9 +22,13 @@ import {
 import { QUALIFICATION_META, type LeadQualification } from '@/lib/workflow/types'
 import { useAuth } from '@/lib/context/auth-context'
 import toast from 'react-hot-toast'
+import { getMembers } from '@/lib/client/workspace'
 
 export default function RepliesPage() {
-  const { isAdmin } = useAuth()
+  const { isAdmin, user } = useAuth()
+  const [ownerId, setOwnerId] = useState('')
+  const [handled, setHandled] = useState(false)
+  const { data: members } = useSWR(isAdmin ? ['reply-owners', user?.id] : null, getMembers)
   const [page, setPage] = useState(1)
   const [openConversation, setOpenConversation] = useState<string | null>(null)
   const [replyModal, setReplyModal] = useState<{ open: boolean; lead: Lead | null }>({
@@ -32,8 +36,9 @@ export default function RepliesPage() {
     lead: null,
   })
 
-  const { data, isLoading, error, mutate } = useSWR(['replies', page], () => listReplies(page))
+  const { data, isLoading, error, mutate } = useSWR(user ? ['replies', user.id, page, ownerId, handled] : null, () => listReplies(page, isAdmin ? ownerId : '', handled))
 
+  const loadError = error || data?.error
   const items = data?.data?.items ?? []
   const pagination = data?.data?.pagination
 
@@ -62,23 +67,42 @@ export default function RepliesPage() {
   return (
     <DashboardLayout title="Replies">
       <PageHeader
-        title="Replies needing attention"
-        subtitle={`${pagination?.total ?? 0} unhandled ${pagination?.total === 1 ? 'reply' : 'replies'}. Marking one handled records that you have dealt with it — it never sends anything.`}
+        title={handled ? 'Handled replies' : 'Replies needing attention'}
+        subtitle={`${pagination?.total ?? 0} ${handled ? 'handled' : 'unhandled'} ${pagination?.total === 1 ? 'reply' : 'replies'}. Marking one handled records that you have dealt with it — it never sends anything.`}
       />
 
-      {error && <p className="text-danger text-sm mb-4">Failed to load replies.</p>}
+      <div className="flex gap-2 mb-4" aria-label="Reply status">
+        {[false, true].map((value) => (
+          <button key={String(value)} type="button" aria-pressed={handled === value}
+            className={`px-3 py-2 rounded-lg border text-sm ${handled === value ? 'bg-bg3 border-accent text-accent font-bold underline underline-offset-4' : 'bg-bg2 border-border text-muted'}`}
+            onClick={() => { setHandled(value); setPage(1) }}>
+            {value ? 'Handled' : 'Needs attention'}
+          </button>
+        ))}
+      </div>
+      {isAdmin && (
+        <label className="block text-sm text-muted mb-4">
+          Responsible user
+          <select className="ml-3 rounded-lg border border-border bg-bg2 text-ink p-2"
+            value={ownerId} onChange={(event) => { setOwnerId(event.target.value); setPage(1) }}>
+            <option value="">All workspace users</option>
+            {members?.data?.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
+          </select>
+        </label>
+      )}
+      {loadError && <p className="text-danger text-sm mb-4">Failed to load replies.</p>}
 
-      {!isLoading && !error && items.length === 0 ? (
+      {!isLoading && !loadError && items.length === 0 ? (
         <EmptyState
           icon="✅"
-          title="You're all caught up"
-          description="No replies waiting for attention. A new reply puts its lead back in this list, even if an earlier one was handled."
+          title={handled ? 'No handled replies' : "You're all caught up"}
+          description={handled ? 'Replies you mark handled appear here. Reopen one to return it to the attention queue.' : 'No replies waiting for attention. A new reply puts its lead back in this list, even if an earlier one was handled.'}
         />
       ) : (
         <div className="flex flex-col gap-3">
           {isLoading
             ? Array.from({ length: 5 }).map((_, i) => (
-                <div key={i} className="h-20 rounded-xl bg-[#18181f] animate-pulse" />
+                <div key={i} className="h-20 rounded-xl bg-bg2 animate-pulse" />
               ))
             : items.map((lead) => (
                 <ReplyCard
@@ -115,6 +139,8 @@ export default function RepliesPage() {
           isOpen={replyModal.open}
           onClose={() => setReplyModal({ open: false, lead: null })}
           lead={replyModal.lead}
+          ownerName={replyModal.lead.owner?.name}
+          showConversation
           onSuccess={() => void mutate()}
         />
       )}
@@ -151,12 +177,12 @@ function ReplyCard({
 
   return (
     <div className="rounded-xl border border-[rgba(16,185,129,0.25)] hover:border-[rgba(16,185,129,0.45)] transition-colors overflow-hidden">
-      <div className="flex flex-col sm:flex-row items-start gap-4 p-4 bg-[#18181f]">
-        <div className="w-1 self-stretch rounded-full bg-[#10b981] flex-shrink-0 mt-0.5" aria-hidden="true" />
+      <div className="flex flex-col sm:flex-row items-start gap-4 p-4 bg-bg2">
+        <div className="w-1 self-stretch rounded-full bg-success flex-shrink-0 mt-0.5" aria-hidden="true" />
 
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-semibold text-[#f0f0f8]">
+            <span className="font-semibold text-ink">
               {lead.firstName} {lead.lastName}
             </span>
             {/* Every lead in this list has replied, so a "Replied" badge on each
@@ -170,6 +196,7 @@ function ReplyCard({
             {lead.replyHandled && <Badge variant="neutral" label="Handled" />}
             {repliedAgo && <span className="text-xs text-muted">{repliedAgo}</span>}
           </div>
+          {isAdmin && <p className="text-xs text-muted mt-1">Owner: {lead.owner?.name ?? lead.ownerId}</p>}
           <p className="text-sm text-muted mt-0.5 truncate">
             {lead.company} · <span className="font-mono text-accent">{lead.email}</span>
           </p>
@@ -192,7 +219,7 @@ function ReplyCard({
             id={`qual-${lead.id}`}
             value={qualification}
             onChange={(e) => onQualify(e.target.value as LeadQualification)}
-            className="rounded-lg bg-[#12121a] border border-[rgba(255,255,255,0.12)] text-[#f0f0f8] px-2 py-1.5 text-xs outline-none focus:border-accent min-h-[32px]"
+            className="rounded-lg bg-bg2 border border-border text-ink px-2 py-1.5 text-xs outline-none focus:border-accent min-h-[32px]"
           >
             <option value="NOT_ASSESSED">Not assessed</option>
             <option value="QUALIFIED">Qualified</option>
@@ -212,15 +239,8 @@ function ReplyCard({
       </div>
 
       {conversationOpen && (
-        <div className="border-t border-[rgba(16,185,129,0.15)] bg-[#0f0f16] px-4 py-4">
-          {isAdmin ? (
-            <LeadReplyPanel leadId={lead.id} />
-          ) : (
-            <p className="text-xs text-muted">
-              Reply contents are visible to workspace admins. You can still reply, qualify and mark
-              this handled.
-            </p>
-          )}
+        <div className="border-t border-[rgba(16,185,129,0.15)] bg-bg3 px-4 py-4">
+          <LeadReplyPanel leadId={lead.id} />
         </div>
       )}
     </div>

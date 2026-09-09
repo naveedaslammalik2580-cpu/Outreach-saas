@@ -264,12 +264,13 @@ export async function getRepliesPage(
   ownerId: string | null,
   skip: number,
   take: number,
+  handled = false,
 ) {
   try {
     const where = {
       workspaceId,
       repliedAt: { not: null },
-      replyHandled: false,
+      replyHandled: handled,
       ...(ownerId && { ownerId }),
     }
     const [items, total] = await Promise.all([

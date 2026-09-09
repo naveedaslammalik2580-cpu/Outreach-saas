@@ -30,7 +30,7 @@ interface Props {
 const EDITABLE = new Set(['DRAFT', 'READY_FOR_REVIEW'])
 
 const FIELD =
-  'w-full rounded-lg bg-[#18181f] border border-[rgba(255,255,255,0.1)] text-[#f0f0f8] px-3 py-2 text-sm outline-none focus:border-accent'
+  'w-full rounded-lg bg-bg2 border border-border text-ink px-3 py-2 text-sm outline-none focus:border-accent'
 
 export function AddToBatchModal({
   isOpen,
@@ -112,7 +112,7 @@ export function AddToBatchModal({
           <fieldset className="space-y-3">
             <legend className="sr-only">Choose where these leads go</legend>
 
-            <label className="flex items-start gap-2 text-sm text-[#f0f0f8]">
+            <label className="flex items-start gap-2 text-sm text-ink">
               <input
                 type="radio"
                 name="batch-target"
@@ -133,7 +133,7 @@ export function AddToBatchModal({
               </span>
             </label>
 
-            <label className="flex items-start gap-2 text-sm text-[#f0f0f8]">
+            <label className="flex items-start gap-2 text-sm text-ink">
               <input
                 type="radio"
                 name="batch-target"
@@ -170,7 +170,7 @@ export function AddToBatchModal({
         )}
 
         {error && (
-          <div role="alert" className="rounded-lg bg-[rgba(239,68,68,0.08)] border border-[rgba(239,68,68,0.25)] px-3 py-2 text-xs text-[#f87171]">
+          <div role="alert" className="rounded-lg bg-[rgba(239,68,68,0.08)] border border-[rgba(239,68,68,0.25)] px-3 py-2 text-xs text-danger">
             {error}
           </div>
         )}

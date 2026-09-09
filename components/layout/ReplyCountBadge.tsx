@@ -12,7 +12,7 @@ export function ReplyCountBadge() {
   if (count === 0) return null
 
   return (
-    <span className="ml-auto inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold bg-[#10b981] text-white leading-none">
+    <span className="ml-auto inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold bg-success text-white leading-none">
       {count > 99 ? '99+' : count}
     </span>
   )

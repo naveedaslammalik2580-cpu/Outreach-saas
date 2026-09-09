@@ -49,12 +49,12 @@ export async function createLeadReplyIdempotent(
 
 /**
  * Fetch all stored reply bodies for a given lead, newest first.
- * Call only from ADMIN-gated routes.
+ * Call only after workspace and lead ownership authorization.
  */
-export async function getLeadReplies(leadId: string): Promise<LeadReplyRow[]> {
+export async function getLeadReplies(leadId: string, workspaceId: string): Promise<LeadReplyRow[]> {
   try {
     return await prisma.leadReply.findMany({
-      where: { leadId },
+      where: { leadId, workspaceId },
       orderBy: { receivedAt: 'desc' },
       select: {
         id: true,
@@ -67,6 +67,6 @@ export async function getLeadReplies(leadId: string): Promise<LeadReplyRow[]> {
     })
   } catch (err) {
     console.error('[leadReplies:getLeadReplies]', err)
-    return []
+    throw err
   }
 }

@@ -24,13 +24,12 @@ import { getMemberSenders } from '@/lib/client/workspace'
 import { PAUSABLE_BATCH_STATES, TERMINAL_BATCH_STATES } from '@/lib/workflow/types'
 
 const SELECT_STYLE: React.CSSProperties = {
-  background: '#18181f',
-  border: '1px solid rgba(255,255,255,0.1)',
-  color: '#f0f0f8',
+  background: 'rgb(var(--color-bg2))',
+  border: '1px solid rgb(var(--color-border))',
+  color: 'rgb(var(--color-ink))',
   borderRadius: '0.5rem',
   padding: '0.45rem 0.6rem',
   fontSize: '12px',
-  outline: 'none',
   width: '100%',
   cursor: 'pointer',
 }
@@ -73,9 +72,9 @@ export function BatchControls({
   const terminal = TERMINAL_BATCH_STATES.includes(batch.state)
 
   return (
-    <div className="rounded-xl border border-[rgba(255,255,255,0.07)] bg-bg2 p-4 space-y-4">
+    <div className="rounded-xl border border-border bg-bg2 p-4 space-y-4">
       <div>
-        <h2 className="text-[13px] font-bold text-[#F2F1FA]">Sending controls</h2>
+        <h2 className="text-[13px] font-bold text-ink">Sending controls</h2>
         <p className="text-[11px] text-muted mt-1 leading-relaxed">
           {batch.stateDescription}
         </p>
@@ -83,7 +82,7 @@ export function BatchControls({
 
       {/* Daily sender usage */}
       {batch.senderAccountId && (
-        <div className="rounded-lg border border-[rgba(255,255,255,0.07)] p-3">
+        <div className="rounded-lg border border-border p-3">
           <div className="flex items-center justify-between text-[11px] mb-1.5">
             <span className="text-muted">
               {batch.senderName ?? 'Sender'} · today
@@ -92,7 +91,7 @@ export function BatchControls({
               className={
                 batch.dailySuccessCount >= batch.dailyThreshold
                   ? 'text-danger font-semibold'
-                  : 'text-[#f0f0f8]'
+                  : 'text-ink'
               }
             >
               {batch.dailySuccessCount} / {batch.dailyThreshold}
@@ -100,7 +99,7 @@ export function BatchControls({
           </div>
           <div
             className="h-1.5 rounded-full overflow-hidden"
-            style={{ background: 'rgba(255,255,255,0.08)' }}
+            style={{ background: 'rgb(var(--color-border))' }}
             role="progressbar"
             aria-valuenow={batch.dailySuccessCount}
             aria-valuemin={0}
@@ -112,7 +111,7 @@ export function BatchControls({
                 width: `${Math.min(100, (batch.dailySuccessCount / batch.dailyThreshold) * 100)}%`,
                 height: '100%',
                 background:
-                  batch.dailySuccessCount >= batch.dailyThreshold ? '#ef4444' : '#4f8ef7',
+                  batch.dailySuccessCount >= batch.dailyThreshold ? 'rgb(var(--color-danger))' : 'rgb(var(--color-accent))',
               }}
             />
           </div>

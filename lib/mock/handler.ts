@@ -307,13 +307,18 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
   if (!me) return unauthorized()
 
   // A member only ever sees replies to their own leads.
-  const repliesQueue = () =>
+  const repliesQueue = (handled = false) =>
     visibleTo(db.leads, (l) => l.ownerId).filter(
-      (l) => Boolean(l.repliedAt) && !l.replyHandled,
+      (l) => Boolean(l.repliedAt) && Boolean(l.replyHandled) === handled,
     )
 
   if (path === '/api/leads/replies' && method === 'GET') {
-    return ok(paginate(repliesQueue(), intParam(params, 'page', 1), intParam(params, 'limit', 20)))
+    const ownerId = params.get('ownerId')
+    if (ownerId && !isAdmin() && ownerId !== me.id) return forbidden()
+    if (ownerId && !workspaceMemberIds(me.workspaceId).has(ownerId)) return notFound('Member')
+    const items = repliesQueue(params.get('handled') === 'true').filter((lead) => !ownerId || lead.ownerId === ownerId)
+      .map((lead) => ({ ...lead, owner: { name: db.users.find((u) => u.id === lead.ownerId)?.name ?? 'Unknown owner' } }))
+    return ok(paginate(items, intParam(params, 'page', 1), intParam(params, 'limit', 20)))
   }
 
   if (path === '/api/leads/replies/count' && method === 'GET') {
@@ -566,8 +571,7 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
     }
 
     if (action === 'replies' && method === 'GET') {
-      // Matches the real route: stored reply bodies are admin-only.
-      if (!isAdmin()) return forbidden()
+      // findOwned above enforces USER ownership and ADMIN workspace access.
       const owner = db.users.find((u) => u.id === lead.ownerId)
       return ok(
         db.replies

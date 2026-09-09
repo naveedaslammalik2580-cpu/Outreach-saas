@@ -19,7 +19,6 @@ import { Spinner } from '@/components/ui/Spinner'
 import { getLead, updateLead, unsubscribeLead } from '@/lib/client/leads'
 import { listEmails } from '@/lib/client/emails'
 import { LeadReplyPanel } from '@/components/leads/LeadReplyPanel'
-import { useAuth } from '@/lib/context/auth-context'
 import toast from 'react-hot-toast'
 
 const STAGES = ['NEW', 'CONTACTED', 'REPLIED', 'MEETING', 'CLOSED']
@@ -42,7 +41,6 @@ const emailStatusBadge = (status: string) => {
 export default function LeadDetailPage() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
-  const { isAdmin } = useAuth()
   const [confirmUnsubscribe, setConfirmUnsubscribe] = useState(false)
   const [batchOpen, setBatchOpen] = useState(false)
   const [sendOpen, setSendOpen] = useState(false)
@@ -172,8 +170,8 @@ export default function LeadDetailPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
-          <div className="bg-[#111118] border border-[rgba(255,255,255,0.07)] rounded-card p-6">
-            <h2 className="text-sm font-bold text-[#f0f0f8] mb-4">Lead Info</h2>
+          <div className="bg-bg2 border border-border rounded-card p-6">
+            <h2 className="text-sm font-bold text-ink mb-4">Lead Info</h2>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
               {[
                 ['Email', <span key="e" className="text-accent font-mono text-xs">{lead.email}</span>],
@@ -193,23 +191,23 @@ export default function LeadDetailPage() {
               ].map(([label, val]) => (
                 <div key={String(label)}>
                   <dt className="text-[11px] text-muted uppercase tracking-wider mb-0.5">{label}</dt>
-                  <dd className="text-[#f0f0f8]">{val}</dd>
+                  <dd className="text-ink">{val}</dd>
                 </div>
               ))}
             </dl>
             {lead.notes && (
-              <div className="mt-4 pt-4 border-t border-[rgba(255,255,255,0.07)]">
+              <div className="mt-4 pt-4 border-t border-border">
                 <p className="text-[11px] text-muted uppercase tracking-wider mb-1">Notes</p>
-                <p className="text-sm text-[#f0f0f8]">{lead.notes}</p>
+                <p className="text-sm text-ink">{lead.notes}</p>
               </div>
             )}
           </div>
 
-          {/* Admin-only reply content panel — only rendered + fetched for admins */}
-          {isAdmin && <LeadReplyPanel leadId={id} />}
+          {/* Reply content is authorized for lead owners and workspace admins. */}
+          <LeadReplyPanel leadId={id} />
 
-          <div className="bg-[#111118] border border-[rgba(255,255,255,0.07)] rounded-card p-6">
-            <h2 className="text-sm font-bold text-[#f0f0f8] mb-4">Email History ({emails.length})</h2>
+          <div className="bg-bg2 border border-border rounded-card p-6">
+            <h2 className="text-sm font-bold text-ink mb-4">Email History ({emails.length})</h2>
             {emails.length === 0 ? (
               <p className="text-muted text-sm">No emails sent to this lead.</p>
             ) : (
@@ -224,8 +222,8 @@ export default function LeadDetailPage() {
                   </thead>
                   <tbody>
                     {emails.map((e) => (
-                      <tr key={e.id} className="border-t border-[rgba(255,255,255,0.05)]">
-                        <td className="py-2.5 pr-4 text-[#f0f0f8] truncate max-w-[260px]">{e.subject}</td>
+                      <tr key={e.id} className="border-t border-border">
+                        <td className="py-2.5 pr-4 text-ink truncate max-w-[260px]">{e.subject}</td>
                         <td className="py-2.5 pr-4">{emailStatusBadge(e.status)}</td>
                         <td className="py-2.5 text-muted text-xs font-mono">
                           {format(new Date(e.createdAt), 'MMM d, HH:mm')}
@@ -240,20 +238,20 @@ export default function LeadDetailPage() {
         </div>
 
         <div className="space-y-4">
-          <div className="bg-[#111118] border border-[rgba(255,255,255,0.07)] rounded-card p-5">
+          <div className="bg-bg2 border border-border rounded-card p-5">
             <h3 className="text-xs font-bold text-muted uppercase tracking-wider mb-3">Update Stage</h3>
             <select
               value={lead.stage}
               onChange={(e) => void handleStageChange(e.target.value)}
               disabled={updatingStage || lead.unsubscribed}
-              className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg3 border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent disabled:opacity-50"
+              className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg3 border border-border text-ink outline-none focus:border-accent disabled:opacity-50"
             >
               {STAGES.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
           </div>
 
           {!lead.unsubscribed && (
-            <div className="bg-[#111118] border border-[rgba(255,255,255,0.07)] rounded-card p-5">
+            <div className="bg-bg2 border border-border rounded-card p-5">
               <h3 className="text-xs font-bold text-muted uppercase tracking-wider mb-3">Actions</h3>
               <Button
                 variant="danger"
@@ -270,7 +268,7 @@ export default function LeadDetailPage() {
 
       <Modal isOpen={confirmUnsubscribe} onClose={() => setConfirmUnsubscribe(false)} title="Confirm Unsubscribe" size="sm">
         <p className="text-sm text-muted mb-6">
-          This will mark <strong className="text-[#f0f0f8]">{lead.email}</strong> as unsubscribed. No more emails will be sent to this lead.
+          This will mark <strong className="text-ink">{lead.email}</strong> as unsubscribed. No more emails will be sent to this lead.
         </p>
         <div className="flex gap-3">
           <Button variant="ghost" onClick={() => setConfirmUnsubscribe(false)} className="flex-1">Cancel</Button>

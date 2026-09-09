@@ -22,7 +22,7 @@ interface Props {
 }
 
 const FIELD =
-  'w-full rounded-lg bg-[#18181f] border border-[rgba(255,255,255,0.1)] text-[#f0f0f8] px-3 py-2 text-sm outline-none focus:border-accent'
+  'w-full rounded-lg bg-bg2 border border-border text-ink px-3 py-2 text-sm outline-none focus:border-accent'
 
 export function RecordExternalReplyModal({ isOpen, onClose, lead, onSuccess }: Props) {
   const [bodyText, setBodyText] = useState('')
@@ -52,7 +52,7 @@ export function RecordExternalReplyModal({ isOpen, onClose, lead, onSuccess }: P
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Record an external reply" size="md">
       <div className="space-y-4">
-        <p className="rounded-lg bg-[rgba(245,158,11,0.08)] border border-[rgba(245,158,11,0.25)] px-3 py-2 text-xs text-[#fbbf24]">
+        <p className="rounded-lg bg-[rgba(245,158,11,0.08)] border border-[rgba(245,158,11,0.25)] px-3 py-2 text-xs text-warning">
           This is a manual note, not a provider-confirmed email. It is stored as recorded by you,
           and it will stop any remaining automated steps for {lead.firstName}.
         </p>
@@ -85,7 +85,7 @@ export function RecordExternalReplyModal({ isOpen, onClose, lead, onSuccess }: P
         </div>
 
         {error && (
-          <div role="alert" className="rounded-lg bg-[rgba(239,68,68,0.08)] border border-[rgba(239,68,68,0.25)] px-3 py-2 text-xs text-[#f87171]">
+          <div role="alert" className="rounded-lg bg-[rgba(239,68,68,0.08)] border border-[rgba(239,68,68,0.25)] px-3 py-2 text-xs text-danger">
             {error}
           </div>
         )}

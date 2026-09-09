@@ -29,7 +29,7 @@ export function UncertainSends() {
   return (
     <section aria-labelledby="uncertain-heading" className="space-y-4">
       <div>
-        <h2 id="uncertain-heading" className="text-lg font-bold text-[#F2F1FA]">
+        <h2 id="uncertain-heading" className="text-lg font-bold text-ink">
           Awaiting reconciliation
         </h2>
         <p className="text-sm text-muted mt-1">
@@ -44,7 +44,7 @@ export function UncertainSends() {
         style={{
           background: 'rgba(245,158,11,0.08)',
           border: '1px solid rgba(245,158,11,0.22)',
-          color: '#f59e0b',
+          color: 'rgb(var(--color-warning))',
         }}
       >
         <p className="font-semibold mb-1.5">How to resolve one</p>
@@ -92,7 +92,7 @@ export function UncertainSends() {
       )}
 
       {!isLoading && !failed && items.length > 0 && (
-        <div className="overflow-x-auto rounded-lg border border-[rgba(255,255,255,0.07)]">
+        <div className="overflow-x-auto rounded-lg border border-border">
           <table className="w-full text-xs">
             <caption className="sr-only">
               Sends whose provider outcome is unknown, awaiting manual reconciliation
@@ -100,7 +100,7 @@ export function UncertainSends() {
             <thead>
               <tr
                 className="text-left"
-                style={{ background: 'rgba(255,255,255,0.03)' }}
+                style={{ background: 'rgb(var(--color-border))' }}
               >
                 <th scope="col" className="px-3 py-2 text-muted font-medium">Lead</th>
                 <th scope="col" className="px-3 py-2 text-muted font-medium">Owner</th>
@@ -112,15 +112,15 @@ export function UncertainSends() {
             </thead>
             <tbody>
               {items.map((row) => (
-                <tr key={row.id} className="border-t border-[rgba(255,255,255,0.05)] align-top">
+                <tr key={row.id} className="border-t border-border align-top">
                   <td className="px-3 py-2.5">
-                    <span className="text-[#f0f0f8]">{row.leadName ?? '—'}</span>
+                    <span className="text-ink">{row.leadName ?? '—'}</span>
                     <span className="block text-accent font-mono text-[11px]">{row.to}</span>
                     {row.leadCompany && (
                       <span className="block text-muted text-[11px]">{row.leadCompany}</span>
                     )}
                   </td>
-                  <td className="px-3 py-2.5 text-[#f0f0f8]">
+                  <td className="px-3 py-2.5 text-ink">
                     {row.ownerName ?? '—'}
                     {row.actingUserName && row.actingUserName !== row.ownerName && (
                       <span className="block text-muted text-[11px]">
@@ -128,7 +128,7 @@ export function UncertainSends() {
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-2.5 text-[#f0f0f8]">
+                  <td className="px-3 py-2.5 text-ink">
                     {row.senderName ?? '—'}
                     {row.senderEmail && (
                       <span className="block text-muted text-[11px] font-mono">

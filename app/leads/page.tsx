@@ -131,7 +131,7 @@ export default function LeadsPage() {
           {/* The stage column already shows REPLIED, so repeating it here would
               be noise. What the list cannot show is that it still needs a human. */}
           {needsAttention && (
-            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-[rgba(16,185,129,0.15)] text-[#10b981] border border-[rgba(16,185,129,0.3)] uppercase tracking-wide">
+            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-[rgba(16,185,129,0.15)] text-success border border-[rgba(16,185,129,0.3)] uppercase tracking-wide">
               Needs attention
             </span>
           )}
@@ -267,13 +267,13 @@ export default function LeadsPage() {
           value={search}
           onChange={(e) => { setSearch(e.target.value); setPage(1) }}
           aria-label="Search leads"
-          className="flex-1 px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] placeholder-muted outline-none focus:border-accent min-h-[44px] md:min-h-0"
+          className="flex-1 px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink placeholder-muted outline-none focus:border-accent min-h-[44px] md:min-h-0"
         />
         <select
           aria-label="Filter leads by stage"
           value={stageFilter}
           onChange={(e) => { setStageFilter(e.target.value); setPage(1) }}
-          className="px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent cursor-pointer min-h-[44px] md:min-h-0"
+          className="px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink outline-none focus:border-accent cursor-pointer min-h-[44px] md:min-h-0"
         >
           <option value="">All Stages</option>
           {STAGES.map((s) => <option key={s} value={s}>{s}</option>)}
@@ -355,7 +355,7 @@ export default function LeadsPage() {
               id="lead-stage"
               value={form.stage}
               onChange={(e) => setForm((f) => ({ ...f, stage: e.target.value }))}
-              className="w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent"
+              className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink outline-none focus:border-accent"
             >
               {STAGES.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
@@ -367,7 +367,7 @@ export default function LeadsPage() {
               value={form.notes}
               onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
               rows={3}
-              className="w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] placeholder-muted outline-none focus:border-accent resize-y"
+              className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink placeholder-muted outline-none focus:border-accent resize-y"
             />
           </div>
           <div className="flex gap-3 pt-2">

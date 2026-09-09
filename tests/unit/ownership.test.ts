@@ -242,7 +242,6 @@ test("another user's records read as 404, not 403, so existence stays private", 
 
 test('admin-only endpoints answer 403 for members', () => {
   reset('user')
-  assert.equal(req('GET', `/api/leads/${leadsOf(IDS.user)[0]!.id}/replies`).status, 403)
   assert.equal(req('PATCH', '/api/workspace/plan', { plan: 'FREE' }).status, 403)
   assert.equal(
     req('POST', '/api/workspace/members', { name: 'x', email: 'x@example.com', password: 'password123' }).status,
@@ -312,4 +311,39 @@ test('every protected collection refuses an anonymous caller', () => {
   ]) {
     assert.equal(req('GET', path).status, 401, path)
   }
+})
+
+
+test('reply bodies are readable by their owner, private to other users, and workspace-scoped for admins', () => {
+  reset('user')
+  const own = leadsOf(IDS.user).find((lead) => getDb().replies.some((reply) => reply.leadId === lead.id))!
+  assert.ok(own, 'fixture includes a member reply')
+  const bodies = data(req('GET', `/api/leads/${own.id}/replies`)) as any[]
+  assert.ok(bodies.length > 0)
+  assert.ok(bodies.every((reply) => reply.leadId === own.id))
+  const other = leadsOf(IDS.admin)[0]!
+  assert.equal(req('GET', `/api/leads/${other.id}/replies`).status, 404)
+  assert.equal(req('GET', '/api/leads/lead_other_0001/replies').status, 404)
+  assert.equal(req('GET', `/api/leads/replies?ownerId=${IDS.admin}`).status, 403)
+  reset('admin')
+  assert.equal(req('GET', `/api/leads/${own.id}/replies`).status, 200)
+  assert.equal(req('GET', '/api/leads/lead_other_0001/replies').status, 404)
+  const queue = data(req('GET', '/api/leads/replies?limit=50')).items as any[]
+  assert.ok(queue.some((lead) => lead.ownerId === IDS.user))
+  assert.ok(queue.every((lead) => lead.workspaceId === own.workspaceId && lead.owner.name))
+  const filtered = data(req('GET', `/api/leads/replies?ownerId=${IDS.user}`)).items as any[]
+  assert.ok(filtered.length > 0 && filtered.every((lead) => lead.ownerId === IDS.user))
+})
+
+test('handled replies remain owner-scoped and can be reopened without sending', () => {
+  reset('user')
+  const lead = leadsOf(IDS.user).find((item) => item.repliedAt)!
+  const sentBefore = getDb().emails.length
+  assert.equal(req('POST', `/api/leads/${lead.id}/mark-handled`).status, 200)
+  const handled = data(req('GET', '/api/leads/replies?handled=true')).items as any[]
+  assert.ok(handled.some((item) => item.id === lead.id))
+  assert.ok(handled.every((item) => item.ownerId === IDS.user))
+  assert.equal(req('POST', `/api/leads/${lead.id}/reopen`).status, 200)
+  assert.ok(data(req('GET', '/api/leads/replies')).items.some((item: any) => item.id === lead.id))
+  assert.equal(getDb().emails.length, sentBefore)
 })

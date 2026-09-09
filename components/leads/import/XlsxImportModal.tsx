@@ -53,13 +53,12 @@ interface XlsxImportModalProps {
 }
 
 const SELECT_STYLE: React.CSSProperties = {
-  background: '#18181f',
-  border: '1px solid rgba(255,255,255,0.1)',
-  color: '#f0f0f8',
+  background: 'rgb(var(--color-bg2))',
+  border: '1px solid rgb(var(--color-border))',
+  color: 'rgb(var(--color-ink))',
   borderRadius: '0.5rem',
   padding: '0.4rem 0.6rem',
   fontSize: '12px',
-  outline: 'none',
   width: '100%',
   cursor: 'pointer',
 }
@@ -264,7 +263,7 @@ export function XlsxImportModal({ isOpen, onClose, onSuccess }: XlsxImportModalP
       <div>
         <label
           htmlFor="import-target-user"
-          className="block text-[11px] font-semibold text-[#f0f0f8] mb-1.5"
+          className="block text-[11px] font-semibold text-ink mb-1.5"
         >
           Import for
         </label>
@@ -346,15 +345,15 @@ export function XlsxImportModal({ isOpen, onClose, onSuccess }: XlsxImportModalP
         <div className="space-y-4">
           <div className="grid grid-cols-3 gap-3">
             <div className="bg-[rgba(16,185,129,0.1)] border border-[rgba(16,185,129,0.2)] rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-[#10b981]">{result.imported}</div>
+              <div className="text-2xl font-bold text-success">{result.imported}</div>
               <div className="text-xs text-muted mt-1">Imported</div>
             </div>
             <div className="bg-[rgba(245,158,11,0.1)] border border-[rgba(245,158,11,0.2)] rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-[#f59e0b]">{result.skipped}</div>
+              <div className="text-2xl font-bold text-warning">{result.skipped}</div>
               <div className="text-xs text-muted mt-1">Skipped</div>
             </div>
             <div className="bg-[rgba(239,68,68,0.1)] border border-[rgba(239,68,68,0.2)] rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-[#ef4444]">{result.invalid}</div>
+              <div className="text-2xl font-bold text-danger">{result.invalid}</div>
               <div className="text-xs text-muted mt-1">Invalid</div>
             </div>
           </div>

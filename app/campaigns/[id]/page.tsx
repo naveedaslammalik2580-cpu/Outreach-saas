@@ -127,9 +127,9 @@ export default function CampaignDetailPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
-          <div className="bg-[#111118] border border-[rgba(255,255,255,0.07)] rounded-card p-6">
+          <div className="bg-bg2 border border-border rounded-card p-6">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-sm font-bold text-[#f0f0f8]">Campaign Info</h2>
+              <h2 className="text-sm font-bold text-ink">Campaign Info</h2>
               {statusBadge(campaign.status)}
             </div>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
@@ -142,15 +142,15 @@ export default function CampaignDetailPage() {
               ].map(([label, val]) => (
                 <div key={String(label)}>
                   <dt className="text-[11px] text-muted uppercase tracking-wider mb-0.5">{label}</dt>
-                  <dd className="text-[#f0f0f8]">{val}</dd>
+                  <dd className="text-ink">{val}</dd>
                 </div>
               ))}
             </dl>
           </div>
 
-          <div className="bg-[#111118] border border-[rgba(255,255,255,0.07)] rounded-card p-6">
+          <div className="bg-bg2 border border-border rounded-card p-6">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-sm font-bold text-[#f0f0f8]">Email Logs ({campaignEmails.length})</h2>
+              <h2 className="text-sm font-bold text-ink">Email Logs ({campaignEmails.length})</h2>
             </div>
             {campaignEmails.length === 0 ? (
               <p className="text-muted text-sm">No emails sent yet.</p>
@@ -166,9 +166,9 @@ export default function CampaignDetailPage() {
                   </thead>
                   <tbody>
                     {campaignEmails.slice(0, 20).map((e) => (
-                      <tr key={e.id} className="border-t border-[rgba(255,255,255,0.05)]">
+                      <tr key={e.id} className="border-t border-border">
                         <td className="py-2.5 pr-4 text-accent font-mono text-xs">{e.to}</td>
-                        <td className="py-2.5 pr-4 text-[#f0f0f8] truncate max-w-[180px]">{e.subject}</td>
+                        <td className="py-2.5 pr-4 text-ink truncate max-w-[180px]">{e.subject}</td>
                         <td className="py-2.5 pr-4">{emailStatusBadge(e.status)}</td>
                         <td className="py-2.5 text-muted text-xs font-mono">
                           {format(new Date(e.createdAt), 'MMM d, HH:mm')}
@@ -183,7 +183,7 @@ export default function CampaignDetailPage() {
         </div>
 
         <div className="space-y-4">
-          <div className="bg-[#111118] border border-[rgba(255,255,255,0.07)] rounded-card p-5 space-y-3">
+          <div className="bg-bg2 border border-border rounded-card p-5 space-y-3">
             <h3 className="text-xs font-bold text-muted uppercase tracking-wider">Actions</h3>
 
             {/* Approval is shown before sending, because it gates it. */}
@@ -198,7 +198,7 @@ export default function CampaignDetailPage() {
                 style={{
                   background: 'rgba(245,158,11,0.1)',
                   border: '1px solid rgba(245,158,11,0.25)',
-                  color: '#f59e0b',
+                  color: 'rgb(var(--color-warning))',
                 }}
                 role="status"
               >
@@ -258,32 +258,32 @@ export default function CampaignDetailPage() {
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
             <div>
               <dt className="text-xs text-muted uppercase tracking-wider">Recipients</dt>
-              <dd className="text-[#f0f0f8]">
+              <dd className="text-ink">
                 {campaign.status === 'ACTIVE' ? 'Pending leads in this campaign' : 'Pending leads'}
               </dd>
             </div>
             <div>
               <dt className="text-xs text-muted uppercase tracking-wider">Sends from</dt>
-              <dd className="text-[#f0f0f8]">{campaign.fromEmail || 'No sender assigned'}</dd>
+              <dd className="text-ink">{campaign.fromEmail || 'No sender assigned'}</dd>
             </div>
             <div>
               <dt className="text-xs text-muted uppercase tracking-wider">Daily limit</dt>
-              <dd className="text-[#f0f0f8]">{campaign.dailyLimit ?? '—'} per day</dd>
+              <dd className="text-ink">{campaign.dailyLimit ?? '—'} per day</dd>
             </div>
             <div>
               <dt className="text-xs text-muted uppercase tracking-wider">Follow-up delay</dt>
-              <dd className="text-[#f0f0f8]">{campaign.followUpDays ?? '—'} days</dd>
+              <dd className="text-ink">{campaign.followUpDays ?? '—'} days</dd>
             </div>
           </dl>
 
           <div>
             <p className="text-xs text-muted uppercase tracking-wider mb-1">Subject</p>
-            <p className="text-sm text-[#f0f0f8]">{campaign.subject}</p>
+            <p className="text-sm text-ink">{campaign.subject}</p>
           </div>
 
           <div>
             <p className="text-xs text-muted uppercase tracking-wider mb-1">Body</p>
-            <pre className="text-sm text-[#f0f0f8] whitespace-pre-wrap font-sans max-h-56 overflow-y-auto rounded-lg bg-[#0f0f16] p-3">
+            <pre className="text-sm text-ink whitespace-pre-wrap font-sans max-h-56 overflow-y-auto rounded-lg bg-bg3 p-3">
               {campaign.body}
             </pre>
           </div>
@@ -321,7 +321,7 @@ export default function CampaignDetailPage() {
             placeholder="Search leads…"
             value={leadSearch}
             onChange={(e) => setLeadSearch(e.target.value)}
-            className="w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] placeholder-muted outline-none focus:border-accent"
+            className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink placeholder-muted outline-none focus:border-accent"
           />
           <div className="max-h-64 overflow-y-auto space-y-1">
             {(leadsData?.data?.items ?? []).map((lead) => (
@@ -331,7 +331,7 @@ export default function CampaignDetailPage() {
                 disabled={addingLead}
                 className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm hover:bg-bg3 transition-colors text-left disabled:opacity-50"
               >
-                <span className="text-[#f0f0f8] font-medium">{lead.firstName} {lead.lastName}</span>
+                <span className="text-ink font-medium">{lead.firstName} {lead.lastName}</span>
                 <span className="text-muted font-mono text-xs">{lead.email}</span>
               </button>
             ))}

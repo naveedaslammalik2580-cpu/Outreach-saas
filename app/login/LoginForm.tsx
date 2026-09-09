@@ -29,21 +29,21 @@ export default function LoginForm() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center p-4">
+    <div className="min-h-screen bg-bg flex items-center justify-center p-4">
       <div className="w-full max-w-sm">
         <div className="text-center mb-8">
-          <h1 className="text-2xl font-extrabold tracking-tight text-[#f0f0f8]">
-            out<span className="text-[#4f8ef7]">reach</span>
+          <h1 className="text-2xl font-extrabold tracking-tight text-ink">
+            out<span className="text-accent">reach</span>
           </h1>
-          <p className="mt-2 text-sm text-[#7a7a8c]">Sign in to your account</p>
+          <p className="mt-2 text-sm text-muted">Sign in to your account</p>
         </div>
 
         <form
           onSubmit={(e) => void handleSubmit(e)}
-          className="bg-[#111118] border border-[rgba(255,255,255,0.07)] rounded-[12px] p-6 space-y-4"
+          className="bg-bg2 border border-border rounded-[12px] p-6 space-y-4"
         >
           {error && (
-            <div className="px-3 py-2 bg-[rgba(239,68,68,0.1)] border border-[rgba(239,68,68,0.2)] rounded-lg text-sm text-[#ef4444]">
+            <div className="px-3 py-2 bg-[rgba(239,68,68,0.1)] border border-[rgba(239,68,68,0.2)] rounded-lg text-sm text-danger">
               {error}
             </div>
           )}
@@ -65,7 +65,7 @@ export default function LoginForm() {
               required
             />
             <div className="mt-1.5 text-right">
-              <Link href="/forgot-password" className="text-xs text-[#7a7a8c] hover:text-[#4f8ef7]">
+              <Link href="/forgot-password" className="text-xs text-muted hover:text-accent">
                 Forgot password?
               </Link>
             </div>
@@ -79,18 +79,18 @@ export default function LoginForm() {
           </Button>
         </form>
 
-        <p className="mt-4 text-center text-sm text-[#7a7a8c]">
+        <p className="mt-4 text-center text-sm text-muted">
           No account?{' '}
-          <Link href="/register" className="text-[#4f8ef7] hover:underline">
+          <Link href="/register" className="text-accent hover:underline">
             Create one
           </Link>
         </p>
-        <p className="mt-3 text-center text-xs text-[#7a7a8c]">
-          <Link href="/" className="hover:text-[#4f8ef7]">← Back to home</Link>
+        <p className="mt-3 text-center text-xs text-muted">
+          <Link href="/" className="hover:text-accent">← Back to home</Link>
           {' · '}
-          <Link href="/terms" className="hover:text-[#4f8ef7]">Terms</Link>
+          <Link href="/terms" className="hover:text-accent">Terms</Link>
           {' · '}
-          <Link href="/privacy" className="hover:text-[#4f8ef7]">Privacy</Link>
+          <Link href="/privacy" className="hover:text-accent">Privacy</Link>
         </p>
       </div>
     </div>

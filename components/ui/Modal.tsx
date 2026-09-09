@@ -1,5 +1,7 @@
 'use client'
 
+import { createPortal } from 'react-dom'
+import { OVERLAY_OPEN } from './useAnchoredOverlay'
 import { useEffect, useId, useRef } from 'react'
 
 interface ModalProps {
@@ -8,6 +10,7 @@ interface ModalProps {
   title: string
   children: React.ReactNode
   size?: 'sm' | 'md' | 'lg'
+  confirmation?: boolean
 }
 
 const sizeClasses: Record<string, string> = {
@@ -16,7 +19,7 @@ const sizeClasses: Record<string, string> = {
   lg: 'max-w-2xl',
 }
 
-export function Modal({ isOpen, onClose, title, children, size = 'md' }: ModalProps) {
+export function Modal({ isOpen, onClose, title, children, size = 'md', confirmation = false }: ModalProps) {
   const titleId = useId()
   const dialogRef = useRef<HTMLDivElement>(null)
   const openerRef = useRef<HTMLElement | null>(null)
@@ -26,6 +29,7 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }: ModalPr
 
   useEffect(() => {
     if (!isOpen) return
+    document.dispatchEvent(new Event(OVERLAY_OPEN))
     openerRef.current = document.activeElement as HTMLElement | null
     const dialog = dialogRef.current
     const focusable = () => Array.from(dialog?.querySelectorAll<HTMLElement>(
@@ -33,6 +37,9 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }: ModalPr
     ) ?? [])
     window.requestAnimationFrame(() => focusable()[0]?.focus())
     const onKey = (e: KeyboardEvent) => {
+      const dialogs = document.querySelectorAll('[aria-modal="true"]')
+      if (dialogs[dialogs.length - 1] !== dialog) return
+      if (document.querySelector('[data-transient-overlay]')) return
       if (e.key === 'Escape') { e.preventDefault(); onCloseRef.current(); return }
       if (e.key !== 'Tab') return
       const nodes = focusable()
@@ -54,8 +61,8 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }: ModalPr
 
   if (!isOpen) return null
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+  return createPortal(
+    <div className={`fixed inset-0 ${confirmation ? 'z-confirmation' : 'z-modal'} flex items-center justify-center p-4`}>
       <div
         className="absolute inset-0 bg-black/60 backdrop-blur-sm"
         onClick={onClose}
@@ -68,22 +75,22 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }: ModalPr
         tabIndex={-1}
         className={`
           relative w-full ${sizeClasses[size]}
-          bg-[#111118] border border-[rgba(255,255,255,0.12)]
+          bg-bg2 border border-border
           rounded-card shadow-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto
         `}
       >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[rgba(255,255,255,0.07)]">
-          <h2 id={titleId} className="text-base font-bold text-[#f0f0f8]">{title}</h2>
+        <div className="flex items-center justify-between px-6 py-4 border-b border-border">
+          <h2 id={titleId} className="text-base font-bold text-ink">{title}</h2>
           <button
             onClick={onClose}
             aria-label="Close dialog"
-            className="text-muted hover:text-[#f0f0f8] transition-colors text-xl leading-none"
+            className="text-muted hover:text-ink transition-colors text-xl leading-none"
           >
             ×
           </button>
         </div>
         <div className="px-6 py-5">{children}</div>
       </div>
-    </div>
+    </div>, document.body
   )
 }

@@ -13,13 +13,12 @@ import { setMemberSender } from '@/lib/client/workspace'
 import type { SenderAccount } from '@/lib/client/senderAccounts'
 
 const SELECT_STYLE: React.CSSProperties = {
-  background: '#18181f',
-  border: '1px solid rgba(255,255,255,0.1)',
-  color: '#f0f0f8',
+  background: 'rgb(var(--color-bg2))',
+  border: '1px solid rgb(var(--color-border))',
+  color: 'rgb(var(--color-ink))',
   borderRadius: '0.5rem',
   padding: '0.3rem 0.5rem',
   fontSize: '11px',
-  outline: 'none',
   cursor: 'pointer',
   minWidth: '11rem',
 }

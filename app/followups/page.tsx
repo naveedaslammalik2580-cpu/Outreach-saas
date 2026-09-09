@@ -140,7 +140,7 @@ export default function FollowUpsPage() {
       <div
         role="tablist"
         aria-label="Follow-up type"
-        className="flex gap-1 mb-5 border-b border-[rgba(255,255,255,0.07)]"
+        className="flex gap-1 mb-5 border-b border-border"
       >
         {([
           { value: 'automated' as Section, label: 'Automated emails' },
@@ -154,7 +154,7 @@ export default function FollowUpsPage() {
             className={`px-4 py-2.5 text-sm font-semibold transition-colors border-b-2 -mb-px ${
               section === item.value
                 ? 'border-accent text-accent'
-                : 'border-transparent text-muted hover:text-[#f0f0f8]'
+                : 'border-transparent text-muted hover:text-ink'
             }`}
           >
             {item.label}
@@ -171,7 +171,7 @@ export default function FollowUpsPage() {
         records that <em>you</em> did it; it never sends an email.
       </p>
 
-      <div role="tablist" aria-label="Task status" className="flex gap-1 mb-5 border-b border-[rgba(255,255,255,0.07)]">
+      <div role="tablist" aria-label="Task status" className="flex gap-1 mb-5 border-b border-border">
         {(['pending', 'completed'] as Tab[]).map((t) => (
           <button
             key={t}
@@ -181,7 +181,7 @@ export default function FollowUpsPage() {
             className={`px-4 py-2.5 text-sm font-medium capitalize transition-colors border-b-2 -mb-px ${
               tab === t
                 ? 'border-accent text-accent'
-                : 'border-transparent text-muted hover:text-[#f0f0f8]'
+                : 'border-transparent text-muted hover:text-ink'
             }`}
           >
             {t}
@@ -266,7 +266,7 @@ export default function FollowUpsPage() {
               disabled={Boolean(editingId)}
               value={form.leadId}
               onChange={(e) => setForm((f) => ({ ...f, leadId: e.target.value }))}
-              className="w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent"
+              className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink outline-none focus:border-accent"
             >
               <option value="">Select a lead…</option>
               {leads.map((l) => (
@@ -293,7 +293,7 @@ export default function FollowUpsPage() {
               onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
               rows={3}
               placeholder="What do you need to follow up on?"
-              className="w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] placeholder-muted outline-none focus:border-accent resize-y"
+              className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink placeholder-muted outline-none focus:border-accent resize-y"
             />
           </div>
           <div className="flex gap-3 pt-1">
@@ -346,10 +346,10 @@ function FollowUpRow({
     : format(new Date(followUp.scheduledAt), 'MMM d, yyyy · h:mm a')
 
   return (
-    <div className="bg-[#111118] border border-[rgba(255,255,255,0.07)] rounded-xl px-4 sm:px-5 py-4 flex flex-col sm:flex-row items-start gap-4">
+    <div className="bg-bg2 border border-border rounded-xl px-4 sm:px-5 py-4 flex flex-col sm:flex-row items-start gap-4">
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap mb-1">
-          <span className="text-sm font-semibold text-[#f0f0f8]">{leadName}</span>
+          <span className="text-sm font-semibold text-ink">{leadName}</span>
           <span className="text-xs text-muted">·</span>
           <span className="text-xs text-muted">{followUp.lead.company}</span>
           {overdue && <Badge variant="danger" label="Overdue" />}

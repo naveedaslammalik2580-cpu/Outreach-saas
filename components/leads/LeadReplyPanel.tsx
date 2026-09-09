@@ -2,6 +2,7 @@
 
 import { formatDistanceToNow, format } from 'date-fns'
 import useSWR from 'swr'
+import { useAuth } from '@/lib/context/auth-context'
 import { getLeadReplyContent, type LeadReplyEntry } from '@/lib/client/leads'
 
 interface Props {
@@ -10,23 +11,23 @@ interface Props {
 
 /**
  * Displays stored inbound reply bodies for a lead.
- * ADMIN-ONLY: only render this component when useAuth().isAdmin is true.
- * The server enforces a 403 for non-admins regardless of whether the UI shows it.
+ * Visible to the lead owner and workspace admins; the API enforces access.
  *
  * Security contract:
  * - Bodies are rendered inside <pre> as plain text — NEVER via dangerouslySetInnerHTML.
  * - No HTML is stored or rendered anywhere in this component.
  */
 export function LeadReplyPanel({ leadId }: Props) {
+  const { user } = useAuth()
   const { data, isLoading, error } = useSWR(
-    `lead-replies-${leadId}`,
+    user ? ['lead-replies', user.id, leadId] : null,
     () => getLeadReplyContent(leadId),
     { revalidateOnFocus: false },
   )
 
   if (isLoading) {
     return (
-      <div className="bg-[#111118] border border-[rgba(255,255,255,0.07)] rounded-card p-6 animate-pulse">
+      <div className="bg-bg2 border border-border rounded-card p-6 animate-pulse">
         <div className="h-4 bg-bg3 rounded w-1/4 mb-3" />
         <div className="h-3 bg-bg3 rounded w-1/2 mb-2" />
         <div className="h-3 bg-bg3 rounded w-3/4" />
@@ -34,30 +35,27 @@ export function LeadReplyPanel({ leadId }: Props) {
     )
   }
 
-  if (error) {
+  if (error || data?.error) {
     return (
-      <div className="bg-[#111118] border border-[rgba(255,255,255,0.07)] rounded-card p-6">
+      <div className="bg-bg2 border border-border rounded-card p-6">
         <p className="text-sm text-danger">Failed to load reply content.</p>
       </div>
     )
   }
 
   const replies = data?.data ?? []
-  if (replies.length === 0) return null
+  if (replies.length === 0) return <p className="text-sm text-muted" role="status">No stored reply content is available for this lead.</p>
 
   return (
     <section
-      className="bg-[#111118] border border-[rgba(16,185,129,0.25)] rounded-card p-6"
-      aria-label="Inbound reply content (admin only)"
+      className="bg-bg2 border border-[rgba(16,185,129,0.25)] rounded-card p-6"
+      aria-label="Inbound reply content"
     >
       <header className="flex items-center gap-2 mb-5">
         <span className="w-2 h-2 rounded-full bg-success flex-shrink-0" aria-hidden="true" />
-        <h2 className="text-sm font-bold text-[#f0f0f8]">
+        <h2 className="text-sm font-bold text-ink">
           {replies.length === 1 ? 'Reply' : `Replies (${replies.length})`}
         </h2>
-        <span className="ml-1 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[rgba(239,68,68,0.1)] text-danger border border-[rgba(239,68,68,0.2)]">
-          Admin only
-        </span>
       </header>
 
       <div className="space-y-6">
@@ -82,7 +80,7 @@ function ReplyEntry({
 
   return (
     <article
-      className={`${index < total - 1 ? 'border-b border-[rgba(255,255,255,0.07)] pb-6' : ''}`}
+      className={`${index < total - 1 ? 'border-b border-border pb-6' : ''}`}
     >
       {/* Metadata */}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs mb-4">
@@ -96,7 +94,7 @@ function ReplyEntry({
               Subject is rendered as plain text in a <dd> — NOT as HTML.
               Even if a subject contains angle brackets they will be escaped by React.
             */}
-            <dd className="text-[#f0f0f8] break-words">{reply.subject}</dd>
+            <dd className="text-ink break-words">{reply.subject}</dd>
           </>
         )}
 
@@ -114,7 +112,7 @@ function ReplyEntry({
         React escapes all characters by default; no dangerouslySetInnerHTML is used.
         A script tag in the reply body would appear as literal text "＜script＞", not execute.
       */}
-      <pre className="text-sm text-[#f0f0f8] whitespace-pre-wrap break-words font-mono leading-relaxed bg-bg3 rounded-lg p-4 max-h-72 overflow-y-auto border border-[rgba(255,255,255,0.07)]">
+      <pre className="text-sm text-ink whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-mono leading-relaxed bg-bg3 rounded-lg p-4 max-h-72 overflow-y-auto border border-border">
         {reply.bodyText || (
           <span className="text-muted italic" aria-label="No body content">
             (no body content)

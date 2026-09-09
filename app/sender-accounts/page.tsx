@@ -153,7 +153,7 @@ export default function SenderAccountsPage() {
     return {
       id: a.id,
       email: <span className="text-accent font-mono text-xs">{a.email}</span>,
-      name: <span className="font-semibold text-[#f0f0f8]">{a.name}</span>,
+      name: <span className="font-semibold text-ink">{a.name}</span>,
       warmup: warmupBadge(a.warmupStatus),
       progress: (
         <div className="min-w-[120px]">
@@ -164,7 +164,7 @@ export default function SenderAccountsPage() {
           <div className="h-1.5 bg-bg3 rounded-full overflow-hidden">
             <div
               className="h-full rounded-full transition-all"
-              style={{ width: `${pct}%`, backgroundColor: pct >= 90 ? '#ef4444' : '#4f8ef7' }}
+              style={{ width: `${pct}%`, backgroundColor: pct >= 90 ? 'rgb(var(--color-danger))' : 'rgb(var(--color-accent))' }}
             />
           </div>
         </div>

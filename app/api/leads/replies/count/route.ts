@@ -1,18 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
-import { getUserById, getUnhandledReplyCount } from '@/lib/db'
-import { Role } from '@/lib/db/types'
+import { getUnhandledReplyCount } from '@/lib/db'
+import { resolveActor } from '@/lib/server/authz'
 import { successResponse, errorResponse } from '@/lib/api/response'
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
-      const user = await getUserById(ctx.userId)
-      if (!user) return errorResponse('User not found', 404)
-
-      const ownerId = user.role === Role.ADMIN ? null : ctx.userId
-      const count = await getUnhandledReplyCount(ctx.workspaceId, ownerId)
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
+      const { actor } = resolved
+      const ownerId = actor.isAdmin ? null : actor.userId
+      const count = await getUnhandledReplyCount(actor.workspaceId, ownerId)
 
       return successResponse({ count })
     } catch {

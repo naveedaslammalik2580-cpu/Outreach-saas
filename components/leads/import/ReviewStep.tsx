@@ -23,11 +23,11 @@ const SUMMARY_TILES: Array<{
   label: string
   color: string
 }> = [
-  { key: 'totalRows', label: 'Total rows', color: '#f0f0f8' },
-  { key: 'valid', label: 'Valid', color: '#10b981' },
-  { key: 'invalid', label: 'Invalid', color: '#ef4444' },
-  { key: 'duplicateInFile', label: 'Duplicate in file', color: '#f59e0b' },
-  { key: 'duplicateForUser', label: 'Already owned', color: '#f59e0b' },
+  { key: 'totalRows', label: 'Total rows', color: 'rgb(var(--color-ink))' },
+  { key: 'valid', label: 'Valid', color: 'rgb(var(--color-success))' },
+  { key: 'invalid', label: 'Invalid', color: 'rgb(var(--color-danger))' },
+  { key: 'duplicateInFile', label: 'Duplicate in file', color: 'rgb(var(--color-warning))' },
+  { key: 'duplicateForUser', label: 'Already owned', color: 'rgb(var(--color-warning))' },
 ]
 
 export function ReviewStep({
@@ -49,7 +49,7 @@ export function ReviewStep({
         {SUMMARY_TILES.map((tile) => (
           <div
             key={tile.key}
-            className="rounded-lg border border-[rgba(255,255,255,0.07)] p-2.5 text-center"
+            className="rounded-lg border border-border p-2.5 text-center"
           >
             <div className="text-lg font-bold" style={{ color: tile.color }}>
               {summary[tile.key]}
@@ -60,7 +60,7 @@ export function ReviewStep({
       </div>
 
       <p className="text-xs text-muted">
-        Importing for <strong className="text-[#f0f0f8]">{targetName}</strong>.{' '}
+        Importing for <strong className="text-ink">{targetName}</strong>.{' '}
         {summary.valid} row{summary.valid === 1 ? '' : 's'} will be imported;{' '}
         {summary.invalid} will be skipped. No email is sent during import.
       </p>
@@ -71,7 +71,7 @@ export function ReviewStep({
           style={{
             background: 'rgba(245,158,11,0.1)',
             border: '1px solid rgba(245,158,11,0.25)',
-            color: '#f59e0b',
+            color: 'rgb(var(--color-warning))',
           }}
         >
           {warnings} row{warnings === 1 ? '' : 's'} match an email another user in
@@ -86,7 +86,7 @@ export function ReviewStep({
             type="checkbox"
             checked={showOnlyProblems}
             onChange={(e) => setShowOnlyProblems(e.target.checked)}
-            className="accent-[#4f8ef7]"
+            className="accent-accent"
           />
           Show only rows with problems
         </label>
@@ -96,7 +96,7 @@ export function ReviewStep({
       </div>
 
       <div
-        className="overflow-auto rounded-lg border border-[rgba(255,255,255,0.07)]"
+        className="overflow-auto rounded-lg border border-border"
         style={{ maxHeight: '38vh' }}
       >
         <table className="w-full text-xs">
@@ -104,8 +104,8 @@ export function ReviewStep({
             <tr
               className="text-left"
               style={{
-                borderBottom: '1px solid rgba(255,255,255,0.07)',
-                background: 'rgba(255,255,255,0.03)',
+                borderBottom: '1px solid rgb(var(--color-border))',
+                background: 'rgb(var(--color-border))',
               }}
             >
               <th className="px-3 py-2 text-muted font-medium">Row</th>
@@ -119,7 +119,7 @@ export function ReviewStep({
             {visible.map((row) => (
               <tr
                 key={row.rowNumber}
-                style={{ borderTop: '1px solid rgba(255,255,255,0.04)' }}
+                style={{ borderTop: '1px solid rgb(var(--color-border))' }}
               >
                 <td className="px-3 py-2 text-muted font-mono">{row.rowNumber}</td>
                 <td
@@ -128,10 +128,10 @@ export function ReviewStep({
                 >
                   {row.email || <span className="italic opacity-40">missing</span>}
                 </td>
-                <td className="px-3 py-2 text-[#f0f0f8] whitespace-nowrap">
+                <td className="px-3 py-2 text-ink whitespace-nowrap">
                   {`${row.firstName} ${row.lastName}`.trim() || '—'}
                 </td>
-                <td className="px-3 py-2 text-[#f0f0f8] whitespace-nowrap">
+                <td className="px-3 py-2 text-ink whitespace-nowrap">
                   {row.company || '—'}
                 </td>
                 <td className="px-3 py-2">

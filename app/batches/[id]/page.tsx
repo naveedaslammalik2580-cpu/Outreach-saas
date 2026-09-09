@@ -70,16 +70,16 @@ export default function BatchDetailPage() {
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
         <StatCard label="Recipients" value={batch.totalRecipients} />
-        <StatCard label="Sent" value={batch.sentCount} accentColor="#10b981" />
-        <StatCard label="Skipped" value={batch.skippedCount} accentColor="#f59e0b" />
-        <StatCard label="Failed" value={batch.failedCount} accentColor="#ef4444" />
+        <StatCard label="Sent" value={batch.sentCount} accentColor="rgb(var(--color-success))" />
+        <StatCard label="Skipped" value={batch.skippedCount} accentColor="rgb(var(--color-warning))" />
+        <StatCard label="Failed" value={batch.failedCount} accentColor="rgb(var(--color-danger))" />
       </div>
 
       {!canManage && (
         <div
           role="status"
           className="mb-4 px-3 py-2.5 rounded-lg text-xs text-muted"
-          style={{ border: '1px solid rgba(255,255,255,0.07)' }}
+          style={{ border: '1px solid rgb(var(--color-border))' }}
         >
           You can view this batch but only its owner or an admin can change it.
         </div>
@@ -91,12 +91,12 @@ export default function BatchDetailPage() {
         <div className="space-y-6">
           {canManage && <BatchControls batch={batch} onUpdated={() => void mutate()} />}
 
-          <div className="rounded-xl border border-[rgba(255,255,255,0.07)] bg-bg2 overflow-hidden">
-            <div className="px-4 py-3 border-b border-[rgba(255,255,255,0.07)]">
-              <h2 className="text-[13px] font-bold text-[#F2F1FA]">Message</h2>
+          <div className="rounded-xl border border-border bg-bg2 overflow-hidden">
+            <div className="px-4 py-3 border-b border-border">
+              <h2 className="text-[13px] font-bold text-ink">Message</h2>
             </div>
             <div className="p-4 space-y-2">
-              <p className="text-[13px] font-semibold text-[#f0f0f8]">
+              <p className="text-[13px] font-semibold text-ink">
                 {batch.subject || <span className="italic text-muted">(no subject)</span>}
               </p>
               <p className="text-[12px] text-muted whitespace-pre-wrap leading-relaxed">
@@ -110,9 +110,9 @@ export default function BatchDetailPage() {
             </div>
           </div>
 
-          <div className="rounded-xl border border-[rgba(255,255,255,0.07)] bg-bg2 overflow-hidden">
-            <div className="px-4 py-3 border-b border-[rgba(255,255,255,0.07)]">
-              <h2 className="text-[13px] font-bold text-[#F2F1FA]">Recipients</h2>
+          <div className="rounded-xl border border-border bg-bg2 overflow-hidden">
+            <div className="px-4 py-3 border-b border-border">
+              <h2 className="text-[13px] font-bold text-ink">Recipients</h2>
             </div>
             <BatchRecipients batchId={batch.id} />
           </div>

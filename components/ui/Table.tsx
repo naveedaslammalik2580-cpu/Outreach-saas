@@ -38,7 +38,7 @@ export function Table<T extends Record<string, unknown>>({
           Array.from({ length: 3 }).map((_, i) => (
             <div
               key={i}
-              className="bg-bg2 border border-[rgba(255,255,255,0.07)] rounded-card p-4 space-y-3 animate-pulse"
+              className="bg-bg2 border border-border rounded-card p-4 space-y-3 animate-pulse"
             >
               <div className="h-4 bg-bg3 rounded w-2/3" />
               <div className="h-3 bg-bg3 rounded w-1/2" />
@@ -61,12 +61,12 @@ export function Table<T extends Record<string, unknown>>({
               role={onRowClick ? 'link' : undefined}
               tabIndex={onRowClick ? 0 : undefined}
               className={`
-                bg-bg2 border border-[rgba(255,255,255,0.07)] rounded-card p-4
+                bg-bg2 border border-border rounded-card p-4
                 transition-colors duration-150
-                ${onRowClick ? 'cursor-pointer hover:border-[rgba(255,255,255,0.15)]' : ''}
+                ${onRowClick ? 'cursor-pointer hover:border-border' : ''}
               `}
             >
-              <div className="divide-y divide-[rgba(255,255,255,0.05)]">
+              <div className="divide-y divide-border">
                 {dataCols.map((col) => (
                   <div
                     key={col.key}
@@ -75,7 +75,7 @@ export function Table<T extends Record<string, unknown>>({
                     <span className="text-[11px] font-bold uppercase tracking-wider text-muted shrink-0 pt-0.5">
                       {col.header}
                     </span>
-                    <span className="text-sm text-[#f0f0f8] text-right min-w-0">
+                    <span className="text-sm text-ink text-right min-w-0">
                       {col.render ? col.render(row) : (row[col.key] as React.ReactNode)}
                     </span>
                   </div>
@@ -83,7 +83,7 @@ export function Table<T extends Record<string, unknown>>({
               </div>
               {actionCols.length > 0 && (
                 <div
-                  className="mt-3 pt-3 border-t border-[rgba(255,255,255,0.07)] flex flex-wrap gap-2"
+                  className="mt-3 pt-3 border-t border-border flex flex-wrap gap-2"
                   onClick={(e) => e.stopPropagation()}
                 >
                   {actionCols.map((col) => (
@@ -100,14 +100,14 @@ export function Table<T extends Record<string, unknown>>({
 
       {/* ── Desktop table view ───────────────────────────── */}
       <div className="hidden md:block relative">
-        <div className="overflow-x-auto rounded-card border border-[rgba(255,255,255,0.07)]">
+        <div className="overflow-x-auto rounded-card border border-border bg-bg2">
           <table className="w-full text-sm border-collapse">
-            <thead>
+            <thead className="bg-bg3">
               <tr>
                 {columns.map((col) => (
                   <th
                     key={col.key}
-                    className="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-muted border-b border-[rgba(255,255,255,0.07)] whitespace-nowrap"
+                    className="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-muted border-b border-border whitespace-nowrap"
                   >
                     {col.header}
                   </th>
@@ -121,7 +121,7 @@ export function Table<T extends Record<string, unknown>>({
                     {columns.map((col) => (
                       <td
                         key={col.key}
-                        className="px-4 py-3 border-b border-[rgba(255,255,255,0.07)]"
+                        className="px-4 py-3 border-b border-border"
                       >
                         <div className="h-4 bg-bg3 rounded animate-pulse w-3/4" />
                       </td>
@@ -150,13 +150,13 @@ export function Table<T extends Record<string, unknown>>({
                     }}
                     tabIndex={onRowClick ? 0 : undefined}
                     className={`
-                      border-b border-[rgba(255,255,255,0.07)] last:border-b-0
-                      hover:bg-[rgba(255,255,255,0.02)] transition-colors duration-150
+                      border-b border-border last:border-b-0
+                      hover:bg-bg3 transition-colors duration-150
                       ${onRowClick ? 'cursor-pointer' : ''}
                     `}
                   >
                     {columns.map((col) => (
-                      <td key={col.key} className="px-4 py-3 text-[#f0f0f8]">
+                      <td key={col.key} className="px-4 py-3 text-ink">
                         {col.render ? col.render(row) : (row[col.key] as React.ReactNode)}
                       </td>
                     ))}

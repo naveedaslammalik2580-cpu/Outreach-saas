@@ -19,26 +19,25 @@ import { listCampaigns } from '@/lib/client/campaigns'
 import { useAuth } from '@/lib/context/auth-context'
 
 const FIELD_STYLE: React.CSSProperties = {
-  background: '#18181f',
-  border: '1px solid rgba(255,255,255,0.1)',
-  color: '#f0f0f8',
+  background: 'rgb(var(--color-bg2))',
+  border: '1px solid rgb(var(--color-border))',
+  color: 'rgb(var(--color-ink))',
   borderRadius: '0.5rem',
   padding: '0.4rem 0.6rem',
   fontSize: '12px',
-  outline: 'none',
 }
 
 const COLUMNS: Array<{ key: string; label: string; accent?: string }> = [
   { key: 'leadsOwned', label: 'Leads' },
   { key: 'emailsAttempted', label: 'Attempted' },
-  { key: 'emailsSent', label: 'Emails sent', accent: '#10b981' },
+  { key: 'emailsSent', label: 'Emails sent', accent: 'rgb(var(--color-success))' },
   { key: 'uniqueLeadsContacted', label: 'Leads contacted' },
   { key: 'delivered', label: 'Delivered' },
   { key: 'opened', label: 'Opened' },
-  { key: 'replied', label: 'Replied', accent: '#10b981' },
+  { key: 'replied', label: 'Replied', accent: 'rgb(var(--color-success))' },
   { key: 'replyRate', label: 'Reply %' },
-  { key: 'bounced', label: 'Bounced', accent: '#f59e0b' },
-  { key: 'failed', label: 'Failed', accent: '#ef4444' },
+  { key: 'bounced', label: 'Bounced', accent: 'rgb(var(--color-warning))' },
+  { key: 'failed', label: 'Failed', accent: 'rgb(var(--color-danger))' },
   { key: 'pendingFollowUps', label: 'Follow-ups' },
   { key: 'activeBatches', label: 'Batches' },
   { key: 'activeCampaigns', label: 'Campaigns' },
@@ -140,14 +139,14 @@ export default function TeamPerformancePage() {
       ) : rows.length === 0 ? (
         <EmptyState icon="📊" title="No results" description="No activity matched these filters." />
       ) : (
-        <div className="rounded-xl border border-[rgba(255,255,255,0.07)] bg-bg2 overflow-x-auto">
+        <div className="rounded-xl border border-border bg-bg2 overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
               <tr
                 className="text-left"
                 style={{
-                  borderBottom: '1px solid rgba(255,255,255,0.07)',
-                  background: 'rgba(255,255,255,0.03)',
+                  borderBottom: '1px solid rgb(var(--color-border))',
+                  background: 'rgb(var(--color-border))',
                 }}
               >
                 <th className="px-4 py-2.5 text-muted font-medium sticky left-0 bg-bg2">User</th>
@@ -160,9 +159,9 @@ export default function TeamPerformancePage() {
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.userId} style={{ borderTop: '1px solid rgba(255,255,255,0.04)' }}>
+                <tr key={row.userId} style={{ borderTop: '1px solid rgb(var(--color-border))' }}>
                   <td className="px-4 py-3 sticky left-0 bg-bg2">
-                    <span className="block text-[#f0f0f8] font-medium whitespace-nowrap">{row.name}</span>
+                    <span className="block text-ink font-medium whitespace-nowrap">{row.name}</span>
                     <span className="block text-[10px] text-muted font-mono">{row.role}</span>
                   </td>
                   {COLUMNS.map((c) => {
@@ -171,7 +170,7 @@ export default function TeamPerformancePage() {
                       <td
                         key={c.key}
                         className="px-3 py-3 text-right whitespace-nowrap"
-                        style={{ color: c.accent ?? '#f0f0f8' }}
+                        style={{ color: c.accent ?? 'rgb(var(--color-ink))' }}
                       >
                         {c.key === 'replyRate' ? `${String(value)}%` : String(value)}
                       </td>

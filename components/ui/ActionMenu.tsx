@@ -7,7 +7,9 @@
  * action stays obvious. Closes on Escape, on outside click, and after a choice;
  * focus returns to the trigger.
  */
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useRef } from 'react'
+import { createPortal } from 'react-dom'
+import { useAnchoredOverlay } from './useAnchoredOverlay'
 
 export interface ActionMenuItem {
   label: string
@@ -27,31 +29,13 @@ interface Props {
 }
 
 export function ActionMenu({ items, label, size = 'sm' }: Props) {
-  const [open, setOpen] = useState(false)
-  const wrapperRef = useRef<HTMLDivElement>(null)
-  const triggerRef = useRef<HTMLButtonElement>(null)
+  const { open, show, close, triggerRef, panelRef, style } = useAnchoredOverlay(224)
   const menuId = useId()
-
-  useEffect(() => {
-    if (!open) return
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpen(false)
-        triggerRef.current?.focus()
-      }
-    }
-    const onPointerDown = (event: MouseEvent) => {
-      if (!wrapperRef.current?.contains(event.target as Node)) setOpen(false)
-    }
-
-    document.addEventListener('keydown', onKeyDown)
-    document.addEventListener('mousedown', onPointerDown)
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      document.removeEventListener('mousedown', onPointerDown)
-    }
-  }, [open])
+  const initialEnd = useRef(false)
+  function focusItem(last = false) {
+    const nodes = panelRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
+    nodes?.[last ? nodes.length - 1 : 0]?.focus()
+  }
 
   const trigger =
     size === 'sm'
@@ -59,7 +43,12 @@ export function ActionMenu({ items, label, size = 'sm' }: Props) {
       : 'px-3 py-2 text-sm min-h-[40px]'
 
   return (
-    <div ref={wrapperRef} className="relative inline-block">
+    <div className="relative inline-block"
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        // Portal events still bubble through React's tree. Do not activate a row.
+        if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()
+      }}>
       <button
         ref={triggerRef}
         type="button"
@@ -67,18 +56,43 @@ export function ActionMenu({ items, label, size = 'sm' }: Props) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((v) => !v)}
-        className={`rounded-lg border border-[rgba(255,255,255,0.12)] text-muted hover:text-[#f0f0f8] hover:bg-bg3 transition-colors ${trigger}`}
+        onClick={() => { initialEnd.current = false; if (open) close(); else show() }}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            initialEnd.current = event.key === 'ArrowUp'
+            if (open) focusItem(initialEnd.current); else show()
+          }
+        }}
+        className={`rounded-lg border border-border text-muted hover:text-ink hover:bg-bg3 transition-colors ${trigger}`}
       >
         More <span aria-hidden="true">▾</span>
       </button>
 
-      {open && (
+      {open && createPortal(
         <div
+          data-transient-overlay
+          ref={panelRef}
+          style={style}
+          tabIndex={-1}
+          onFocus={(event) => { if (event.target === event.currentTarget) focusItem(initialEnd.current) }}
+          onKeyDown={(event) => {
+            const nodes = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+            const index = nodes.indexOf(document.activeElement as HTMLButtonElement)
+            let next = index
+            if (event.key === 'ArrowDown') next = (index + 1) % nodes.length
+            else if (event.key === 'ArrowUp') next = (index - 1 + nodes.length) % nodes.length
+            else if (event.key === 'Home') next = 0
+            else if (event.key === 'End') next = nodes.length - 1
+            else if (event.key === 'Tab') { close(); return }
+            else return
+            event.preventDefault()
+            nodes[next]?.focus()
+          }}
           id={menuId}
           role="menu"
           aria-label={label}
-          className="absolute right-0 z-30 mt-1 min-w-[200px] rounded-lg border border-[rgba(255,255,255,0.12)] bg-[#18181f] py-1 shadow-xl"
+          className="z-menu overflow-y-auto rounded-lg border border-border bg-bg2 py-1 shadow-xl"
         >
           {items.map((item, index) => {
             const previous = items[index - 1]
@@ -86,22 +100,22 @@ export function ActionMenu({ items, label, size = 'sm' }: Props) {
             return (
               <div key={item.label}>
                 {needsDivider && (
-                  <div className="my-1 border-t border-[rgba(255,255,255,0.08)]" aria-hidden="true" />
+                  <div className="my-1 border-t border-border" aria-hidden="true" />
                 )}
                 <button
                   type="button"
                   role="menuitem"
+                  tabIndex={-1}
                   disabled={item.disabled}
                   title={item.hint}
                   onClick={() => {
-                    setOpen(false)
-                    triggerRef.current?.focus()
+                    close()
                     item.onSelect()
                   }}
-                  className={`block w-full px-3 py-2 text-left text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                  className={`block w-full focus-visible:outline-offset-[-2px] focus-visible:bg-bg3 px-3 py-2 text-left text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                     item.destructive
                       ? 'text-danger hover:bg-[rgba(239,68,68,0.1)]'
-                      : 'text-[#f0f0f8] hover:bg-bg3'
+                      : 'text-ink hover:bg-bg3'
                   }`}
                 >
                   {item.label}
@@ -112,7 +126,7 @@ export function ActionMenu({ items, label, size = 'sm' }: Props) {
               </div>
             )
           })}
-        </div>
+        </div>, document.body
       )}
     </div>
   )

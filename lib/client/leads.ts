@@ -24,6 +24,7 @@ export interface Lead {
   subscribers?: number | null
   channelUrl?: string | null
   ownerId: string
+  owner?: { name: string }
   workspaceId: string
   createdAt: string
   updatedAt: string
@@ -195,15 +196,15 @@ export interface RepliesResult {
   pagination: { page: number; limit: number; total: number; totalPages: number }
 }
 
-export function listReplies(page = 1): Promise<ApiResponse<RepliesResult>> {
-  return apiRequest<RepliesResult>('GET', `/api/leads/replies?page=${page}`)
+export function listReplies(page = 1, ownerId = '', handled = false): Promise<ApiResponse<RepliesResult>> {
+  return apiRequest<RepliesResult>('GET', `/api/leads/replies?page=${page}&ownerId=${encodeURIComponent(ownerId)}&handled=${handled}`)
 }
 
 export function getRepliesCount(): Promise<ApiResponse<{ count: number }>> {
   return apiRequest<{ count: number }>('GET', '/api/leads/replies/count')
 }
 
-// ── Admin-only reply content ───────────────────────────────────────────────
+// ── Owner-scoped reply content ───────────────────────────────────────────────
 
 export interface LeadReplyEntry {
   id: string
@@ -220,7 +221,7 @@ export interface LeadReplyEntry {
   respondedToUserName?: string
 }
 
-/** Fetch stored reply bodies for a lead. Server returns 403 for non-admins. */
+/** Fetch stored reply bodies for a lead. USER sees their own leads; ADMIN sees workspace leads. */
 export function getLeadReplyContent(leadId: string): Promise<ApiResponse<LeadReplyEntry[]>> {
   return apiRequest<LeadReplyEntry[]>('GET', `/api/leads/${leadId}/replies`)
 }

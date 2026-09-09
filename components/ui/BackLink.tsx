@@ -23,7 +23,7 @@ export function BackLink({ href, label }: Props) {
   return (
     <Link
       href={safeHref as Route}
-      className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-[#f0f0f8] transition-colors mb-4 min-h-[32px]"
+      className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-ink transition-colors mb-4 min-h-[32px]"
     >
       <span aria-hidden="true">←</span>
       {label}

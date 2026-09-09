@@ -33,13 +33,12 @@ const STEPS = ['Leads', 'Template', 'Sequence', 'Preview', 'Sender', 'Schedule',
 type StepIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6
 
 const FIELD_STYLE: React.CSSProperties = {
-  background: '#18181f',
-  border: '1px solid rgba(255,255,255,0.1)',
-  color: '#f0f0f8',
+  background: 'rgb(var(--color-bg2))',
+  border: '1px solid rgb(var(--color-border))',
+  color: 'rgb(var(--color-ink))',
   borderRadius: '0.5rem',
   padding: '0.5rem 0.7rem',
   fontSize: '13px',
-  outline: 'none',
   width: '100%',
 }
 
@@ -184,9 +183,9 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
     : true
 
   return (
-    <div className="rounded-xl border border-[rgba(255,255,255,0.07)] bg-bg2 overflow-hidden">
+    <div className="rounded-xl border border-border bg-bg2 overflow-hidden">
       {/* Step rail */}
-      <ol className="flex overflow-x-auto border-b border-[rgba(255,255,255,0.07)]" aria-label="Review steps">
+      <ol className="flex overflow-x-auto border-b border-border" aria-label="Review steps">
         {STEPS.map((label, index) => {
           const active = index === step
           const done = index < step
@@ -200,8 +199,8 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                   active
                     ? 'text-accent border-b-2 border-accent'
                     : done
-                      ? 'text-[#f0f0f8] hover:text-accent'
-                      : 'text-muted hover:text-[#f0f0f8]'
+                      ? 'text-ink hover:text-accent'
+                      : 'text-muted hover:text-ink'
                 }`}
               >
                 <span aria-hidden="true" className="mr-1.5 opacity-60">
@@ -220,16 +219,16 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
           <div className="space-y-3">
             <p className="text-sm text-muted">
               {batch.totalRecipients} lead{batch.totalRecipients === 1 ? '' : 's'} in this
-              batch, owned by <strong className="text-[#f0f0f8]">{batch.ownerName}</strong>.
+              batch, owned by <strong className="text-ink">{batch.ownerName}</strong>.
             </p>
             {!recipientsRes ? (
               <div className="flex justify-center py-6"><Spinner /></div>
             ) : (
-              <ul className="max-h-[36vh] overflow-y-auto rounded-lg border border-[rgba(255,255,255,0.07)] divide-y divide-[rgba(255,255,255,0.05)]">
+              <ul className="max-h-[36vh] overflow-y-auto rounded-lg border border-border divide-y divide-border">
                 {recipients.map((r) => (
                   <li key={r.id} className="px-3 py-2 flex items-center justify-between gap-3">
                     <span className="min-w-0">
-                      <span className="block text-[13px] text-[#f0f0f8] truncate">{r.leadName || r.leadEmail}</span>
+                      <span className="block text-[13px] text-ink truncate">{r.leadName || r.leadEmail}</span>
                       <span className="block text-[11px] text-muted font-mono truncate">{r.leadEmail}</span>
                     </span>
                     <span className="text-[11px] text-muted shrink-0">{r.leadCompany}</span>
@@ -243,7 +242,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
         {/* 2 — Template */}
         {step === 1 && (
           <div className="space-y-3">
-            <label htmlFor="wizard-template" className="block text-[12px] font-semibold text-[#f0f0f8]">
+            <label htmlFor="wizard-template" className="block text-[12px] font-semibold text-ink">
               Template
             </label>
             <select
@@ -287,10 +286,10 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
             {sequence.map((entry, index) => (
               <div
                 key={entry.id ?? index}
-                className="rounded-lg border border-[rgba(255,255,255,0.1)] p-3 space-y-2.5"
+                className="rounded-lg border border-border p-3 space-y-2.5"
               >
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="text-[12px] font-semibold text-[#f0f0f8]">
+                  <span className="text-[12px] font-semibold text-ink">
                     {index === 0 ? 'Step 1 — initial email' : `Step ${index + 1} — follow-up`}
                   </span>
                   {index > 0 && (
@@ -325,7 +324,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                         }
                         disabled={index <= 1}
                         aria-label={`Move step ${index + 1} earlier`}
-                        className="text-[11px] text-muted hover:text-[#f0f0f8] disabled:opacity-30 min-h-[32px] px-1"
+                        className="text-[11px] text-muted hover:text-ink disabled:opacity-30 min-h-[32px] px-1"
                       >
                         ↑
                       </button>
@@ -403,7 +402,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                 style={{
                   background: 'rgba(245,158,11,0.1)',
                   border: '1px solid rgba(245,158,11,0.3)',
-                  color: '#fbbf24',
+                  color: 'rgb(var(--color-warning))',
                 }}
               >
                 These variables did not resolve and would send literally:{' '}
@@ -412,14 +411,14 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
             )}
 
             {previews.map((preview) => (
-              <div key={preview.id} className="rounded-lg border border-[rgba(255,255,255,0.07)] p-3 space-y-3">
+              <div key={preview.id} className="rounded-lg border border-border p-3 space-y-3">
                 <p className="text-[11px] text-muted">
                   To <span className="font-mono text-accent">{preview.to}</span>
                 </p>
                 {preview.steps.map((entry) => (
                   <div
                     key={entry.stepNumber}
-                    className="border-t border-[rgba(255,255,255,0.06)] pt-2 first:border-t-0 first:pt-0"
+                    className="border-t border-border pt-2 first:border-t-0 first:pt-0"
                   >
                     <p className="text-[10px] uppercase tracking-wide text-muted mb-1">
                       Step {entry.stepNumber}
@@ -427,7 +426,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                         ? ` · ${entry.delayDays} days after the previous send`
                         : ' · at the scheduled time'}
                     </p>
-                    <p className="text-[13px] font-semibold text-[#f0f0f8] mb-1">
+                    <p className="text-[13px] font-semibold text-ink mb-1">
                       {entry.rendered.subject || <span className="italic text-muted">(no subject)</span>}
                     </p>
                     <p className="text-[12px] text-muted whitespace-pre-wrap leading-relaxed">
@@ -443,7 +442,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
         {/* 5 — Sender */}
         {step === 4 && (
           <div className="space-y-3">
-            <label htmlFor="wizard-sender" className="block text-[12px] font-semibold text-[#f0f0f8]">
+            <label htmlFor="wizard-sender" className="block text-[12px] font-semibold text-ink">
               Sending account
             </label>
             {senders.length === 0 ? (
@@ -453,7 +452,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                 style={{
                   background: 'rgba(239,68,68,0.1)',
                   border: '1px solid rgba(239,68,68,0.3)',
-                  color: '#ef4444',
+                  color: 'rgb(var(--color-danger))',
                 }}
               >
                 No sender account is assigned to {batch.ownerName}. An admin must
@@ -493,7 +492,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
         {/* 6 — Schedule */}
         {step === 5 && (
           <div className="space-y-3">
-            <label htmlFor="wizard-schedule" className="block text-[12px] font-semibold text-[#f0f0f8]">
+            <label htmlFor="wizard-schedule" className="block text-[12px] font-semibold text-ink">
               Start sending at
             </label>
             <input
@@ -519,7 +518,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
         {/* 7 — Summary + the single approval action */}
         {step === 6 && (
           <div className="space-y-3">
-            <dl className="rounded-lg border border-[rgba(255,255,255,0.07)] divide-y divide-[rgba(255,255,255,0.05)] text-[12px]">
+            <dl className="rounded-lg border border-border divide-y divide-border text-[12px]">
               {[
                 ['Owner', batch.ownerName],
                 ['Recipients', String(batch.totalRecipients)],
@@ -531,7 +530,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
               ].map(([label, value]) => (
                 <div key={label} className="flex gap-3 px-3 py-2">
                   <dt className="w-28 shrink-0 text-muted">{label}</dt>
-                  <dd className="text-[#f0f0f8] min-w-0 break-words">{value}</dd>
+                  <dd className="text-ink min-w-0 break-words">{value}</dd>
                 </div>
               ))}
             </dl>
@@ -543,14 +542,14 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                 style={{
                   background: 'rgba(245,158,11,0.1)',
                   border: '1px solid rgba(245,158,11,0.3)',
-                  color: '#f59e0b',
+                  color: 'rgb(var(--color-warning))',
                 }}
               >
                 {batch.approvalBlocker}
               </div>
             )}
 
-            <ol className="rounded-lg border border-[rgba(255,255,255,0.07)] divide-y divide-[rgba(255,255,255,0.05)] text-[12px]">
+            <ol className="rounded-lg border border-border divide-y divide-border text-[12px]">
               {sequence.map((entry, index) => (
                 <li key={entry.id ?? index} className="px-3 py-2">
                   <p className="text-muted text-[11px]">
@@ -559,7 +558,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                       ? ' · at the scheduled time'
                       : ` · ${entry.delayDays ?? 3} days after the previous accepted send`}
                   </p>
-                  <p className="text-[#f0f0f8] break-words">{entry.subject || '—'}</p>
+                  <p className="text-ink break-words">{entry.subject || '—'}</p>
                 </li>
               ))}
             </ol>

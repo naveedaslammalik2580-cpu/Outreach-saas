@@ -42,7 +42,7 @@ export function UploadStep({ onFile, error, busy, targetPicker }: UploadStepProp
         className={`border-2 border-dashed rounded-xl p-10 text-center cursor-pointer transition-colors ${
           dragOver
             ? 'border-accent bg-[rgba(79,142,247,0.08)]'
-            : 'border-[rgba(255,255,255,0.12)] hover:border-[rgba(255,255,255,0.25)]'
+            : 'border-border hover:border-border'
         }`}
         onDragOver={(e) => {
           e.preventDefault()
@@ -61,7 +61,7 @@ export function UploadStep({ onFile, error, busy, targetPicker }: UploadStepProp
         <div className="text-4xl mb-3 text-muted select-none" aria-hidden="true">
           ⬆
         </div>
-        <p className="text-sm font-semibold text-[#f0f0f8]">
+        <p className="text-sm font-semibold text-ink">
           {busy ? 'Reading workbook…' : 'Drop your Excel workbook here, or click to browse'}
         </p>
         <p className="text-xs text-muted mt-1">
@@ -89,19 +89,19 @@ export function UploadStep({ onFile, error, busy, targetPicker }: UploadStepProp
           style={{
             background: 'rgba(239,68,68,0.1)',
             border: '1px solid rgba(239,68,68,0.3)',
-            color: '#ef4444',
+            color: 'rgb(var(--color-danger))',
           }}
         >
           {error}
         </div>
       )}
 
-      <div className="rounded-lg border border-[rgba(255,255,255,0.07)] p-3">
-        <p className="text-[11px] font-semibold text-[#f0f0f8] mb-1.5">
+      <div className="rounded-lg border border-border p-3">
+        <p className="text-[11px] font-semibold text-ink mb-1.5">
           Expected columns
         </p>
         <p className="text-[11px] text-muted leading-relaxed">
-          <strong className="text-[#f0f0f8]">Email</strong> is required. First Name,
+          <strong className="text-ink">Email</strong> is required. First Name,
           Last Name, Company, Phone, LinkedIn URL and Notes are optional. Header
           names are matched case-insensitively, so “First Name”, “first_name” and
           “FIRSTNAME” all work. Export from Excel, Google Sheets or LibreOffice

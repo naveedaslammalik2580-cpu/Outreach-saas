@@ -17,13 +17,12 @@ import { useAuth } from '@/lib/context/auth-context'
 import { BATCH_STATES } from '@/lib/workflow/types'
 
 const SELECT_STYLE: React.CSSProperties = {
-  background: '#18181f',
-  border: '1px solid rgba(255,255,255,0.1)',
-  color: '#f0f0f8',
+  background: 'rgb(var(--color-bg2))',
+  border: '1px solid rgb(var(--color-border))',
+  color: 'rgb(var(--color-ink))',
   borderRadius: '0.5rem',
   padding: '0.4rem 0.6rem',
   fontSize: '12px',
-  outline: 'none',
   cursor: 'pointer',
 }
 
@@ -93,10 +92,10 @@ export default function BatchesPage() {
           description="Import leads from an Excel workbook to create your first review batch."
         />
       ) : (
-        <div className="rounded-xl border border-[rgba(255,255,255,0.07)] bg-bg2 overflow-x-auto">
+        <div className="rounded-xl border border-border bg-bg2 overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
-              <tr className="text-left" style={{ borderBottom: '1px solid rgba(255,255,255,0.07)', background: 'rgba(255,255,255,0.03)' }}>
+              <tr className="text-left" style={{ borderBottom: '1px solid rgb(var(--color-border))', background: 'rgb(var(--color-border))' }}>
                 <th className="px-4 py-2.5 text-muted font-medium">Batch</th>
                 {isAdmin && <th className="px-4 py-2.5 text-muted font-medium">Owner</th>}
                 <th className="px-4 py-2.5 text-muted font-medium">State</th>
@@ -107,13 +106,13 @@ export default function BatchesPage() {
             </thead>
             <tbody>
               {batches.map((b) => (
-                <tr key={b.id} style={{ borderTop: '1px solid rgba(255,255,255,0.04)' }} className="hover:bg-[rgba(255,255,255,0.02)]">
+                <tr key={b.id} style={{ borderTop: '1px solid rgb(var(--color-border))' }} className="hover:bg-bg3">
                   <td className="px-4 py-3">
                     <Link href={`/batches/${b.id}` as Route} className="text-accent hover:underline font-medium">
                       {b.name}
                     </Link>
                   </td>
-                  {isAdmin && <td className="px-4 py-3 text-[#f0f0f8] whitespace-nowrap">{b.ownerName}</td>}
+                  {isAdmin && <td className="px-4 py-3 text-ink whitespace-nowrap">{b.ownerName}</td>}
                   <td className="px-4 py-3"><BatchStateBadge state={b.state} /></td>
                   <td className="px-4 py-3 text-muted whitespace-nowrap">
                     {b.sentCount}/{b.totalRecipients} sent

@@ -75,7 +75,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
         id="dashboard-sidebar"
         className={`
           fixed top-0 left-0 h-full w-[220px] z-50
-          bg-bg2 border-r border-[#353071]
+          brand-sidebar bg-bg2 border-r border-border
           flex flex-col
           transition-transform duration-200 ease-in-out
           md:translate-x-0
@@ -83,8 +83,8 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
         `}
         aria-label="Sidebar"
       >
-        <div className="px-6 py-7 border-b border-[#353071]">
-          <span className="text-lg font-extrabold tracking-tight text-[#F2F1FA]">
+        <div className="px-6 py-7 border-b border-border">
+          <span className="text-lg font-extrabold tracking-tight text-ink">
             iSkill<span className="text-accent">Spot</span>
           </span>
         </div>
@@ -100,14 +100,15 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
             return (
               <Link
                 key={item.href}
+                aria-current={active ? 'page' : undefined}
                 href={item.href as Route}
                 onClick={onClose}
                 className={`
                   flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] font-medium
                   min-h-[44px] transition-all duration-150
                   ${active
-                    ? 'bg-accent/10 text-accent'
-                    : 'text-muted hover:bg-bg3 hover:text-[#F2F1FA]'
+                    ? 'bg-accent/10 text-accent font-bold ring-1 ring-accent/40'
+                    : 'text-muted hover:bg-bg3 hover:text-ink'
                   }
                 `}
               >
@@ -119,10 +120,10 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
           })}
         </nav>
 
-        <div className="px-5 py-4 border-t border-[#353071]">
+        <div className="px-5 py-4 border-t border-border">
           {user && (
             <div className="mb-3">
-              <p className="text-[12px] font-semibold text-[#F2F1FA] truncate">{user.name}</p>
+              <p className="text-[12px] font-semibold text-ink truncate">{user.name}</p>
               <p className="text-[11px] text-muted font-mono truncate">{user.email}</p>
             </div>
           )}

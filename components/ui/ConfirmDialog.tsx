@@ -23,7 +23,7 @@ export function ConfirmDialog({
   loading = false,
 }: ConfirmDialogProps) {
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={title} size="sm">
+    <Modal confirmation isOpen={isOpen} onClose={onClose} title={title} size="sm">
       <div className="space-y-5">
         <p className="text-sm text-muted leading-relaxed">{message}</p>
         <div className="flex gap-3">

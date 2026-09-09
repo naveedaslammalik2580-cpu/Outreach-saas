@@ -20,15 +20,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             position="bottom-right"
             toastOptions={{
               style: {
-                background: '#111118',
-                color: '#f0f0f8',
-                border: '1px solid rgba(255,255,255,0.12)',
+                background: 'rgb(var(--color-bg2))',
+                color: 'rgb(var(--color-ink))',
+                border: '1px solid rgb(var(--color-border))',
                 borderRadius: '10px',
                 fontFamily: 'Syne, sans-serif',
                 fontSize: '13px',
               },
-              success: { iconTheme: { primary: '#10b981', secondary: '#111118' } },
-              error: { iconTheme: { primary: '#ef4444', secondary: '#111118' } },
+              success: { iconTheme: { primary: 'rgb(var(--color-success))', secondary: 'rgb(var(--color-bg2))' } },
+              error: { iconTheme: { primary: 'rgb(var(--color-danger))', secondary: 'rgb(var(--color-bg2))' } },
             }}
           />
         </AuthProvider>

@@ -15,8 +15,8 @@ export default function DashboardRouteLayout({ children }: { children: React.Rea
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center">
-        <Spinner size="lg" className="text-[#4f8ef7]" />
+      <div className="min-h-screen bg-bg flex items-center justify-center">
+        <Spinner size="lg" className="text-accent" />
       </div>
     )
   }

@@ -32,21 +32,21 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center p-4">
+    <div className="min-h-screen bg-bg flex items-center justify-center p-4">
       <div className="w-full max-w-sm">
         <div className="text-center mb-8">
-          <h1 className="text-2xl font-extrabold tracking-tight text-[#f0f0f8]">
-            out<span className="text-[#4f8ef7]">reach</span>
+          <h1 className="text-2xl font-extrabold tracking-tight text-ink">
+            out<span className="text-accent">reach</span>
           </h1>
-          <p className="mt-2 text-sm text-[#7a7a8c]">Create your workspace</p>
+          <p className="mt-2 text-sm text-muted">Create your workspace</p>
         </div>
 
         <form
           onSubmit={(e) => void handleSubmit(e)}
-          className="bg-[#111118] border border-[rgba(255,255,255,0.07)] rounded-[12px] p-6 space-y-4"
+          className="bg-bg2 border border-border rounded-[12px] p-6 space-y-4"
         >
           {error && (
-            <div className="px-3 py-2 bg-[rgba(239,68,68,0.1)] border border-[rgba(239,68,68,0.2)] rounded-lg text-sm text-[#ef4444]">
+            <div className="px-3 py-2 bg-[rgba(239,68,68,0.1)] border border-[rgba(239,68,68,0.2)] rounded-lg text-sm text-danger">
               {error}
             </div>
           )}
@@ -57,22 +57,22 @@ export default function RegisterPage() {
           <Button type="submit" loading={loading} className="w-full mt-2">
             Create Account
           </Button>
-          <p className="text-center text-xs text-[#7a7a8c] pt-1">
+          <p className="text-center text-xs text-muted pt-1">
             By creating an account you agree to our{' '}
-            <Link href="/terms" className="text-[#4f8ef7] hover:underline">Terms of Service</Link>
+            <Link href="/terms" className="text-accent hover:underline">Terms of Service</Link>
             {' '}and{' '}
-            <Link href="/privacy" className="text-[#4f8ef7] hover:underline">Privacy Policy</Link>
+            <Link href="/privacy" className="text-accent hover:underline">Privacy Policy</Link>
           </p>
         </form>
 
-        <p className="mt-4 text-center text-sm text-[#7a7a8c]">
+        <p className="mt-4 text-center text-sm text-muted">
           Already have an account?{' '}
-          <Link href="/login" className="text-[#4f8ef7] hover:underline">
+          <Link href="/login" className="text-accent hover:underline">
             Sign in
           </Link>
         </p>
-        <p className="mt-3 text-center text-xs text-[#7a7a8c]">
-          <Link href="/" className="hover:text-[#4f8ef7]">← Back to home</Link>
+        <p className="mt-3 text-center text-xs text-muted">
+          <Link href="/" className="hover:text-accent">← Back to home</Link>
         </p>
       </div>
     </div>

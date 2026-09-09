@@ -6,13 +6,12 @@ import { columnsFor, type ColumnMapping } from '@/lib/xlsx/buildRows'
 import type { ParsedWorksheet } from '@/lib/xlsx/parseWorkbook'
 
 const SELECT_STYLE: React.CSSProperties = {
-  background: '#18181f',
-  border: '1px solid rgba(255,255,255,0.1)',
-  color: '#f0f0f8',
+  background: 'rgb(var(--color-bg2))',
+  border: '1px solid rgb(var(--color-border))',
+  color: 'rgb(var(--color-ink))',
   borderRadius: '0.5rem',
   padding: '0.35rem 0.6rem',
   fontSize: '12px',
-  outline: 'none',
   width: '100%',
   cursor: 'pointer',
 }
@@ -56,7 +55,7 @@ export function MappingStep({
           style={{
             background: 'rgba(239,68,68,0.1)',
             border: '1px solid rgba(239,68,68,0.3)',
-            color: '#ef4444',
+            color: 'rgb(var(--color-danger))',
           }}
         >
           {emailError}
@@ -64,7 +63,7 @@ export function MappingStep({
       )}
 
       <div
-        className="overflow-y-auto rounded-lg border border-[rgba(255,255,255,0.07)]"
+        className="overflow-y-auto rounded-lg border border-border"
         style={{ maxHeight: '46vh' }}
       >
         <table className="w-full text-xs">
@@ -72,8 +71,8 @@ export function MappingStep({
             <tr
               className="text-left"
               style={{
-                borderBottom: '1px solid rgba(255,255,255,0.07)',
-                background: 'rgba(255,255,255,0.03)',
+                borderBottom: '1px solid rgb(var(--color-border))',
+                background: 'rgb(var(--color-border))',
               }}
             >
               <th className="px-3 py-2 text-muted font-medium whitespace-nowrap">Column</th>
@@ -85,9 +84,9 @@ export function MappingStep({
             {sheet.headers.map((header, index) => {
               const sample = sheet.rows[0]?.[index] ?? ''
               return (
-                <tr key={`${header}-${index}`} style={{ borderTop: '1px solid rgba(255,255,255,0.04)' }}>
+                <tr key={`${header}-${index}`} style={{ borderTop: '1px solid rgb(var(--color-border))' }}>
                   <td className="px-3 py-2">
-                    <span className="font-mono text-[#f0f0f8]" style={{ fontSize: '11px' }}>
+                    <span className="font-mono text-ink" style={{ fontSize: '11px' }}>
                       {header || <span className="italic opacity-40">(unnamed)</span>}
                     </span>
                   </td>
@@ -120,7 +119,7 @@ export function MappingStep({
       </div>
 
       <p className="text-[11px] text-muted">
-        <strong className="text-[#f0f0f8]">Email is the only required field.</strong>{' '}
+        <strong className="text-ink">Email is the only required field.</strong>{' '}
         Rows with a missing, malformed or duplicated email are reported before
         anything is imported.
       </p>

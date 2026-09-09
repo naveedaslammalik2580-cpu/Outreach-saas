@@ -80,7 +80,7 @@ export default function EmailsPage() {
           aria-label="Filter email history by member"
           value={userFilter}
           onChange={(e) => setUserFilter(e.target.value)}
-          className="px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent cursor-pointer min-h-[44px] md:min-h-0"
+          className="px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink outline-none focus:border-accent cursor-pointer min-h-[44px] md:min-h-0"
         >
           <option value="">All users</option>
           {(membersData?.data ?? []).map((m) => (

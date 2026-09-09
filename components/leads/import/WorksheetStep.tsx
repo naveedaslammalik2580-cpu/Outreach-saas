@@ -48,10 +48,10 @@ export function WorksheetStep({
               className={`w-full text-left px-3 py-2.5 rounded-lg border transition-colors ${
                 active
                   ? 'border-accent bg-[rgba(79,142,247,0.08)]'
-                  : 'border-[rgba(255,255,255,0.1)] hover:border-[rgba(255,255,255,0.25)]'
+                  : 'border-border hover:border-border'
               }`}
             >
-              <span className="block text-[13px] font-semibold text-[#f0f0f8] truncate">
+              <span className="block text-[13px] font-semibold text-ink truncate">
                 {sheet.name}
               </span>
               <span className={`block text-[11px] mt-0.5 ${tooBig ? 'text-danger' : 'text-muted'}`}>
@@ -71,7 +71,7 @@ export function WorksheetStep({
           style={{
             background: 'rgba(239,68,68,0.1)',
             border: '1px solid rgba(239,68,68,0.3)',
-            color: '#ef4444',
+            color: 'rgb(var(--color-danger))',
           }}
         >
           That worksheet exceeds the {MAX_IMPORT_ROWS}-row limit. Choose another

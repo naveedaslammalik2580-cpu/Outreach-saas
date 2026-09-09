@@ -8,6 +8,7 @@
  * step, and it goes through exactly the same eligibility, suppression, sender
  * assignment and daily-threshold rules as an automated sequence step.
  */
+import { LeadReplyPanel } from './LeadReplyPanel'
 import { useEffect, useMemo, useState } from 'react'
 import useSWR from 'swr'
 import { Modal } from '@/components/ui/Modal'
@@ -25,15 +26,16 @@ interface Props {
   lead: Lead
   /** Name of the lead's owner, shown when an admin sends on their behalf. */
   ownerName?: string
+  showConversation?: boolean
   onSuccess?: () => void
 }
 
 type Step = 'compose' | 'review'
 
 const FIELD =
-  'w-full rounded-lg bg-[#18181f] border border-[rgba(255,255,255,0.1)] text-[#f0f0f8] px-3 py-2 text-sm outline-none focus:border-accent'
+  'w-full rounded-lg bg-bg2 border border-border text-ink px-3 py-2 text-sm outline-none focus:border-accent'
 
-export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess }: Props) {
+export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, showConversation = false }: Props) {
   const { user } = useAuth()
   const [step, setStep] = useState<Step>('compose')
   const [senderAccountId, setSenderAccountId] = useState('')
@@ -131,8 +133,9 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess }:
       size="lg"
     >
       <div className="space-y-4">
+        {showConversation && <LeadReplyPanel leadId={lead.id} />}
         {actingForSomeoneElse && (
-          <p className="rounded-lg bg-[rgba(79,142,247,0.08)] border border-[rgba(79,142,247,0.25)] px-3 py-2 text-xs text-[#9ec1ff]">
+          <p className="rounded-lg bg-[rgba(79,142,247,0.08)] border border-[rgba(79,142,247,0.25)] px-3 py-2 text-xs text-accent">
             You are sending on behalf of <strong>{ownerName ?? 'the lead’s owner'}</strong>. It will
             be attributed to them, sent from one of their senders, and counted against their daily
             limit. Your name is recorded as the person who sent it.
@@ -140,7 +143,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess }:
         )}
 
         {blockedReason ? (
-          <div role="alert" className="rounded-lg bg-[rgba(239,68,68,0.08)] border border-[rgba(239,68,68,0.25)] px-3 py-3 text-sm text-[#f87171]">
+          <div role="alert" className="rounded-lg bg-[rgba(239,68,68,0.08)] border border-[rgba(239,68,68,0.25)] px-3 py-3 text-sm text-danger">
             {blockedReason}
           </div>
         ) : step === 'compose' ? (
@@ -210,10 +213,10 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess }:
             </div>
 
             {error && (
-              <div role="alert" className="rounded-lg bg-[rgba(239,68,68,0.08)] border border-[rgba(239,68,68,0.25)] px-3 py-2 text-xs text-[#f87171]">
+              <div role="alert" className="rounded-lg bg-[rgba(239,68,68,0.08)] border border-[rgba(239,68,68,0.25)] px-3 py-2 text-xs text-danger">
                 {error}
                 {/^.*pause that sequence.*$/i.test(error) && (
-                  <label className="mt-2 flex items-center gap-2 text-[#f0f0f8]">
+                  <label className="mt-2 flex items-center gap-2 text-ink">
                     <input
                       type="checkbox"
                       checked={pauseSequence}
@@ -236,25 +239,25 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess }:
               Nothing has been sent yet. Check the message, then confirm.
             </p>
 
-            <div className="rounded-lg border border-[rgba(255,255,255,0.08)] bg-[#12121a] p-4 space-y-2">
+            <div className="rounded-lg border border-border bg-bg2 p-4 space-y-2">
               <p className="text-xs text-muted">
-                From <span className="text-[#f0f0f8]">{sender?.name} &lt;{sender?.email}&gt;</span>
+                From <span className="text-ink">{sender?.name} &lt;{sender?.email}&gt;</span>
               </p>
               <p className="text-xs text-muted">
-                To <span className="text-[#f0f0f8]">{lead.firstName} {lead.lastName} &lt;{lead.email}&gt;</span>
+                To <span className="text-ink">{lead.firstName} {lead.lastName} &lt;{lead.email}&gt;</span>
               </p>
-              <p className="text-sm font-semibold text-[#f0f0f8] pt-1">{subject}</p>
-              <pre className="whitespace-pre-wrap font-sans text-sm text-[#c9c9d6]">{body}</pre>
+              <p className="text-sm font-semibold text-ink pt-1">{subject}</p>
+              <pre className="whitespace-pre-wrap font-sans text-sm text-ink">{body}</pre>
             </div>
 
             {pauseSequence && (
-              <p className="text-xs text-[#fbbf24]">
+              <p className="text-xs text-warning">
                 The lead’s automated sequence will be paused so it does not also send.
               </p>
             )}
 
             {error && (
-              <div role="alert" className="rounded-lg bg-[rgba(239,68,68,0.08)] border border-[rgba(239,68,68,0.25)] px-3 py-2 text-xs text-[#f87171]">
+              <div role="alert" className="rounded-lg bg-[rgba(239,68,68,0.08)] border border-[rgba(239,68,68,0.25)] px-3 py-2 text-xs text-danger">
                 {error}
               </div>
             )}

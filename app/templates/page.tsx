@@ -128,7 +128,7 @@ export default function TemplatesPage() {
 
   const tableRows = (data?.data?.items ?? []).map((t) => ({
     id: t.id,
-    name: <span className="font-semibold text-[#f0f0f8]">{t.name}</span>,
+    name: <span className="font-semibold text-ink">{t.name}</span>,
     subject: <span className="text-muted text-xs">{t.subject}</span>,
     variables: t.variables.length > 0
       ? t.variables.map((v) => (
@@ -210,7 +210,7 @@ export default function TemplatesPage() {
               onBlur={() => blurField('body', form.body)}
               rows={6}
               placeholder="Hi {firstName}, ..."
-              className={`w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border text-[#f0f0f8] placeholder-muted outline-none focus:border-accent resize-y font-mono ${fieldErrors.body ? 'border-danger' : 'border-[rgba(255,255,255,0.07)]'}`}
+              className={`w-full px-3 py-2.5 rounded-lg text-sm bg-bg2 border text-ink placeholder-muted outline-none focus:border-accent resize-y font-mono ${fieldErrors.body ? 'border-danger' : 'border-border'}`}
             />
             {fieldErrors.body && <p className="text-xs text-danger">{fieldErrors.body}</p>}
           </div>
@@ -220,9 +220,9 @@ export default function TemplatesPage() {
             {...field('variables')}
           />
           {(form.subject || form.body) && (
-            <section aria-label="Template preview" className="rounded-lg border border-[rgba(255,255,255,0.08)] bg-[#0d0d14] p-4">
+            <section aria-label="Template preview" className="rounded-lg border border-border bg-bg3 p-4">
               <p className="text-xs font-bold uppercase tracking-wider text-muted mb-2">Preview</p>
-              <p className="text-sm font-semibold text-[#f0f0f8] mb-2">{previewText(form.subject) || 'No subject'}</p>
+              <p className="text-sm font-semibold text-ink mb-2">{previewText(form.subject) || 'No subject'}</p>
               <p className="text-sm text-muted whitespace-pre-wrap leading-relaxed">{previewText(form.body) || 'No message body'}</p>
             </section>
           )}

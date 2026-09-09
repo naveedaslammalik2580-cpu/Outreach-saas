@@ -21,13 +21,12 @@ import {
 } from '@/lib/workflow/types'
 
 const SELECT_STYLE: React.CSSProperties = {
-  background: '#18181f',
-  border: '1px solid rgba(255,255,255,0.1)',
-  color: '#f0f0f8',
+  background: 'rgb(var(--color-bg2))',
+  border: '1px solid rgb(var(--color-border))',
+  color: 'rgb(var(--color-ink))',
   borderRadius: '0.5rem',
   padding: '0.4rem 0.6rem',
   fontSize: '12px',
-  outline: 'none',
   cursor: 'pointer',
 }
 
@@ -83,7 +82,7 @@ export default function NotificationsPage() {
 
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <div
-          className="flex rounded-lg border border-[rgba(255,255,255,0.1)] overflow-hidden"
+          className="flex rounded-lg border border-border overflow-hidden"
           role="group"
           aria-label="Read filter"
         >
@@ -102,7 +101,7 @@ export default function NotificationsPage() {
               className={`px-3 py-1.5 text-[12px] font-medium transition-colors ${
                 unreadOnly === option.value
                   ? 'bg-accent/15 text-accent'
-                  : 'text-muted hover:text-[#f0f0f8]'
+                  : 'text-muted hover:text-ink'
               }`}
             >
               {option.label}
@@ -145,7 +144,7 @@ export default function NotificationsPage() {
         </select>
       </div>
 
-      <div className="rounded-xl border border-[rgba(255,255,255,0.07)] bg-bg2 overflow-hidden">
+      <div className="rounded-xl border border-border bg-bg2 overflow-hidden">
         <NotificationList
           notifications={notifications}
           loading={isLoading}

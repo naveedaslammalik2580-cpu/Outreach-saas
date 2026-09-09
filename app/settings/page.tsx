@@ -154,7 +154,7 @@ export default function SettingsPage() {
 
   const memberRows = (membersData?.data ?? []).map((m: WorkspaceMember) => ({
     id: m.id,
-    name: <span className="font-semibold text-[#f0f0f8]">{m.name}</span>,
+    name: <span className="font-semibold text-ink">{m.name}</span>,
     email: <span className="text-muted font-mono text-xs">{m.email}</span>,
     role: <Badge variant={m.role === 'ADMIN' ? 'warning' : 'info'} label={m.role} />,
     defaultSender: (
@@ -202,7 +202,7 @@ export default function SettingsPage() {
     <DashboardLayout title="Settings">
       <PageHeader title="Settings" subtitle="Manage your workspace and team" />
 
-      <div role="tablist" aria-label="Settings sections" className="flex gap-1 mb-6 border-b border-[rgba(255,255,255,0.07)]">
+      <div role="tablist" aria-label="Settings sections" className="flex gap-1 mb-6 border-b border-border">
         {(['workspace', 'members'] as Tab[]).map((tab) => (
           <button
             key={tab}
@@ -212,7 +212,7 @@ export default function SettingsPage() {
             className={`px-4 py-2.5 text-sm font-medium capitalize transition-colors border-b-2 -mb-px ${
               activeTab === tab
                 ? 'border-accent text-accent'
-                : 'border-transparent text-muted hover:text-[#f0f0f8]'
+                : 'border-transparent text-muted hover:text-ink'
             }`}
           >
             {tab === 'workspace' ? 'Workspace' : 'Members'}
@@ -238,7 +238,7 @@ export default function SettingsPage() {
               value={emailProvider}
               disabled={workspaceLoading}
               onChange={(e) => setEmailProvider(e.target.value as 'auto' | 'brevo' | 'resend')}
-              className="w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent"
+              className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink outline-none focus:border-accent"
             >
               <option value="auto">Auto (Brevo → Resend fallback)</option>
               <option value="brevo">Brevo only</option>
@@ -260,7 +260,7 @@ export default function SettingsPage() {
 
               <div className="flex flex-col gap-1.5">
                 <span className="text-[11px] font-bold text-muted uppercase tracking-wider">Created</span>
-                <span className="text-sm text-[#f0f0f8]">
+                <span className="text-sm text-ink">
                   {format(new Date(workspace.createdAt), 'MMMM d, yyyy')}
                 </span>
               </div>
@@ -348,7 +348,7 @@ export default function SettingsPage() {
             <select
               value={form.role}
               onChange={(e) => setForm((f) => ({ ...f, role: e.target.value as 'USER' | 'ADMIN' }))}
-              className="w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent"
+              className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink outline-none focus:border-accent"
             >
               <option value="USER">User</option>
               <option value="ADMIN">Admin</option>

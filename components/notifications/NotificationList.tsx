@@ -12,10 +12,10 @@ import {
 } from '@/lib/workflow/types'
 
 const SEVERITY_COLOR: Record<NotificationSeverity, string> = {
-  INFO: '#4f8ef7',
-  SUCCESS: '#10b981',
-  WARNING: '#f59e0b',
-  CRITICAL: '#ef4444',
+  INFO: 'rgb(var(--color-accent))',
+  SUCCESS: 'rgb(var(--color-success))',
+  WARNING: 'rgb(var(--color-warning))',
+  CRITICAL: 'rgb(var(--color-danger))',
 }
 
 interface NotificationListProps {
@@ -56,7 +56,7 @@ export function NotificationList({
         style={{
           background: 'rgba(239,68,68,0.1)',
           border: '1px solid rgba(239,68,68,0.3)',
-          color: '#ef4444',
+          color: 'rgb(var(--color-danger))',
         }}
       >
         {error}
@@ -69,7 +69,7 @@ export function NotificationList({
   }
 
   return (
-    <ul className="divide-y divide-[rgba(255,255,255,0.06)]">
+    <ul className="divide-y divide-border">
       {notifications.map((n) => {
         const meta = NOTIFICATION_TYPE_META[n.type]
         const body = (
@@ -78,18 +78,18 @@ export function NotificationList({
               aria-hidden="true"
               className="shrink-0 mt-0.5 w-6 h-6 rounded-lg flex items-center justify-center text-[12px]"
               style={{
-                background: `${SEVERITY_COLOR[n.severity]}1f`,
-                border: `1px solid ${SEVERITY_COLOR[n.severity]}40`,
+                background: `color-mix(in srgb, ${SEVERITY_COLOR[n.severity]} 12%, transparent)`,
+                border: `1px solid color-mix(in srgb, ${SEVERITY_COLOR[n.severity]} 25%, transparent)`,
               }}
             >
               {meta.icon}
             </span>
 
-            <span className="min-w-0 flex-1">
+            <span className="min-w-0 flex-1 pr-12">
               <span className="flex items-center gap-2">
                 <span
                   className={`text-[13px] truncate ${
-                    n.read ? 'text-muted font-medium' : 'text-[#f0f0f8] font-semibold'
+                    n.read ? 'text-muted font-medium' : 'text-ink font-semibold'
                   }`}
                 >
                   {n.title}
@@ -129,7 +129,7 @@ export function NotificationList({
                   if (!n.read) onMarkRead(n.id)
                   onNavigate?.()
                 }}
-                className="block hover:bg-[rgba(255,255,255,0.03)] transition-colors"
+                className="block focus-visible:bg-bg3 hover:bg-bg3 transition-colors"
               >
                 {body}
               </Link>

@@ -163,7 +163,7 @@ export default function CampaignsPage() {
 
   const tableRows = (data?.data?.items ?? []).map((c) => ({
     id: c.id,
-    name: <span className="font-semibold text-[#f0f0f8]">{c.name}</span>,
+    name: <span className="font-semibold text-ink">{c.name}</span>,
     status: statusBadge(c.status),
     fromEmail: <span className="text-muted font-mono text-xs">{c.fromEmail}</span>,
     createdAt: format(new Date(c.createdAt), 'MMM d, yyyy'),
@@ -258,7 +258,7 @@ export default function CampaignsPage() {
                 setForm((current) => ({ ...current, senderAccountId: event.target.value, fromEmail: account?.email ?? '' }))
               }}
               aria-invalid={Boolean(fieldErrors.senderAccountId)}
-              className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg3 border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent"
+              className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg3 border border-border text-ink outline-none focus:border-accent"
             >
               <option value="">Select a sender account…</option>
               {senderAccounts.map((account) => <option key={account.id} value={account.id}>{account.name} &lt;{account.email}&gt;</option>)}
@@ -280,7 +280,7 @@ export default function CampaignsPage() {
                   body: template?.body ?? current.body,
                 }))
               }}
-              className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg3 border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent"
+              className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg3 border border-border text-ink outline-none focus:border-accent"
             >
               <option value="">Custom message</option>
               {templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
@@ -298,7 +298,7 @@ export default function CampaignsPage() {
               onBlur={() => blurField('body', form.body)}
               rows={5}
               placeholder="Hi {firstName}, ..."
-              className={`w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border text-[#f0f0f8] placeholder-muted outline-none focus:border-accent resize-y ${fieldErrors.body ? 'border-danger' : 'border-[rgba(255,255,255,0.07)]'}`}
+              className={`w-full px-3 py-2.5 rounded-lg text-sm bg-bg2 border text-ink placeholder-muted outline-none focus:border-accent resize-y ${fieldErrors.body ? 'border-danger' : 'border-border'}`}
             />
             {fieldErrors.body && <p className="text-xs text-danger">{fieldErrors.body}</p>}
           </div>

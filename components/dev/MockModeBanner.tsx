@@ -38,7 +38,7 @@ export function MockModeBanner() {
 
   return (
     <div className="fixed bottom-4 left-4 z-50 max-w-[calc(100vw-2rem)] font-sans">
-      <div className="rounded-xl border border-amber-400/40 bg-[#1a1508]/95 shadow-lg backdrop-blur">
+      <div className="rounded-xl border border-amber-400/40 bg-bg3/95 shadow-lg backdrop-blur">
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
