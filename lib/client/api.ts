@@ -47,9 +47,14 @@ async function doRequest(
   path: string,
   body?: unknown,
 ): Promise<Response> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  }
+  // A FormData body must keep the browser's own multipart Content-Type, which
+  // carries the boundary. Forcing application/json here would make the server
+  // unable to parse an uploaded workbook at all.
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData
+
+  const headers: Record<string, string> = {}
+  if (!isFormData) headers['Content-Type'] = 'application/json'
+
   const token = _accessToken
   if (token) headers['Authorization'] = `Bearer ${token}`
 
@@ -62,7 +67,11 @@ async function doRequest(
   return clientFetch(path, {
     method,
     headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: isFormData
+      ? (body as FormData)
+      : body !== undefined
+        ? JSON.stringify(body)
+        : undefined,
     credentials: 'include',
   })
 }

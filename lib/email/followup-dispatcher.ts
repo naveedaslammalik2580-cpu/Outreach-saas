@@ -1,17 +1,26 @@
 import { prisma } from '@/lib/db/client'
-import { sendEmail } from './sender'
+import { EmailSource } from '@prisma/client'
+import { followUpIdempotencyKey, sendEmail } from './sender'
 
 export type FollowUpDispatchResult = {
   total: number
   sent: number
   skipped: number
   failed: number
+  /** Provider outcome unknown; the task is left open for reconciliation. */
+  uncertain: number
 }
 
 const BATCH_SIZE = 50
 
 export async function dispatchDueFollowUps(workspaceId: string): Promise<FollowUpDispatchResult> {
-  const result = { total: 0, sent: 0, skipped: 0, failed: 0 }
+  const result: FollowUpDispatchResult = {
+    total: 0,
+    sent: 0,
+    skipped: 0,
+    failed: 0,
+    uncertain: 0,
+  }
 
   // H-08: cap the query to BATCH_SIZE rows so a backlog cannot OOM the process.
   const dueFollowUps = await prisma.followUp.findMany({
@@ -35,10 +44,24 @@ export async function dispatchDueFollowUps(workspaceId: string): Promise<FollowU
   // H-08: eliminate the N+1 — fetch one active sender account per unique user
   // in a single query instead of one findFirst per follow-up in the loop.
   const uniqueUserIds = [...new Set(dueFollowUps.map((f) => f.userId))]
+  // Only senders assigned to the user, preferring their configured default.
+  // Eligibility, suppression and the shared daily counter are enforced again by
+  // the dispatch service; this only picks a candidate.
   const senderAccounts = await prisma.senderAccount.findMany({
     where: { ownerId: { in: uniqueUserIds }, isActive: true },
   })
-  const senderByUser = new Map(senderAccounts.map((sa) => [sa.ownerId, sa]))
+  const defaults = await prisma.user.findMany({
+    where: { id: { in: uniqueUserIds } },
+    select: { id: true, defaultSenderAccountId: true },
+  })
+  const defaultByUser = new Map(defaults.map((u) => [u.id, u.defaultSenderAccountId]))
+  const senderByUser = new Map(
+    uniqueUserIds.map((userId) => {
+      const owned = senderAccounts.filter((sa) => sa.ownerId === userId)
+      const preferred = owned.find((sa) => sa.id === defaultByUser.get(userId))
+      return [userId, preferred ?? owned[0]]
+    }),
+  )
 
   for (const followUp of dueFollowUps) {
     const lead = followUp.lead
@@ -77,6 +100,9 @@ export async function dispatchDueFollowUps(workspaceId: string): Promise<FollowU
       body,
       leadId: lead.id,
       sentById: followUp.userId,
+      source: EmailSource.SEQUENCE_FOLLOWUP,
+      // Deterministic per task, so a re-run cannot send it twice.
+      idempotencyKey: followUpIdempotencyKey(followUp.id),
     })
 
     if (sendResult.success) {
@@ -97,6 +123,14 @@ export async function dispatchDueFollowUps(workspaceId: string): Promise<FollowU
           updateErr,
         )
       }
+    } else if (sendResult.uncertain) {
+      // The provider may have accepted it, so the task is deliberately left
+      // open rather than closed or resent. It surfaces for reconciliation.
+      result.uncertain++
+      console.warn(
+        `[followup-dispatcher] Uncertain provider outcome for followUp ${followUp.id}; ` +
+          'left open for reconciliation rather than retried.',
+      )
     } else {
       result.failed++
       try {

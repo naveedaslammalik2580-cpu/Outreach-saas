@@ -15,16 +15,14 @@ import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { useAuth } from '@/lib/context/auth-context'
 import {
-  getImportContext,
-  importLeads,
-  type ImportLeadInput,
+  previewImport,
+  confirmImport as confirmImportOnServer,
   type ImportLeadsResult,
 } from '@/lib/client/leads'
 import { createBatch } from '@/lib/client/batches'
 import { getMembers, type WorkspaceMember } from '@/lib/client/workspace'
 import {
   buildInitialMapping,
-  buildRows,
   importableRows,
   type ColumnMapping,
 } from '@/lib/xlsx/buildRows'
@@ -74,6 +72,15 @@ export function XlsxImportModal({ isOpen, onClose, onSuccess }: XlsxImportModalP
   const [sheetName, setSheetName] = useState<string | null>(null)
   const [mapping, setMapping] = useState<ColumnMapping>([])
   const [rows, setRows] = useState<ImportRow[]>([])
+  /**
+   * Identifier of the server-validated preview these rows came from.
+   *
+   * Confirmation sends only this id: the rows on screen are a rendering of the
+   * server's verdict, never the payload that decides what gets created.
+   */
+  const [previewId, setPreviewId] = useState<string | null>(null)
+  /** The exact workbook the server validated, kept so a change invalidates it. */
+  const [file, setFile] = useState<File | null>(null)
   const [summary, setSummary] = useState<ImportSummary>(EMPTY_IMPORT_SUMMARY)
   const [result, setResult] = useState<ImportLeadsResult | null>(null)
   const [targetUserId, setTargetUserId] = useState<string>('')
@@ -102,6 +109,8 @@ export function XlsxImportModal({ isOpen, onClose, onSuccess }: XlsxImportModalP
     setSheetName(null)
     setMapping([])
     setRows([])
+    setPreviewId(null)
+    setFile(null)
     setSummary(EMPTY_IMPORT_SUMMARY)
     setResult(null)
     setError(null)
@@ -118,7 +127,12 @@ export function XlsxImportModal({ isOpen, onClose, onSuccess }: XlsxImportModalP
   const handleFile = useCallback(async (file: File) => {
     setError(null)
     setBusy(true)
+    // A new workbook invalidates any preview already produced for the old one.
+    setPreviewId(null)
+    setFile(file)
     try {
+      // Parsed locally only to offer worksheet choice and immediate feedback.
+      // The server re-parses these same bytes and its verdict is what counts.
       const parsed = await parseWorkbook(file)
       setSheets(parsed)
       if (parsed.length === 1) {
@@ -151,52 +165,54 @@ export function XlsxImportModal({ isOpen, onClose, onSuccess }: XlsxImportModalP
       return
     }
     setMapping(buildInitialMapping(sheet.headers))
+    // Choosing a different worksheet invalidates a preview built from another.
+    setPreviewId(null)
     setStep('map')
   }, [sheet])
 
-  /** Fetches duplicate context, then classifies every row locally. */
+  /**
+   * Uploads the workbook for server-side validation.
+   *
+   * The rows and totals shown next are the server's, produced from the actual
+   * bytes and the current database, so nothing the browser computed can widen
+   * what ends up being imported.
+   */
   const validate = useCallback(async () => {
-    if (!sheet) return
+    if (!sheet || !file) return
     setBusy(true)
-    const { data, error: ctxError } = await getImportContext(
-      isAdmin && targetUserId ? targetUserId : undefined,
-    )
+    const { data, error: previewError } = await previewImport({
+      file,
+      worksheet: sheet.name,
+      mapping,
+      targetUserId: isAdmin && targetUserId ? targetUserId : undefined,
+    })
     setBusy(false)
-    if (ctxError || !data) {
-      toast.error(ctxError ?? 'Could not check for duplicates.')
+
+    if (previewError || !data) {
+      setError(previewError ?? 'The server could not validate that workbook.')
+      toast.error(previewError ?? 'The server could not validate that workbook.')
       return
     }
-    const built = buildRows({
-      sheet,
-      mapping,
-      existingOwnerEmails: new Set(data.ownedEmails),
-      otherUserEmails: new Set(data.otherUserEmails),
-    })
-    setRows(built.rows)
-    setSummary(built.summary)
+
+    setPreviewId(data.previewId)
+    setRows(data.rows)
+    setSummary(data.summary)
+    setError(null)
     setStep('review')
-  }, [sheet, mapping, isAdmin, targetUserId])
+  }, [sheet, file, mapping, isAdmin, targetUserId])
 
   const confirmImport = useCallback(async () => {
-    const payload: ImportLeadInput[] = importableRows(rows).map((row) => ({
-      email: row.email,
-      firstName: row.firstName,
-      lastName: row.lastName,
-      company: row.company,
-      phone: row.phone,
-      linkedinUrl: row.linkedinUrl,
-      notes: row.notes,
-    }))
-    if (payload.length === 0) return
+    // Only the preview id crosses the wire. The server already knows which rows
+    // it accepted, so the browser cannot smuggle extra ones in at this point.
+    if (!previewId || importableRows(rows).length === 0) return
 
     setImporting(true)
-    const { data, error: importError } = await importLeads(
-      payload,
-      isAdmin && targetUserId ? targetUserId : undefined,
-    )
+    const { data, error: importError } = await confirmImportOnServer(previewId)
     setImporting(false)
 
     if (importError || !data) {
+      // A stale or expired preview is reported plainly so the user re-uploads.
+      setError(importError ?? 'Import failed.')
       toast.error(importError ?? 'Import failed.')
       return
     }
@@ -204,7 +220,7 @@ export function XlsxImportModal({ isOpen, onClose, onSuccess }: XlsxImportModalP
     setSummary((prev) => ({ ...prev, imported: data.imported, skipped: data.skipped }))
     setStep('done')
     onSuccess()
-  }, [rows, isAdmin, targetUserId, onSuccess])
+  }, [previewId, rows, onSuccess])
 
   /** Creates the review batch from the leads just imported. */
   const startBatch = useCallback(async () => {

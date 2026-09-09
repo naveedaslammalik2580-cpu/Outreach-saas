@@ -5,6 +5,7 @@
  * at the handler rather than inferred from whether a button is rendered.
  */
 import { routeMockRequest, type MockResult } from '@/lib/mock/handler'
+import { handleLeadImportUpload } from '@/lib/mock/handlers/leadImport'
 import { resetMockDb, getDb, signIn } from '@/lib/mock/store'
 import {
   ADMIN_ID,
@@ -31,7 +32,15 @@ export function req(method: string, path: string, body?: unknown): MockResult {
   return routeMockRequest(method, path, body)
 }
 
-/** Unwraps the `{ success, data }` envelope. */
+/** Workbook upload, the one mock route that is asynchronous. */
+export function uploadWorkbook(
+  method: string,
+  path: string,
+  body: unknown,
+): Promise<MockResult | null> {
+  return handleLeadImportUpload(method, path, body)
+}
+
 export function data<T = any>(result: MockResult): T {
   return (result.payload as { data: T })?.data
 }

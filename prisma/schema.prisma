@@ -190,9 +190,13 @@ model Lead {
   lastName      String
   // C-11: scoped uniqueness — two workspaces can have the same lead email
   email         String
-  // Lowercased/trimmed form of `email`. All duplicate checks use this, so a
-  // difference in casing or spacing cannot create a second record.
-  normalizedEmail String       @default("")
+  /// Lowercased/trimmed form of `email`. Every duplicate check uses this, so a
+  /// difference in casing or spacing cannot create a second record.
+  ///
+  /// Deliberately has **no default**: an empty string would collide across rows
+  /// under the per-owner unique index, and every write path supplies a real
+  /// value (see lib/db/leads.ts and lib/server/leadImport.ts).
+  normalizedEmail String
   company       String
   phone         String?
   linkedinUrl   String?
@@ -271,6 +275,14 @@ model Campaign {
   emailLogs         EmailLog[]
   campaignLeads     CampaignLead[]
   followUpSequences FollowUpSequence[]
+  /// Explicit approval, mirroring OutreachBatch. A campaign being ACTIVE is not
+  /// consent to send: nothing dispatches until a person approves the content,
+  /// and an edit afterwards invalidates that approval.
+  approvedAt        DateTime?
+  approvedById      String?
+  /// Fingerprint of the approved subject + body + sender. A mismatch means the
+  /// campaign was edited after approval and must be reviewed again.
+  approvedSnapshot  String?
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
 

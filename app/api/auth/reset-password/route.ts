@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/client'
 import { hashPassword } from '@/lib/auth/password'
-import { deleteAllUserTokens } from '@/lib/auth/session'
 import { applySecurityHeaders } from '@/lib/security/headers'
 import { validatePasswordComplexity } from '@/lib/auth/password-policy'
 
@@ -24,30 +23,48 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       )
     }
 
-    const user = await prisma.user.findFirst({
-      where: { resetToken: token },
+    // Hash before the transaction: bcrypt is slow and must not hold a lock.
+    const passwordHash = await hashPassword(newPassword)
+    const revokedAt = new Date()
+
+    // The token is consumed by a *conditional* update rather than a read
+    // followed by a write. Two concurrent submissions of the same token cannot
+    // both succeed: the first clears resetToken, so the second matches nothing.
+    const applied = await prisma.$transaction(async (tx) => {
+      const consumed = await tx.user.updateMany({
+        where: {
+          resetToken: token,
+          resetTokenExpiry: { gt: revokedAt },
+        },
+        data: {
+          passwordHash,
+          resetToken: null,
+          resetTokenExpiry: null,
+          // Every credential issued before this instant stops being honoured.
+          sessionsValidFrom: revokedAt,
+        },
+      })
+      if (consumed.count !== 1) return null
+
+      const owner = await tx.user.findFirst({
+        where: { passwordHash, sessionsValidFrom: revokedAt },
+        select: { id: true },
+      })
+      if (!owner) return null
+
+      // Existing refresh sessions die with the old password, in the same
+      // transaction, so a concurrent refresh cannot slip a survivor through.
+      await tx.refreshToken.deleteMany({ where: { userId: owner.id } })
+      return owner.id
     })
 
-    if (!user) {
+    if (!applied) {
+      // One generic message for an unknown, already-used or expired token —
+      // distinguishing them would leak whether a token ever existed.
       return applySecurityHeaders(
         NextResponse.json({ error: 'Invalid or expired reset token' }, { status: 400 }),
       )
     }
-
-    if (!user.resetTokenExpiry || user.resetTokenExpiry < new Date()) {
-      return applySecurityHeaders(
-        NextResponse.json({ error: 'Reset token has expired' }, { status: 400 }),
-      )
-    }
-
-    const passwordHash = await hashPassword(newPassword)
-
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { passwordHash, resetToken: null, resetTokenExpiry: null },
-    })
-
-    await deleteAllUserTokens(user.id)
 
     return applySecurityHeaders(
       NextResponse.json({ message: 'Password reset successful' }),

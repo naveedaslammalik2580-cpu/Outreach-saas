@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyAccessToken } from '@/lib/auth/jwt'
+import { isIssuedBeforeRevocation, issuedAtFromClaim } from '@/lib/auth/session'
+import { prisma } from '@/lib/db/client'
 import { consumeRateLimit } from '@/lib/security/rate-limiter'
 import { applySecurityHeaders } from '@/lib/security/headers'
 import { validateCsrfToken } from '@/lib/security/csrf'
@@ -51,6 +53,33 @@ export function withAuth(handler: ProtectedHandler) {
     const payload = verifyAccessToken(extracted.token)
     if (!payload) {
       return withId(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+    }
+
+    // A valid signature is not enough: an access token minted before a password
+    // reset must stop working at once rather than lasting out its 15 minutes.
+    // This is the single chokepoint every authenticated route passes through,
+    // so legacy handlers get the same protection as the newer ones.
+    const account = await prisma.user
+      .findUnique({
+        where: { id: payload.userId },
+        select: { sessionsValidFrom: true },
+      })
+      .catch(() => null)
+
+    if (!account) {
+      return withId(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+    }
+    if (isIssuedBeforeRevocation(issuedAtFromClaim(payload.iat), account.sessionsValidFrom)) {
+      // Deliberately the same generic message as any other auth failure.
+      const res = NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      res.cookies.set('access_token', '', {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: 0,
+        path: '/',
+      })
+      return withId(res)
     }
 
     // H-09: validate CSRF token for cookie-authenticated, state-mutating requests.

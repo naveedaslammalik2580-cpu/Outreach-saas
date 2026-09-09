@@ -17,19 +17,20 @@ database, provider or scheduler.
 | Actor resolution | scattered per route | **ADD** `lib/server/authz.ts` | One place resolves role *and* workspace from the user row; `workspaceId` in the token is a convenience claim, never authority. |
 | `lib/email/sender.ts` | send + quota | **REPLACE** with `lib/server/dispatch.ts` | It called the provider *before* taking quota, so concurrent senders could both pass the check; and a timeout was logged as a clean failure. |
 | `POST /api/leads/[id]/send` | one-off send | **REPAIR** | Accepted any workspace sender (an admin could send through an unrelated member's account), skipped the shared threshold, and could overlap a live sequence. |
-| `POST /api/leads/import` | JSON rows | **REPAIR** | Duplicates were workspace-wide; now per owner, with `targetUserId`. |
+| `POST /api/leads/import` | JSON rows | **RETIRED (410)** | Let the browser decide what was created. Replaced by server-validated `preview` + `confirm` — see §9.1. |
 | Lead uniqueness | `@@unique([workspaceId, email])` | **REPLACE** | Now `@@unique([workspaceId, ownerId, normalizedEmail])`. |
 | `lib/db/leads.ts` | create/update | **REPAIR** | Normalizes the address centrally and surfaces duplicates as `DuplicateLeadError` (409) instead of a generic 500. |
 | Inbound reply matching | lead lookup by address | **REPAIR** | Resolved leads by recipient address, which mixes two members who own the same address. Now identifier-first via `In-Reply-To` → `EmailLog`. |
 | `verifyResendWebhook` (Svix HMAC) | Resend | **KEEP** | Correct for Resend, which signs through Svix. |
 | `verifyBrevoSignature` (shared secret) | Brevo | **KEEP** | Deliberately different — Brevo does not sign webhooks the way Resend does. The two are not interchangeable. |
-| `lib/retry/*`, `lib/jobs/*` | retries, cron | **KEEP, superseded for outreach** | Still used by campaigns/retries. New outreach dispatch uses `SendWorkItem`, not `p-limit` or process memory. |
+| `lib/retry/*`, `lib/jobs/*` | retries, cron | **KEEP, migrated** | Now route through `dispatchOutreach` via the sender adapter. `SendWorkItem` replaces `p-limit` and process memory for the sequence path. |
 | `/simulate-send`, `/api/dev/clock*` | mock only | **NOT IMPLEMENTED** | Deliberately no production counterpart. |
 | Batches, notifications, performance, qualification, external replies, automated follow-ups, member senders | mock only | **ADD** | See §3. |
 
-Nothing was removed in this phase. Superseded logic (`lib/email/sender.ts`) is
-still referenced by the campaign path and stays until that path is migrated —
-removing it now would break campaigns without a replacement.
+Nothing was deleted. `lib/email/sender.ts` is retained as a **thin adapter**
+over `dispatchOutreach` with no delivery or quota logic of its own — see §9.2.
+Three callers still use its signature, so it is a translation layer rather than
+a second pipeline.
 
 ## 2. Schema changes
 
@@ -54,20 +55,38 @@ an isolated copy with no `.env` present. **No migration was created or applied.*
 
 ### Phase 6 migration requirements
 
-1. **Backfill `Lead.normalizedEmail`** (`lower(trim(email))`) **before** creating
-   the new unique index — it defaults to `''` and would collide.
-2. **Resolve pre-existing duplicates.** Dropping `(workspaceId, email)` for
-   `(workspaceId, ownerId, normalizedEmail)` is *more* permissive across owners
-   but stricter within one, so audit for a single owner holding one address
-   twice with different casing.
-3. Backfill `EmailLog.workspaceId` / `ownerId` from the lead, and `source`
-   (`CAMPAIGN` where `campaignId` is set, else `MANUAL`).
-4. `EmailLog.idempotencyKey` is unique and nullable — existing rows stay null.
-5. Set `Workspace.timezone` per tenant; `UTC` is only a safe default.
-6. Add the partial-unique consideration for `LeadReply.providerMessageId`: it is
-   nullable now, and Postgres already permits multiple nulls under a unique
-   index, which is what manual replies need.
-7. Index review under real volume, especially `SendWorkItem(state, runAfter)`.
+The intended path is a **clean baseline against an empty database**. Everything
+below is written for that case; the backfills are conditional and apply only if
+old records are ever recovered or imported.
+
+**Main path (new, empty database)**
+
+1. Generate one baseline migration from the current schema and apply it. There
+   is no existing data, so no backfill is required.
+2. Set `Workspace.timezone` per tenant as workspaces are created; `UTC` is only
+   a safe default.
+3. Review indexes under real volume, especially `SendWorkItem(state, runAfter)`.
+
+`Lead.normalizedEmail` has **no default**. An empty-string default would have
+collided across rows under `@@unique([workspaceId, ownerId, normalizedEmail])`,
+so the column is required and every write path supplies it: `createLead` and
+`updateLead` normalize centrally (`lib/db/leads.ts`), the server import writes it
+explicitly (`lib/server/leadImport.ts`), and the legacy JSON import route is
+retired.
+
+**Conditional backfills — only if legacy rows are restored**
+
+- Populate `Lead.normalizedEmail` (`lower(trim(email))`) *before* creating the
+  unique index, and resolve any single owner holding one address twice under
+  different casing.
+- Populate `EmailLog.workspaceId` / `ownerId` from the lead, and `source`
+  (`CAMPAIGN` where `campaignId` is set, else `MANUAL`).
+- Existing campaigns will have no approval and will report as review-required
+  until somebody approves them. This is deliberate.
+
+`LeadReply.providerMessageId` is nullable so manually recorded replies can exist
+without one; Postgres permits multiple nulls under a unique index, which is what
+that needs.
 
 ## 3. Client → real API coverage
 
@@ -82,7 +101,7 @@ an isolated copy with no `.env` present. **No migration was created or applied.*
 | `setQualification`, `reopenReply`, `recordExternalReply` | `/api/leads/[id]/{qualification,reopen,external-reply}` | **Implemented** |
 | `listAutomatedSteps` | `GET /api/followups/automated` | **Implemented** |
 | `listMemberSenders`, `setMemberSender` | `GET /api/workspace/members/[id]/senders`, `PATCH …/sender` | **Implemented** |
-| import context / preview / confirm | `/api/leads/import/{context,preview,confirm}` | **Implemented** (`preview` takes `multipart/form-data`; the frontend still posts parsed JSON rows to `/api/leads/import`, which now enforces per-user duplicates) |
+| import context / preview / confirm | `/api/leads/import/{context,preview,confirm}` | **Implemented and wired.** The wizard uploads the workbook to `preview` and confirms by id. `POST /api/leads/import` is retired (410). |
 | `simulateBatchSend`, dev clock | — | **Deliberately absent in production** |
 
 ## 4. Authorization
@@ -166,6 +185,25 @@ denominator yields 0.
 `delivered` currently mirrors `accepted`: neither provider gives a delivery
 event we persist, so claiming a distinct delivered count would be inventing one.
 
+## 7a. Correction to the earlier safety record
+
+The first Phase 5 report stated both that the real `.env` was never read and
+that the initial Prisma generation auto-loaded it. Those cannot both be true.
+
+What actually happened: **the first `prisma generate` invocation was run from
+the project directory, and the Prisma CLI auto-loaded `.env`** (it printed
+"Environment variables loaded from .env"). Generation was then re-run from an
+isolated copy containing no environment file, and that is the run the committed
+client came from.
+
+The isolated rerun does not undo the earlier access. No secret value was
+printed, logged or committed, and `prisma generate` does not connect to a
+database — but the environment file was read by that first command, contrary to
+the instruction, and the earlier report should have said so plainly.
+
+Subsequent Prisma invocations, including this pass, ran only from the isolated
+copy with fabricated `DATABASE_URL` / `DIRECT_URL` and no `.env` present.
+
 ## 8. Verification
 
 | Check | Result |
@@ -174,7 +212,7 @@ event we persist, so claiming a distinct delivered count would be inventing one.
 | `prisma generate` (offline, isolated, no `.env`) | **succeeded** |
 | `npm run typecheck` | **0 errors** |
 | `npm run lint` | **0 warnings** |
-| `npm run test:unit` | **189 passing, 0 failing** |
+| `npm run test:unit` | **215 passing, 0 failing** |
 | `git diff --check` | **clean** |
 
 New backend tests run the **real service modules** with Prisma and the email
@@ -198,17 +236,129 @@ timing, and import confirmation idempotency.
 - No route handler was executed end-to-end; routes are thin wrappers over the
   tested services.
 
-## 9. Deferred to Phase 6
+## 9. Completion pass
 
-1. Generate and apply the migration, with the backfills in §2.
-2. Enforce `sessionsValidFrom` in the refresh handler.
-3. Reconciliation job for `SendOutcome.UNCERTAIN` rows.
-4. Start the worker (`runSendWorker`) under a platform-worker identity, distinct
-   from workspace admin rights, once `BACKGROUND_JOBS_ENABLED` is true.
-5. Migrate the campaign send path onto `dispatchOutreach`, then retire
-   `lib/email/sender.ts`.
-6. Configure inbound routing so replies carry the original `Message-ID`.
-7. Distributed rate limiting at the edge.
-8. Point the import wizard at `/api/leads/import/preview` + `/confirm` so the
-   server-validated path is the one the UI uses.
-9. Real-database concurrency and migration tests.
+Three implementation gaps from the first Phase 5 report are now closed.
+
+### 9.1 XLSX import goes through server validation
+
+**Before:** the wizard parsed the workbook in the browser and posted the rows it
+had accepted to `POST /api/leads/import`. The browser decided what was created,
+so a hand-built request could claim any rows at all — bypassing workbook
+parsing, the 500-row cap, formula detection and the per-owner duplicate rule.
+
+**Now:**
+
+```
+upload .xlsx (+ worksheet, mapping, target owner)
+  -> POST /api/leads/import/preview     server parses the real bytes, classifies
+                                        rows against the database, stores a
+                                        preview scoped to uploader + workspace
+                                        + target owner + worksheet, with expiry
+  -> user reviews the server's rows and totals
+  -> POST /api/leads/import/confirm     creates the leads, once
+```
+
+The browser still parses locally, but only to offer worksheet choice and instant
+feedback. Confirmation sends **only the preview id**, so nothing the client
+computed can widen what gets created. Changing the workbook, worksheet, mapping
+or target owner produces a new preview and drops the old one.
+
+`POST /api/leads/import` now answers **410 Gone** with a message pointing at the
+two-step flow — an explicit refusal rather than a silent 404, so no caller keeps
+using the bypass unnoticed. Single-lead creation via `POST /api/leads` is
+unchanged. Mock mode implements the same two routes and parses workbooks with
+the same bounded reader, so development mode is a compatible contract rather
+than a shortcut, and the real frontend never falls back to mock results.
+
+Transport fix: `apiRequest` no longer forces `Content-Type: application/json`
+onto a `FormData` body — doing so stripped the multipart boundary and made the
+upload unparseable.
+
+### 9.2 Every outreach path shares one dispatch service
+
+`lib/email/sender.ts` is now a **thin adapter with no delivery or quota logic of
+its own**; it translates the old signature into `dispatchOutreach`. That single
+change moved the campaign, follow-up and retry paths onto the shared rules.
+
+| Entry point | Service path | Reaches provider via |
+| --- | --- | --- |
+| `POST /api/leads/[id]/send` (one-off) | `dispatchOutreach` | `sendEmail` (providers) |
+| `POST /api/batches/[id]/approve` -> `SendWorkItem` -> `runSendWorker` | `dispatchOutreach` | `sendEmail` |
+| Automatic follow-up steps (sequence) | same work-item queue | `sendEmail` |
+| `POST /api/campaigns/[id]/send` -> `dispatchCampaign` | `sender.ts` adapter -> `dispatchOutreach` | `sendEmail` |
+| Campaign job (`lib/jobs/send-campaigns`) | same as above | `sendEmail` |
+| `POST /api/followups/dispatch` -> `dispatchDueFollowUps` | `sender.ts` adapter -> `dispatchOutreach` | `sendEmail` |
+| Follow-up job (`lib/jobs/send-followups`) | same as above | `sendEmail` |
+| `POST /api/retries/run` -> `executePendingRetries` | `sender.ts` adapter -> `dispatchOutreach` | `sendEmail` |
+| Transactional account mail (`lib/email/transactional.ts`) | **separate on purpose** | Resend directly, behind the same delivery control |
+
+There is no other route to a provider. Every path above therefore enforces
+current ownership and workspace, owner-scoped sender eligibility, suppression
+and unsubscribe, the shared ten-email counter, per-message idempotency, and
+accepted/failed/uncertain outcome handling.
+
+**Campaign approval.** Being `ACTIVE` was previously enough to send, which meant
+nobody had to review the content. `Campaign` now carries `approvedAt`,
+`approvedById` and `approvedSnapshot`, and `dispatchCampaign` returns a
+`blockedReason` instead of sending when a campaign is unapproved or was edited
+after approval. Legacy campaigns are **not** auto-approved — approval is an
+explicit action at `POST /api/campaigns/[id]/approve`.
+
+Also removed from the campaign path: the local `dailyLimit - dailySent` headroom
+slice and the `p-limit` concurrency cap. Neither can coordinate across
+processes; capacity is now reserved per message by the shared quota service.
+(`p-limit` is consequently unused in application code and is a dependency-removal
+candidate for a later pass.)
+
+### 9.3 Password reset revokes sessions
+
+**Before:** the reset read the user, then updated the password, then deleted
+refresh tokens — three separate steps. Two concurrent submissions of the same
+token could both succeed, a refresh running between the update and the delete
+could mint a surviving session, `sessionsValidFrom` was never written, and an
+access token already issued kept working for the rest of its 15 minutes.
+
+**Now:**
+
+- The token is consumed by a **conditional update** (`updateMany` matching
+  `resetToken` and an unexpired `resetTokenExpiry`). The second submission of the
+  same token matches nothing.
+- Password hash, token clearing, `sessionsValidFrom` and deletion of every
+  refresh token happen in **one transaction**.
+- Refresh rotation is likewise conditional: `deleteMany` on the presented token
+  must remove exactly one row, and `sessionsValidFrom` is re-read *inside* the
+  transaction. A refresh that raced the reset finds its token already gone, or
+  fails the freshness check, and mints nothing.
+- `withAuth` — the chokepoint every authenticated route passes through —
+  compares the access token's `iat` against `sessionsValidFrom` and refuses
+  anything older, clearing the cookie. Legacy routes get this for free.
+- `iat` is truncated to whole seconds by jsonwebtoken, so it is rounded up to
+  the end of its second. A token minted in the same second as the reset stays
+  valid (it is the new one); the previous second is rejected.
+
+Ordinary refresh with an expired access token is unaffected, other users are
+untouched, and signing in with the new password works normally. Errors stay
+generic — an unknown, used or expired token all return the same message — and no
+token or password is logged.
+
+## 10. Deferred to Phase 6
+
+1. Generate and apply the baseline migration (§2).
+2. **Reconciliation of `SendOutcome.UNCERTAIN`.** There is no automated
+   provider lookup today, and none was invented. Uncertain rows are persisted,
+   excluded from retry and from worker claiming, and listed by
+   `listUncertainSends(workspaceId)` so an authorised operator can see them.
+   Resolving one currently requires a person to check the provider's own logs
+   and then mark the row. Resend's `idempotencyKey` makes a reconciling resend
+   safe there; **Brevo has no equivalent**, so a Brevo uncertainty must be
+   resolved by message lookup before any resend.
+3. Start the worker (`runSendWorker`) under a platform-worker identity, distinct
+   from workspace admin rights, once `BACKGROUND_JOBS_ENABLED` is true. The
+   existing `/api/jobs/*` and `/api/retries/*` routes remain workspace-admin
+   actions and grant no platform-global authority.
+4. Configure inbound routing so replies carry the original `Message-ID`;
+   until then an unmatched reply is recorded as unresolved rather than guessed.
+5. Distributed rate limiting at the edge.
+6. Remove `p-limit`, now unused in application code.
+7. Real-database concurrency and migration tests (§8).

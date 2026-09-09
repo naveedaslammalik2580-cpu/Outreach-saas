@@ -7,8 +7,9 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { buildSimpleWorkbook, workbookFile } from '../fixtures/xlsx'
 
-import { req, data, errorOf, reset, getDb, signIn, IDS } from './helpers/mock-api'
+import { req, data, errorOf, reset, getDb, signIn, IDS, uploadWorkbook } from './helpers/mock-api'
 import { setClockForTesting } from '@/lib/workflow/clock'
 import { SENDER_DAILY_SUCCESS_THRESHOLD } from '@/lib/workflow/constants'
 import { BATCH_STATES } from '@/lib/workflow/types'
@@ -43,6 +44,22 @@ function freshSender(owner: string, email = 'fresh@example.com') {
 }
 
 // ── approval gate ───────────────────────────────────────────────────────────
+
+/**
+ * Imports one address for a target owner through the real preview/confirm flow.
+ *
+ * The parsed-row endpoint is retired, so tests that need a second owner to hold
+ * an address must go through the same path a user does.
+ */
+async function importOneFor(targetUserId: string, email: string): Promise<void> {
+  const bytes = buildSimpleWorkbook(['Email'], [[email]])
+  const form = new FormData()
+  form.append('file', workbookFile(bytes))
+  form.append('targetUserId', targetUserId)
+  const preview = await uploadWorkbook('POST', '/api/leads/import/preview', form)
+  const previewId = (preview?.payload as any)?.data?.previewId
+  if (previewId) req('POST', '/api/leads/import/confirm', { previewId })
+}
 
 test('a batch created from an import starts in review and sends nothing', () => {
   reset('user')
@@ -443,10 +460,10 @@ test('replies resolve through the email log id, not the address', () => {
   }
 })
 
-test('two users owning the same address keep separate email histories', () => {
+test('two users owning the same address keep separate email histories', async () => {
   reset('admin')
   const adminLead = leadsOf(IDS.admin)[0]!
-  data(req('POST', '/api/leads/import', { targetUserId: IDS.user, leads: [{ email: adminLead.email }] }))
+  await importOneFor(IDS.user, adminLead.email)
   const userCopy = leadsOf(IDS.user).find((l) => l.email === adminLead.email)!
 
   assert.notEqual(userCopy.id, adminLead.id)

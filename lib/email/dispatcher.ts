@@ -1,7 +1,8 @@
-import pLimit from 'p-limit'
 import { prisma } from '@/lib/db/client'
-import { sendEmail } from './sender'
+import { EmailSource } from '@prisma/client'
+import { campaignIdempotencyKey, sendEmail } from './sender'
 import type { SendEmailResult } from './sender'
+import { evaluateCampaignApproval } from '@/lib/server/campaignApproval'
 
 export type DispatchResult = {
   campaignId: string
@@ -9,6 +10,10 @@ export type DispatchResult = {
   sent: number
   skipped: number
   failed: number
+  /** Messages whose provider outcome is unknown; never retried automatically. */
+  uncertain: number
+  /** Set when the campaign is not cleared to send. Nothing was dispatched. */
+  blockedReason?: string
   results: Array<{
     leadId: string
     email: string
@@ -37,6 +42,23 @@ export async function dispatchCampaign(
     throw new Error('Campaign must be ACTIVE to dispatch')
   }
 
+  // Being ACTIVE is not consent to send. A campaign that nobody approved — or
+  // that was edited after approval — is blocked here rather than quietly
+  // dispatched, and it is never auto-approved to unblock it.
+  const approval = evaluateCampaignApproval(campaign)
+  if (!approval.approved) {
+    return {
+      campaignId,
+      total: 0,
+      sent: 0,
+      skipped: 0,
+      failed: 0,
+      uncertain: 0,
+      blockedReason: approval.blockedReason,
+      results: [],
+    }
+  }
+
   const campaignLeads = await prisma.campaignLead.findMany({
     where: { campaignId, status: 'PENDING' },
     include: { lead: true },
@@ -48,6 +70,7 @@ export async function dispatchCampaign(
     sent: 0,
     skipped: 0,
     failed: 0,
+    uncertain: 0,
     results: [],
   }
 
@@ -55,19 +78,12 @@ export async function dispatchCampaign(
     return result
   }
 
-  const senderAccount = campaign.senderAccount
-  const headroom = senderAccount.dailyLimit - senderAccount.dailySent
-
-  if (headroom <= 0) {
-    result.skipped = campaignLeads.length
-    return result
-  }
-
-  const toSend = campaignLeads.slice(0, headroom)
-  const limit = pLimit(3)
-
-  const tasks = toSend.map((cl) =>
-    limit(async () => {
+  // No local headroom calculation and no p-limit: capacity is reserved per
+  // message by the shared quota service, which is the only thing that can
+  // coordinate across processes. Sending is sequential so each reservation is
+  // observed by the next attempt.
+  for (const cl of campaignLeads) {
+    await (async () => {
       // H-16: guard against a null lead (deleted after campaignLeads was fetched).
       // Without this check, `lead.unsubscribed` crashes the entire batch.
       const lead = cl.lead
@@ -93,6 +109,10 @@ export async function dispatchCampaign(
         leadId: lead.id,
         sentById,
         campaignId,
+        source: EmailSource.CAMPAIGN,
+        // Deterministic, so re-running a campaign cannot send the same lead a
+        // second copy.
+        idempotencyKey: campaignIdempotencyKey(campaignId, lead.id),
       })
 
       result.results.push({
@@ -107,6 +127,14 @@ export async function dispatchCampaign(
           where: { id: cl.id },
           data: { status: 'SENT' },
         })
+      } else if (sendResult.uncertain) {
+        // The provider may have accepted it. Left as PENDING would invite a
+        // resend, so it is parked and surfaced for reconciliation instead.
+        result.uncertain++
+        await prisma.campaignLead.update({
+          where: { id: cl.id },
+          data: { status: 'FAILED' },
+        })
       } else {
         result.failed++
         const isBounce =
@@ -117,10 +145,8 @@ export async function dispatchCampaign(
           data: { status: isBounce ? 'BOUNCED' : 'FAILED' },
         })
       }
-    }),
-  )
-
-  await Promise.all(tasks)
+    })()
+  }
 
   // H-05: update campaign aggregate counters after dispatch completes.
   // Previously these were never written, so the dashboard always showed 0 for

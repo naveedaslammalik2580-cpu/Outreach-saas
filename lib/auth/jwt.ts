@@ -6,6 +6,15 @@ export type AccessTokenPayload = {
   email: string
 }
 
+/**
+ * A verified access token, including the `iat` claim jsonwebtoken adds.
+ *
+ * `iat` is what lets a request be compared against `User.sessionsValidFrom`, so
+ * a token minted before a password reset stops working immediately rather than
+ * lasting out its 15-minute lifetime.
+ */
+export type VerifiedAccessToken = AccessTokenPayload & { iat?: number }
+
 export type RefreshTokenPayload = {
   userId: string
 }
@@ -39,10 +48,9 @@ export function generateRefreshToken(payload: RefreshTokenPayload): string {
   return jwt.sign(payload, REFRESH_SECRET, { expiresIn: REFRESH_TOKEN_TTL })
 }
 
-export function verifyAccessToken(token: string): AccessTokenPayload | null {
+export function verifyAccessToken(token: string): VerifiedAccessToken | null {
   try {
-    const decoded = jwt.verify(token, ACCESS_SECRET) as AccessTokenPayload
-    return decoded
+    return jwt.verify(token, ACCESS_SECRET) as VerifiedAccessToken
   } catch {
     return null
   }

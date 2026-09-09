@@ -1,6 +1,6 @@
 import { API_ROUTES } from '@/lib/api/routes'
 import { apiRequest, type ApiResponse, type PaginatedResult } from './api'
-import type { ImportSummary } from '@/lib/workflow/types'
+import type { ImportRow, ImportSummary } from '@/lib/workflow/types'
 
 export interface Lead {
   id: string
@@ -97,16 +97,6 @@ export function unsubscribeLead(id: string): Promise<ApiResponse<Lead>> {
 }
 
 /** One normalized row sent to the import endpoint. */
-export interface ImportLeadInput {
-  email: string
-  firstName?: string
-  lastName?: string
-  company?: string
-  phone?: string
-  linkedinUrl?: string
-  notes?: string
-}
-
 export interface ImportLeadsResult extends ImportSummary {
   importId: string
   targetUserId: string
@@ -132,18 +122,47 @@ export function getImportContext(
   return apiRequest<ImportContext>('POST', '/api/leads/import/context', { targetUserId })
 }
 
+/** A server-validated preview, awaiting confirmation. */
+export interface ImportPreview {
+  previewId: string
+  worksheetName: string
+  worksheets: string[]
+  headers: string[]
+  mapping: Array<string | ''>
+  rows: ImportRow[]
+  summary: ImportSummary
+  expiresAt: string
+}
+
 /**
- * Imports validated workbook rows. `targetUserId` is admin-only; a member may
- * only import for themselves.
+ * Uploads the actual workbook for server-side validation.
+ *
+ * The browser's own parse drives worksheet choice and immediate feedback, but
+ * it is never the authority for which rows are accepted — the server re-parses
+ * these exact bytes and produces the preview shown to the user.
  */
-export function importLeads(
-  leads: ImportLeadInput[],
-  targetUserId?: string,
-): Promise<ApiResponse<ImportLeadsResult>> {
-  return apiRequest<ImportLeadsResult>('POST', API_ROUTES.leads.import, {
-    leads,
-    targetUserId,
-  })
+export function previewImport(input: {
+  file: File
+  worksheet?: string
+  mapping?: Array<string | ''>
+  targetUserId?: string
+}): Promise<ApiResponse<ImportPreview>> {
+  const form = new FormData()
+  form.append('file', input.file)
+  if (input.worksheet) form.append('worksheet', input.worksheet)
+  if (input.mapping) form.append('mapping', JSON.stringify(input.mapping))
+  if (input.targetUserId) form.append('targetUserId', input.targetUserId)
+  return apiRequest<ImportPreview>('POST', '/api/leads/import/preview', form)
+}
+
+/**
+ * Creates the leads for a previously returned preview.
+ *
+ * Idempotent on the server: confirming the same preview twice returns the first
+ * result instead of importing again.
+ */
+export function confirmImport(previewId: string): Promise<ApiResponse<ImportLeadsResult>> {
+  return apiRequest<ImportLeadsResult>('POST', '/api/leads/import/confirm', { previewId })
 }
 
 /** Admin-only reassignment; blocked when it would duplicate for the target. */

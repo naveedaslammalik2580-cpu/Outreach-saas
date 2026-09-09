@@ -7,9 +7,36 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { req, data, errorOf, reset, getDb, signIn, IDS } from './helpers/mock-api'
+import { req, data, errorOf, reset, getDb, signIn, uploadWorkbook, IDS } from './helpers/mock-api'
+import { buildSimpleWorkbook, workbookFile } from '../fixtures/xlsx'
 
-const IMPORT = '/api/leads/import'
+/**
+ * Runs the real import flow: build a genuine workbook, upload it for
+ * server-side validation, then confirm the returned preview.
+ *
+ * Deliberately no shortcut. The old parsed-row endpoint is retired, and these
+ * tests must exercise the path a user actually takes.
+ */
+async function importWorkbook(
+  rows: Array<{ email: string; firstName?: string; company?: string }>,
+  targetUserId?: string,
+): Promise<{ status: number; summary: any; previewId?: string }> {
+  const bytes = buildSimpleWorkbook(
+    ['Email', 'First Name', 'Company'],
+    rows.map((r) => [r.email, r.firstName ?? '', r.company ?? '']),
+  )
+  const form = new FormData()
+  form.append('file', workbookFile(bytes))
+  if (targetUserId) form.append('targetUserId', targetUserId)
+
+  const preview = await uploadWorkbook('POST', '/api/leads/import/preview', form)
+  if (!preview || preview.status >= 400) {
+    return { status: preview?.status ?? 500, summary: null }
+  }
+  const previewId = (preview.payload as any).data.previewId
+  const confirmed = req('POST', '/api/leads/import/confirm', { previewId })
+  return { status: confirmed.status, summary: data(confirmed), previewId }
+}
 
 function leadsOf(userId: string) {
   return getDb().leads.filter((l) => l.ownerId === userId)
@@ -17,70 +44,66 @@ function leadsOf(userId: string) {
 
 // ── per-user duplicate rules ────────────────────────────────────────────────
 
-test('duplicate addresses inside one workbook are skipped once', () => {
+test('duplicate addresses inside one workbook are skipped once', async () => {
   reset('user')
-  const result = data(
-    req('POST', IMPORT, {
-      leads: [
-        { email: 'dupe@example.com', firstName: 'A' },
-        { email: 'DUPE@example.com', firstName: 'B' },
-        { email: 'dupe@example.com', firstName: 'C' },
-      ],
-    }),
-  )
-  assert.equal(result.imported, 1)
-  assert.equal(result.duplicateInFile, 2, 'both repeats counted, only one row created')
+  const { summary } = await importWorkbook([
+    { email: 'dupe@example.com', firstName: 'A' },
+    { email: 'DUPE@example.com', firstName: 'B' },
+    { email: 'dupe@example.com', firstName: 'C' },
+  ])
+  assert.equal(summary.imported, 1)
+  assert.equal(summary.duplicateInFile, 2, 'both repeats counted, only one row created')
 })
 
-test('an address the target user already owns is skipped', () => {
+test('an address the target user already owns is skipped', async () => {
   reset('user')
   const existing = leadsOf(IDS.user)[0]!
-  const result = data(req('POST', IMPORT, { leads: [{ email: existing.email }] }))
-  assert.equal(result.imported, 0)
-  assert.equal(result.duplicateForUser, 1)
+  const { summary } = await importWorkbook([{ email: existing.email }])
+  assert.equal(summary.imported, 0)
+  assert.equal(summary.duplicateForUser, 1)
 })
 
-test('the same address owned by another user is allowed', () => {
+test('the same address owned by another user is allowed', async () => {
   reset('admin')
   const adminLead = leadsOf(IDS.admin)[0]!
   const before = leadsOf(IDS.user).length
 
-  const result = data(req('POST', IMPORT, { targetUserId: IDS.user, leads: [{ email: adminLead.email }] }))
+  const { summary } = await importWorkbook([{ email: adminLead.email }], IDS.user)
 
-  assert.equal(result.imported, 1, 'two users may each own the address')
+  assert.equal(summary.imported, 1, 'two users may each own the address')
   assert.equal(leadsOf(IDS.user).length, before + 1)
 })
 
-test("another user's lead is never deleted, merged or modified by an import", () => {
+test("another user's lead is never deleted, merged or modified by an import", async () => {
   reset('admin')
   const adminLead = leadsOf(IDS.admin)[0]!
   const snapshot = JSON.stringify(adminLead)
 
-  req('POST', IMPORT, {
-    targetUserId: IDS.user,
-    leads: [{ email: adminLead.email, firstName: 'Overwrite', company: 'Hostile Co' }],
-  })
+  await importWorkbook(
+    [{ email: adminLead.email, firstName: 'Overwrite', company: 'Hostile Co' }],
+    IDS.user,
+  )
 
   const after = getDb().leads.find((l) => l.id === adminLead.id)
   assert.equal(JSON.stringify(after), snapshot, 'untouched byte for byte')
 })
 
-test('admin import checks the selected target user, not the admin', () => {
+test('admin import checks the selected target user, not the admin', async () => {
   reset('admin')
   const userLead = leadsOf(IDS.user)[0]!
 
   // The admin does not own this address, but the target user does.
-  const forUser = data(req('POST', IMPORT, { targetUserId: IDS.user, leads: [{ email: userLead.email }] }))
-  assert.equal(forUser.duplicateForUser, 1)
+  const forUser = await importWorkbook([{ email: userLead.email }], IDS.user)
+  assert.equal(forUser.summary.duplicateForUser, 1)
 
   // Same address imported for the admin is new to them.
-  const forAdmin = data(req('POST', IMPORT, { leads: [{ email: userLead.email }] }))
-  assert.equal(forAdmin.imported, 1)
+  const forAdmin = await importWorkbook([{ email: userLead.email }])
+  assert.equal(forAdmin.summary.imported, 1)
 })
 
-test('a member cannot import into another owner to bypass scope', () => {
+test('a member cannot import into another owner to bypass scope', async () => {
   reset('user')
-  const attempt = req('POST', IMPORT, { targetUserId: IDS.admin, leads: [{ email: 'x@example.com' }] })
+  const attempt = await importWorkbook([{ email: 'x@example.com' }], IDS.admin)
   assert.equal(attempt.status, 403)
   assert.equal(leadsOf(IDS.admin).some((l) => l.email === 'x@example.com'), false)
 })
@@ -99,34 +122,34 @@ test('import context exposes cross-user hints to admins only, as addresses', () 
   assert.deepEqual(asUser.otherUserEmails, [], 'members get no cross-user hint at all')
 })
 
-test('confirm-time duplicate checks see state that changed since preview', () => {
+test('confirm-time duplicate checks see state that changed since preview', async () => {
   reset('user')
   const email = 'racy@example.com'
 
   // Preview would have said "new"; another import lands first.
-  assert.equal(data(req('POST', IMPORT, { leads: [{ email }] })).imported, 1)
+  assert.equal((await importWorkbook([{ email }])).summary.imported, 1)
 
   // The confirm re-checks rather than trusting the earlier classification.
-  const second = data(req('POST', IMPORT, { leads: [{ email }] }))
-  assert.equal(second.imported, 0)
-  assert.equal(second.duplicateForUser, 1)
+  const second = await importWorkbook([{ email }])
+  assert.equal(second.summary.imported, 0)
+  assert.equal(second.summary.duplicateForUser, 1)
   assert.equal(getDb().leads.filter((l) => l.ownerId === IDS.user && l.email === email).length, 1)
 })
 
-test('import creates no outbound email', () => {
+test('import creates no outbound email', async () => {
   reset('user')
   const before = getDb().emails.length
-  req('POST', IMPORT, { leads: [{ email: 'quiet@example.com' }] })
+  await importWorkbook([{ email: 'quiet@example.com' }])
   assert.equal(getDb().emails.length, before, 'importing never queues a message')
 })
 
 // ── reassignment ────────────────────────────────────────────────────────────
 
-test('conflicting reassignment returns 409 with no partial mutation', () => {
+test('conflicting reassignment returns 409 with no partial mutation', async () => {
   reset('admin')
   const userLead = leadsOf(IDS.user)[0]!
   // Give the admin the same address so a move would collide.
-  data(req('POST', IMPORT, { leads: [{ email: userLead.email }] }))
+  await importWorkbook([{ email: userLead.email }])
 
   const before = JSON.stringify(getDb().leads.find((l) => l.id === userLead.id))
   const result = req('PATCH', `/api/leads/${userLead.id}`, { ownerId: IDS.admin })
@@ -257,12 +280,9 @@ test('an admin of another workspace sees only their own tenant', () => {
   assert.equal(req('GET', `/api/leads/${primaryLead.id}`).status, 404)
 })
 
-test('an admin cannot target a user outside their workspace', () => {
+test('an admin cannot target a user outside their workspace', async () => {
   reset('admin')
-  const attempt = req('POST', IMPORT, {
-    targetUserId: IDS.otherWorkspaceAdmin,
-    leads: [{ email: 'cross@example.com' }],
-  })
+  const attempt = await importWorkbook([{ email: 'cross@example.com' }], IDS.otherWorkspaceAdmin)
   assert.equal(attempt.status, 404, 'the foreign user is simply not there')
 })
 

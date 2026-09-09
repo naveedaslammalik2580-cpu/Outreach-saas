@@ -12,14 +12,14 @@
  *
  * No email is created or sent during an import.
  */
-import { MAX_IMPORT_ROWS } from '@/lib/workflow/constants'
-import type { ImportSummary } from '@/lib/workflow/types'
+import type { ImportRow, ImportSummary } from '@/lib/workflow/types'
+import { assertRowLimit, parseWorkbook, WorkbookError } from '@/lib/xlsx/parseWorkbook'
+import { buildInitialMapping, buildRows, type ColumnMapping } from '@/lib/xlsx/buildRows'
 import { WORKSPACE_ID } from '../data'
 import { getCurrentUser, getDb, isAdmin, nextId, nowIso } from '../store'
 import { notify, notifyOwnerAndAdmins } from './notify'
 import {
   asRecord,
-  EMAIL_RE,
   fail,
   type MockResult,
   ok,
@@ -73,53 +73,65 @@ export function handleLeadImport(
     })
   }
 
+  // Retired here too, so mock mode cannot be used to exercise a bypass the
+  // real server no longer offers.
   if (path === '/api/leads/import' && method === 'POST') {
-    const target = resolveTargetUser(str(rec, 'targetUserId'), db.users.map((u) => u.id))
-    if ('error' in target) return target.error
+    return fail(
+      'Bulk import by parsed rows is no longer accepted. Upload the workbook to ' +
+        '/api/leads/import/preview and confirm it at /api/leads/import/confirm.',
+      410,
+    )
+  }
 
-    const rows = Array.isArray(rec['leads']) ? (rec['leads'] as unknown[]) : []
-    if (rows.length === 0) return fail('No rows to import.', 400)
-    if (rows.length > MAX_IMPORT_ROWS) {
-      return fail(`An import may contain at most ${MAX_IMPORT_ROWS} rows.`, 422)
+  /**
+   * Creates the leads for a stored preview.
+   *
+   * Idempotent, owner-scoped, and re-checks duplicates against the store as it
+   * stands now rather than trusting the preview's earlier verdict.
+   */
+  if (path === '/api/leads/import/confirm' && method === 'POST') {
+    const previewId = str(rec, 'previewId')
+    if (!previewId) return fail('previewId is required.', 400)
+
+    const preview = db.importPreviews.find((x) => x.id === previewId)
+    // Somebody else's preview is reported as missing, not forbidden.
+    if (!preview || preview.createdById !== me.id) return fail('Import preview not found.', 404)
+
+    if (preview.confirmedAt) {
+      return ok({
+        ...preview.summary,
+        imported: preview.importedCount,
+        importId: preview.id,
+        targetUserId: preview.targetOwnerId,
+      })
+    }
+    if (new Date(preview.expiresAt).getTime() < Date.now()) {
+      return fail('This import preview has expired. Upload the workbook again.', 410)
     }
 
-    const owned = ownedEmails(target.userId)
+    const owned = ownedEmails(preview.targetOwnerId)
     const seen = new Set<string>()
-
     let imported = 0
-    let duplicateInFile = 0
-    let duplicateForUser = 0
-    let invalid = 0
+    let skipped = 0
 
-    for (const row of rows) {
-      const r = asRecord(row)
-      const email = (str(r, 'email') ?? '').trim().toLowerCase()
-
-      if (!email || !EMAIL_RE.test(email)) {
-        invalid += 1
-        continue
-      }
-      if (seen.has(email)) {
-        duplicateInFile += 1
+    for (const row of preview.rows as ImportRow[]) {
+      if (row.errors.length > 0) continue
+      const email = row.email.trim().toLowerCase()
+      if (!email || seen.has(email) || owned.has(email)) {
+        skipped += 1
         continue
       }
       seen.add(email)
-      // The same user may not own an email twice; other users are untouched.
-      if (owned.has(email)) {
-        duplicateForUser += 1
-        continue
-      }
-
       const now = nowIso()
       db.leads.unshift({
         id: nextId('lead'),
-        firstName: str(r, 'firstName') ?? '',
-        lastName: str(r, 'lastName') ?? '',
+        firstName: row.firstName || '',
+        lastName: row.lastName || '',
         email,
-        company: str(r, 'company') ?? '',
-        phone: str(r, 'phone') || null,
-        linkedinUrl: str(r, 'linkedinUrl') || null,
-        notes: str(r, 'notes') || null,
+        company: row.company || '',
+        phone: row.phone || null,
+        linkedinUrl: row.linkedinUrl || null,
+        notes: row.notes || null,
         stage: 'NEW',
         unsubscribed: false,
         repliedAt: null,
@@ -127,7 +139,7 @@ export function handleLeadImport(
         country: null,
         subscribers: null,
         channelUrl: null,
-        ownerId: target.userId,
+        ownerId: preview.targetOwnerId,
         workspaceId: WORKSPACE_ID,
         createdAt: now,
         updatedAt: now,
@@ -136,20 +148,16 @@ export function handleLeadImport(
       imported += 1
     }
 
-    const skipped = duplicateInFile + duplicateForUser
+    preview.confirmedAt = nowIso()
+    preview.importedCount = imported
+
     const summary: ImportSummary = {
-      totalRows: rows.length,
-      valid: imported,
-      invalid,
-      duplicateInFile,
-      duplicateForUser,
+      ...preview.summary,
       imported,
-      skipped,
+      skipped: preview.summary.invalid + skipped,
     }
 
-    const importId = nextId('imp')
-    const ownerName = db.users.find((u) => u.id === target.userId)?.name ?? 'a member'
-
+    const ownerName = db.users.find((u) => u.id === preview.targetOwnerId)?.name ?? 'a member'
     db.activity.unshift({
       id: nextId('act'),
       action: 'LEAD_IMPORTED',
@@ -160,32 +168,141 @@ export function handleLeadImport(
     })
 
     notifyOwnerAndAdmins({
-      userId: target.userId,
+      userId: preview.targetOwnerId,
       type: 'IMPORT_COMPLETED',
       title: 'Import completed',
       message: `${imported} lead${imported === 1 ? '' : 's'} imported from your workbook.`,
       adminMessage: `${imported} lead${imported === 1 ? '' : 's'} imported for ${ownerName}.`,
       href: '/leads',
-      dedupeKey: `import:${importId}`,
+      dedupeKey: `import:${preview.id}`,
     })
 
-    if (invalid + skipped > 0) {
-      const parts: string[] = []
-      if (invalid) parts.push(`${invalid} invalid`)
-      if (duplicateInFile) parts.push(`${duplicateInFile} duplicated in the file`)
-      if (duplicateForUser) parts.push(`${duplicateForUser} already owned by this user`)
+    const rejected = summary.invalid + skipped
+    if (rejected > 0) {
       notify({
-        userId: target.userId,
+        userId: preview.targetOwnerId,
         type: 'IMPORT_ROWS_REJECTED',
-        title: `${invalid + skipped} row${invalid + skipped === 1 ? '' : 's'} were not imported`,
-        message: `${parts.join(', ')}.`,
+        title: `${rejected} row${rejected === 1 ? '' : 's'} were not imported`,
+        message: 'Some rows were invalid or already owned by this user.',
         href: '/leads',
-        dedupeKey: `import-rejected:${importId}`,
+        dedupeKey: `import-rejected:${preview.id}`,
       })
     }
 
-    return ok({ ...summary, importId, targetUserId: target.userId })
+    return ok({ ...summary, importId: preview.id, targetUserId: preview.targetOwnerId })
   }
 
   return null
+}
+
+/**
+ * Workbook upload — the one mock route that is genuinely asynchronous.
+ *
+ * Kept out of the synchronous router so every other route (and the existing
+ * test suite) stays synchronous. `mockFetch` tries this first.
+ */
+export async function handleLeadImportUpload(
+  method: string,
+  path: string,
+  body: unknown,
+): Promise<MockResult | null> {
+  if (path !== '/api/leads/import/preview' || method !== 'POST') return null
+
+  const db = getDb()
+  const me = getCurrentUser()
+  if (!me) return unauthorized()
+
+  /**
+   * Validates the uploaded workbook and stores a preview.
+   *
+   * Mock mode parses the same bytes with the same bounded reader the server
+   * uses, so the preview a developer sees is produced the same way rather than
+   * echoing whatever the browser computed.
+   */
+    const form = body instanceof FormData ? body : null
+    if (!form) return fail('Upload the workbook as multipart/form-data.', 400)
+
+    const file = form.get('file')
+    if (!(file instanceof File)) return fail('A workbook file is required.', 400)
+
+    const target = resolveTargetUser(
+      (form.get('targetUserId') as string) || undefined,
+      db.users.map((u) => u.id),
+    )
+    if ('error' in target) return target.error
+
+    let sheets
+    try {
+      sheets = await parseWorkbook(file)
+    } catch (error) {
+      return fail(
+        error instanceof WorkbookError ? error.message : 'That workbook could not be read.',
+        422,
+      )
+    }
+
+    const requested = (form.get('worksheet') as string) || undefined
+    const sheet = requested ? sheets.find((x) => x.name === requested) : sheets[0]
+    if (!sheet) return fail('The selected worksheet was not found in this workbook.', 422)
+
+    try {
+      assertRowLimit(sheet)
+    } catch (error) {
+      return fail(error instanceof WorkbookError ? error.message : 'Too many rows.', 422)
+    }
+
+    let mapping: ColumnMapping | undefined
+    const rawMapping = form.get('mapping')
+    if (typeof rawMapping === 'string' && rawMapping.trim()) {
+      try {
+        const parsed: unknown = JSON.parse(rawMapping)
+        if (Array.isArray(parsed)) mapping = parsed as ColumnMapping
+      } catch {
+        return fail('mapping must be a JSON array of column assignments.', 400)
+      }
+    }
+    // A client-proposed mapping is checked against the real headers, never
+    // accepted as given.
+    const effective =
+      mapping && mapping.length === sheet.headers.length
+        ? mapping
+        : buildInitialMapping(sheet.headers)
+    if (!effective.includes('email')) {
+      return fail('Map one column to Email before importing.', 422)
+    }
+
+    const built = buildRows({
+      sheet,
+      mapping: effective,
+      existingOwnerEmails: ownedEmails(target.userId),
+      otherUserEmails: isAdmin() ? otherUsersEmails(target.userId) : new Set<string>(),
+    })
+
+    const preview = {
+      id: nextId('imp'),
+      createdById: me.id,
+      targetOwnerId: target.userId,
+      fileName: file.name,
+      worksheetName: sheet.name,
+      rows: built.rows,
+      summary: built.summary,
+      confirmedAt: null as string | null,
+      importedCount: 0,
+      expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+    }
+    db.importPreviews.unshift(preview)
+
+    return ok(
+      {
+        previewId: preview.id,
+        worksheetName: sheet.name,
+        worksheets: sheets.map((x) => x.name),
+        headers: sheet.headers,
+        mapping: effective,
+        rows: built.rows,
+        summary: built.summary,
+        expiresAt: preview.expiresAt,
+      },
+      201,
+    )
 }

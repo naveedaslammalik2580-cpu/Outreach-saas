@@ -6,8 +6,9 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { buildSimpleWorkbook, workbookFile } from '../fixtures/xlsx'
 
-import { req, data, errorOf, reset, getDb, clearSenderCounters, IDS } from './helpers/mock-api'
+import { req, data, errorOf, reset, getDb, clearSenderCounters, IDS, uploadWorkbook } from './helpers/mock-api'
 import { setClockForTesting } from '@/lib/workflow/clock'
 import { isRecipientComplete } from '@/lib/workflow/sequence'
 
@@ -24,6 +25,22 @@ function freshLead(userId: string) {
 }
 
 // ── manual one-off sending ──────────────────────────────────────────────────
+
+/**
+ * Imports one address for a target owner through the real preview/confirm flow.
+ *
+ * The parsed-row endpoint is retired, so tests that need a second owner to hold
+ * an address must go through the same path a user does.
+ */
+async function importOneFor(targetUserId: string, email: string): Promise<void> {
+  const bytes = buildSimpleWorkbook(['Email'], [[email]])
+  const form = new FormData()
+  form.append('file', workbookFile(bytes))
+  form.append('targetUserId', targetUserId)
+  const preview = await uploadWorkbook('POST', '/api/leads/import/preview', form)
+  const previewId = (preview?.payload as any)?.data?.previewId
+  if (previewId) req('POST', '/api/leads/import/confirm', { previewId })
+}
 
 test('manual send refuses a sender that is not assigned to the lead owner', () => {
   reset('admin')
@@ -487,11 +504,11 @@ test('deleting a lead cancels pending sends but keeps sent history', () => {
   assert.ok(after.steps.every((s) => s.state !== 'PENDING'), 'pending steps cancelled')
 })
 
-test("deleting a lead never touches another user's lead with the same address", () => {
+test("deleting a lead never touches another user's lead with the same address", async () => {
   reset('admin')
   const adminLead = leadsOf(IDS.admin)[0]!
   // Give the member a lead with the same address.
-  data(req('POST', '/api/leads/import', { targetUserId: IDS.user, leads: [{ email: adminLead.email }] }))
+  await importOneFor(IDS.user, adminLead.email)
   const twin = leadsOf(IDS.user).find((l) => l.email === adminLead.email)!
 
   req('DELETE', `/api/leads/${adminLead.id}`)

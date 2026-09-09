@@ -17,6 +17,8 @@ import type { FollowUp } from '@/lib/client/followups'
 import type { EmailLog } from '@/lib/client/emails'
 import type { WorkspaceInfo, WorkspaceMember } from '@/lib/client/workspace'
 import type {
+  ImportRow,
+  ImportSummary,
   ReplySource,
   AppNotification,
   AutomationBatch,
@@ -93,6 +95,21 @@ export interface MockDb {
   batchRecipients: BatchRecipient[]
   notifications: AppNotification[]
   senderCounters: SenderDailyCounter[]
+  importPreviews: MockImportPreview[]
+}
+
+/** A server-validated preview awaiting confirmation, mirroring the real table. */
+export interface MockImportPreview {
+  id: string
+  createdById: string
+  targetOwnerId: string
+  fileName: string
+  worksheetName: string
+  rows: ImportRow[]
+  summary: ImportSummary
+  confirmedAt: string | null
+  importedCount: number
+  expiresAt: string
 }
 
 export const WORKSPACE_ID = 'ws_demo_0001'
@@ -632,5 +649,6 @@ export function createSeedData(): MockDb {
     batchRecipients: buildBatchRecipients(workflowCtx),
     notifications: buildNotifications(workflowCtx),
     senderCounters: buildSenderCounters(workflowCtx),
+    importPreviews: [],
   }
 }
