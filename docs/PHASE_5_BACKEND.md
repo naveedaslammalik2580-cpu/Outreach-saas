@@ -42,7 +42,7 @@ an isolated copy with no `.env` present. **No migration was created or applied.*
 | Model | Change |
 | --- | --- |
 | `Workspace` | `timezone` (default `UTC`) — the daily threshold resets at workspace-local midnight. |
-| `User` | `defaultSenderAccountId`, `sessionsValidFrom` (invalidates refresh tokens issued before a password reset). |
+| `User` | `defaultSenderAccountId`; `sessionVersion` (integer session generation — the authority for credential revocation); `sessionsValidFrom` (informational record of the last revocation). |
 | `Lead` | `normalizedEmail`, `qualification`; **unique changed** from `(workspaceId, email)` to `(workspaceId, ownerId, normalizedEmail)`. |
 | `EmailLog` | `ownerId`, `actingUserId`, `workspaceId`, `source`, `batchId`, `batchStepNumber`, `inReplyToEmailLogId`, `provider`, `outcome`, `uncertainAt`, `idempotencyKey` (unique). |
 | `LeadReply` | `emailLogId`, `source`, `recordedByUserId`, `handled`, `handledAt`; `providerMessageId` now nullable (manual records have none). |
@@ -66,6 +66,10 @@ old records are ever recovered or imported.
 2. Set `Workspace.timezone` per tenant as workspaces are created; `UTC` is only
    a safe default.
 3. Review indexes under real volume, especially `SendWorkItem(state, runAfter)`.
+4. `User.sessionVersion` defaults to 0 and `Campaign.approvedAt/approvedById/
+   approvedSnapshot` are nullable, so both are satisfied by the baseline with no
+   backfill. On an empty database every user starts at generation 0 and every
+   campaign starts unapproved, which is the intended state.
 
 `Lead.normalizedEmail` has **no default**. An empty-string default would have
 collided across rows under `@@unique([workspaceId, ownerId, normalizedEmail])`,
@@ -212,7 +216,7 @@ copy with fabricated `DATABASE_URL` / `DIRECT_URL` and no `.env` present.
 | `prisma generate` (offline, isolated, no `.env`) | **succeeded** |
 | `npm run typecheck` | **0 errors** |
 | `npm run lint` | **0 warnings** |
-| `npm run test:unit` | **215 passing, 0 failing** |
+| `npm run test:unit` | **232 passing, 0 failing** |
 | `git diff --check` | **clean** |
 
 New backend tests run the **real service modules** with Prisma and the email
@@ -314,45 +318,118 @@ candidate for a later pass.)
 ### 9.3 Password reset revokes sessions
 
 **Before:** the reset read the user, then updated the password, then deleted
-refresh tokens — three separate steps. Two concurrent submissions of the same
-token could both succeed, a refresh running between the update and the delete
-could mint a surviving session, `sessionsValidFrom` was never written, and an
-access token already issued kept working for the rest of its 15 minutes.
+refresh tokens — three separate steps. Two concurrent submissions could both
+succeed, a refresh running between the update and the delete could mint a
+surviving session, and an already-issued access token kept working.
 
-**Now:**
+An interim fix compared the JWT `iat` claim against a `sessionsValidFrom`
+timestamp. That closed most of the hole but left a real one: `iat` is only
+accurate to the second, so a token minted in the *same second* as the reset was
+indistinguishable from one minted just after it, and was allowed to survive.
 
-- The token is consumed by a **conditional update** (`updateMany` matching
-  `resetToken` and an unexpired `resetTokenExpiry`). The second submission of the
-  same token matches nothing.
-- Password hash, token clearing, `sessionsValidFrom` and deletion of every
-  refresh token happen in **one transaction**.
-- Refresh rotation is likewise conditional: `deleteMany` on the presented token
-  must remove exactly one row, and `sessionsValidFrom` is re-read *inside* the
-  transaction. A refresh that raced the reset finds its token already gone, or
-  fails the freshness check, and mints nothing.
-- `withAuth` — the chokepoint every authenticated route passes through —
-  compares the access token's `iat` against `sessionsValidFrom` and refuses
-  anything older, clearing the cookie. Legacy routes get this for free.
-- `iat` is truncated to whole seconds by jsonwebtoken, so it is rounded up to
-  the end of its second. A token minted in the same second as the reset stays
-  valid (it is the new one); the previous second is rejected.
+**Now — a server-controlled session generation.**
 
-Ordinary refresh with an expired access token is unaffected, other users are
-untouched, and signing in with the new password works normally. Errors stay
-generic — an unknown, used or expired token all return the same message — and no
-token or password is logged.
+`User.sessionVersion` is an integer that only ever increases. Every credential
+carries the generation it was minted under, and is honoured only while that
+still matches the stored value. Because the version is incremented rather than
+measured, sub-second ambiguity does not exist.
 
-## 10. Deferred to Phase 6
+| Path | Behaviour |
+| --- | --- |
+| `POST /api/auth/login` | Reads `passwordHash` and `sessionVersion` in **one row read**, and stamps the credential with that same version. |
+| `POST /api/auth/register` | Stamps the new user's version (0). |
+| `POST /api/auth/refresh` | Requires the presented token's `sv` to equal the stored version — checked once for a fast refusal, then **again inside the rotation transaction**. |
+| `POST /api/auth/reset-password` | One transaction: conditional token consumption, password update, `sessionVersion: { increment: 1 }`, and deletion of every refresh row. |
+| `withAuth` (every authenticated route) | Reads the current version and refuses any token whose `sv` differs. |
+
+`verifyAccessToken` and `verifyRefreshToken` reject a token whose `sv` is absent
+or not an integer, so a pre-versioning credential is refused rather than being
+treated as current.
+
+**Race handling.** The dangerous interleaving is a login that verifies the old
+password and then issues a credential *after* a reset commits. It is closed by
+reading the hash and the version together and stamping that same version: if the
+reset lands after the read, the stored version has moved on and the credential
+just minted no longer matches, so it fails on its first authenticated request.
+Refresh is closed by consuming the presented row (`deleteMany` must remove
+exactly one) and re-reading the version inside the same transaction.
+
+**Boundary, stated plainly.** A reset invalidates every earlier credential from
+the moment it commits. It cannot undo requests that were already authorised and
+completed before that instant — those have happened. Normal refresh with an
+expired access token is unaffected, and other users are untouched.
+
+The Next.js edge middleware still checks for a cookie to decide redirects. That
+is a navigation convenience only; authorization is the database-backed version
+check in `withAuth`.
+
+`sessionsValidFrom` is retained purely as a human-readable record of when
+sessions were last revoked, and is never consulted to authorize.
+
+### 9.4 Campaign approval is wired end to end
+
+| Layer | Location |
+| --- | --- |
+| UI | `app/campaigns/[id]/page.tsx` — "Review & approve" opens a dialog showing recipients, subject, body, sender, daily limit and follow-up delay |
+| Client | `approveCampaign(id)` in `lib/client/campaigns.ts`, via the standard authenticated/CSRF-aware `apiRequest` |
+| Route | `POST /api/campaigns/[id]/approve` |
+| Service | `approveCampaign` / `evaluateCampaignApproval` in `lib/server/campaignApproval.ts` |
+| Mock | same path and contract in `lib/mock/handler.ts` |
+
+Approval is separate from sending throughout. Opening the campaign, editing it,
+activating it or opening the dialog sends nothing; the only thing that dispatches
+is the existing Send action, and the Send button is disabled until approval
+exists. That is a convenience, **not** the control: `dispatchCampaign` refuses an
+unapproved or edited-since-approved campaign regardless of what the UI allows,
+and legacy campaigns are never auto-approved. Approved campaigns still go through
+the shared dispatcher, so owner-assigned sender rules, quotas and suppression all
+still apply.
+
+The dialog surfaces validation errors (missing subject, body or sender), the
+stale-approval state, and any `blockedReason` returned by the backend.
+
+### 9.5 Sends awaiting reconciliation are visible
+
+| Layer | Location |
+| --- | --- |
+| UI | `components/emails/UncertainSends.tsx`, mounted on the admin-only `/emails` page |
+| Client | `listUncertainSends(page, limit)` in `lib/client/emails.ts` |
+| Route | `GET /api/emails/uncertain` — ADMIN-only, scoped to the caller's workspace |
+| Service | `listUncertainSends(workspaceId)` in `lib/server/dispatch.ts` |
+| Mock | same path; returns an empty page, because the simulated provider always answers |
+
+The list shows lead, owner (and the acting admin where they differ), sender,
+attempt time, provider, and the correlation identifiers — provider message id
+and idempotency key — with links to the attempt and its batch step. It exposes
+no message body, credentials or other tenants' records.
+
+It is **read-only by design**. There is deliberately no "Retry", "Mark failed"
+or "Release quota" action, and a test asserts those routes do not exist. Each of
+them would resolve an attempt on a guess, and the message may already have
+reached a real person. Reserved capacity stays held for the same reason.
+
+The page carries the reconciliation procedure: look the attempt up in the
+provider's own records using the identifiers shown; treat absence from a search
+as inconclusive rather than proof of non-acceptance; leave the attempt untouched
+until there is reliable evidence.
+
+## 10. Deferred to Phase 6## 10. Deferred to Phase 6
 
 1. Generate and apply the baseline migration (§2).
-2. **Reconciliation of `SendOutcome.UNCERTAIN`.** There is no automated
-   provider lookup today, and none was invented. Uncertain rows are persisted,
-   excluded from retry and from worker claiming, and listed by
-   `listUncertainSends(workspaceId)` so an authorised operator can see them.
-   Resolving one currently requires a person to check the provider's own logs
-   and then mark the row. Resend's `idempotencyKey` makes a reconciling resend
-   safe there; **Brevo has no equivalent**, so a Brevo uncertainty must be
-   resolved by message lookup before any resend.
+2. **Automated reconciliation of `SendOutcome.UNCERTAIN` does not exist.**
+   No provider lookup API was invented or called. Uncertain rows are persisted,
+   excluded from retry and from worker claiming, keep their reserved capacity,
+   and are now visible to admins at `/emails`. Resolving one is a manual
+   operator action against the provider's own records.
+
+   On idempotency keys: the installed Resend SDK (v6) accepts one, which makes a
+   *replay* of the same request return the original message rather than sending
+   a second. That guarantee is scoped and time-limited by the provider, so it
+   should not be treated as making a resend safe indefinitely — the limits must
+   be confirmed against Resend's current documentation before any automated
+   replay is built. **Brevo's transactional API has no equivalent**, so a Brevo
+   uncertainty can only be resolved by message lookup. Neither claim was
+   verified against a live account in this phase.
 3. Start the worker (`runSendWorker`) under a platform-worker identity, distinct
    from workspace admin rights, once `BACKGROUND_JOBS_ENABLED` is true. The
    existing `/api/jobs/*` and `/api/retries/*` routes remain workspace-admin

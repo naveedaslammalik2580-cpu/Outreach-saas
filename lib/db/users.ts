@@ -8,6 +8,10 @@ const USER_SAFE_SELECT = {
   role: true,
   workspaceId: true,
   emailVerified: true,
+  // Needed by every credential-issuing path so a new token is stamped with the
+  // generation current at the moment the caller was authenticated. Not a
+  // secret — it is an opaque counter — so it is safe in the "safe" select.
+  sessionVersion: true,
   createdAt: true,
   updatedAt: true,
 } as const

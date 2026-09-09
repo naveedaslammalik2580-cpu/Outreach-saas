@@ -6,6 +6,7 @@ import useSWR from 'swr'
 import { format } from 'date-fns'
 import { DashboardLayout } from '@/components/layout/DashboardLayout'
 import { PageHeader } from '@/components/ui/PageHeader'
+import { UncertainSends } from '@/components/emails/UncertainSends'
 import { Badge } from '@/components/ui/Badge'
 import { Table, type Column } from '@/components/ui/Table'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -64,6 +65,15 @@ export default function EmailsPage() {
   return (
     <DashboardLayout title="Emails">
       <PageHeader title="Emails" subtitle="All emails sent across your team" />
+
+      {/*
+        Attempts whose provider outcome is unknown. Kept on this page rather
+        than hidden in settings, because it is email history that needs a
+        person's judgement. Admin-only, like the rest of this page.
+      */}
+      <div className="mb-6">
+        <UncertainSends />
+      </div>
 
       <div className="flex flex-col sm:flex-row gap-3 mb-5">
         <select

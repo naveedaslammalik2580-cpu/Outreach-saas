@@ -43,34 +43,19 @@ export async function deleteAllUserTokens(userId: string): Promise<void> {
 }
 
 /**
- * Whether a credential minted at `issuedAt` is still honoured for this user.
+ * Revokes every session for one user by advancing their session generation.
  *
- * `sessionsValidFrom` is stamped by a password reset. Anything issued strictly
- * before that instant is refused, which is what stops an access token or a
- * refresh row that predates the reset from continuing to work.
- *
- * The comparison is `<` rather than `<=` on purpose: a credential created in
- * the same millisecond as the reset is one the user obtained by signing in
- * again, and must keep working.
+ * Used by the password-reset flow inside its own transaction, and available for
+ * an explicit "sign out everywhere". Deleting the refresh rows alone is not
+ * enough — an already-issued access token would otherwise keep working until it
+ * expired.
  */
-export function isIssuedBeforeRevocation(
-  issuedAt: Date | null | undefined,
-  sessionsValidFrom: Date | null | undefined,
-): boolean {
-  if (!sessionsValidFrom) return false
-  // A missing issue time cannot be proven current, so it is treated as stale.
-  if (!issuedAt) return true
-  return issuedAt.getTime() < sessionsValidFrom.getTime()
-}
-
-/**
- * Converts a JWT `iat` (whole seconds) into a Date.
- *
- * jsonwebtoken truncates to the second, so a token minted in the same second as
- * a reset would otherwise look older than it is. Rounding the second *up* keeps
- * a genuinely newer credential valid while still rejecting older ones.
- */
-export function issuedAtFromClaim(iat: number | undefined): Date | null {
-  if (typeof iat !== 'number' || !Number.isFinite(iat)) return null
-  return new Date(iat * 1000 + 999)
+export async function revokeAllSessions(userId: string): Promise<void> {
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: userId },
+      data: { sessionVersion: { increment: 1 }, sessionsValidFrom: new Date() },
+    }),
+    prisma.refreshToken.deleteMany({ where: { userId } }),
+  ])
 }

@@ -45,12 +45,22 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       )
     }
 
+    // The version stamped here is the one read in the *same* row read as the
+    // password hash we just verified, so the two are consistent with each other.
+    //
+    // That is what makes a racing password reset harmless: if the reset commits
+    // after this read, it increments the stored version, and the credential
+    // minted here still carries the old one — so it is rejected on its very
+    // first authenticated request rather than becoming a usable session built
+    // from a password that has since been changed.
+    const sessionVersion = user.sessionVersion
     const accessToken = generateAccessToken({
       userId: user.id,
       workspaceId: user.workspaceId,
       email: user.email,
+      sv: sessionVersion,
     })
-    const refreshToken = generateRefreshToken({ userId: user.id })
+    const refreshToken = generateRefreshToken({ userId: user.id, sv: sessionVersion })
 
     await saveRefreshToken(user.id, refreshToken)
 

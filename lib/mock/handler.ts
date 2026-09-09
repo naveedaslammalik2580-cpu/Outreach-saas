@@ -840,6 +840,25 @@ function handleCampaigns(method: string, path: string, params: URLSearchParams, 
     return ok(campaign)
   }
 
+  const approve = /^\/api\/campaigns\/([^/]+)\/approve$/.exec(path)
+  if (approve && method === 'POST') {
+    const campaign = db.campaigns.find((c) => c.id === approve[1])
+    if (!campaign) return notFound('Campaign')
+    if (!campaign.subject.trim() || !campaign.body.trim()) {
+      return fail('Add a subject and body before approving.', 422)
+    }
+    if (!campaign.senderAccountId) {
+      return fail('Assign a sender account before approving.', 422)
+    }
+    // Approving records review; it never sends anything.
+    campaign.approvedAt = nowIso()
+    campaign.approvedById = getCurrentUser()?.id ?? null
+    campaign.approvedSnapshot = `${campaign.subject} ${campaign.body} ${campaign.senderAccountId}`
+    campaign.needsReapproval = false
+    campaign.updatedAt = nowIso()
+    return ok({ id: campaign.id, approved: true })
+  }
+
   const send = /^\/api\/campaigns\/([^/]+)\/send$/.exec(path)
   if (send && method === 'POST') {
     const ownedCampaign = findOwned(db.campaigns, send[1] as string, (c) => c.id, (c) => c.ownerId)
@@ -1313,6 +1332,16 @@ function handleMisc(method: string, path: string, params: URLSearchParams): Mock
       ? db.activity
       : db.activity.filter((a) => a.userId === getCurrentUser()?.id)
     return ok(rows.slice(0, limit))
+  }
+
+  // Admin-only list of sends awaiting reconciliation. Mock mode has no
+  // uncertain outcomes to show — the simulated provider always answers — so
+  // this returns an empty page rather than inventing ambiguous attempts.
+  if (path === '/api/emails/uncertain' && method === 'GET') {
+    if (!isAdmin()) return forbidden()
+    const page = intParam(params, 'page', 1)
+    const limit = intParam(params, 'limit', 20)
+    return ok({ items: [], pagination: { page, limit, total: 0, totalPages: 1 } })
   }
 
   if (path === '/api/emails' && method === 'GET') {

@@ -10,7 +10,13 @@ import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
 import { Modal } from '@/components/ui/Modal'
 import { Spinner } from '@/components/ui/Spinner'
-import { getCampaign, sendCampaign, updateCampaignStatus, addLeadToCampaign } from '@/lib/client/campaigns'
+import {
+  getCampaign,
+  sendCampaign,
+  updateCampaignStatus,
+  addLeadToCampaign,
+  approveCampaign,
+} from '@/lib/client/campaigns'
 import { listLeads } from '@/lib/client/leads'
 import { listEmails } from '@/lib/client/emails'
 import toast from 'react-hot-toast'
@@ -34,6 +40,8 @@ export default function CampaignDetailPage() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
   const [confirmSend, setConfirmSend] = useState(false)
+  const [reviewOpen, setReviewOpen] = useState(false)
+  const [approving, setApproving] = useState(false)
   const [addLeadModal, setAddLeadModal] = useState(false)
   const [leadSearch, setLeadSearch] = useState('')
   const [sending, setSending] = useState(false)
@@ -53,6 +61,26 @@ export default function CampaignDetailPage() {
     setConfirmSend(false)
     if (error) { toast.error(error); return }
     if (result) toast.success(`Sent: ${result.sent}, Failed: ${result.failed}, Skipped: ${result.skipped}`)
+    void mutate()
+  }
+
+  /**
+   * Records approval of this campaign's content.
+   *
+   * Deliberately separate from sending: approving never dispatches anything.
+   * The backend refuses to send an unapproved campaign, or one edited since
+   * approval, so this is a real gate rather than a button state.
+   */
+  const handleApprove = async () => {
+    setApproving(true)
+    const { error } = await approveCampaign(id)
+    setApproving(false)
+    if (error) {
+      toast.error(error)
+      return
+    }
+    setReviewOpen(false)
+    toast.success('Campaign approved. It can now be sent.')
     void mutate()
   }
 
@@ -157,8 +185,45 @@ export default function CampaignDetailPage() {
         <div className="space-y-4">
           <div className="bg-[#111118] border border-[rgba(255,255,255,0.07)] rounded-card p-5 space-y-3">
             <h3 className="text-xs font-bold text-muted uppercase tracking-wider">Actions</h3>
+
+            {/* Approval is shown before sending, because it gates it. */}
+            {campaign.approvedAt && !campaign.needsReapproval ? (
+              <p className="text-xs text-success flex items-center gap-1.5" role="status">
+                <span aria-hidden="true">✓</span>
+                Approved {format(new Date(campaign.approvedAt), 'MMM d, HH:mm')}
+              </p>
+            ) : (
+              <div
+                className="rounded-lg px-3 py-2 text-xs"
+                style={{
+                  background: 'rgba(245,158,11,0.1)',
+                  border: '1px solid rgba(245,158,11,0.25)',
+                  color: '#f59e0b',
+                }}
+                role="status"
+              >
+                {campaign.needsReapproval
+                  ? 'Edited after approval — review and approve again before sending.'
+                  : 'Not approved yet. Review the content before this campaign can send.'}
+              </div>
+            )}
+
+            <Button
+              variant={campaign.approvedAt && !campaign.needsReapproval ? 'ghost' : 'primary'}
+              className="w-full"
+              onClick={() => setReviewOpen(true)}
+            >
+              Review &amp; approve
+            </Button>
+
             {campaign.status === 'ACTIVE' && (
-              <Button className="w-full" onClick={() => setConfirmSend(true)}>Send Campaign</Button>
+              <Button
+                className="w-full"
+                onClick={() => setConfirmSend(true)}
+                disabled={!campaign.approvedAt || Boolean(campaign.needsReapproval)}
+              >
+                Send Campaign
+              </Button>
             )}
             {campaign.status === 'PAUSED' && (
               <Button className="w-full" onClick={() => void handleStatusToggle('ACTIVE')}>Activate</Button>
@@ -173,6 +238,72 @@ export default function CampaignDetailPage() {
           </div>
         </div>
       </div>
+
+      {/*
+        Review and approve. Opening this dialog sends nothing — approval and
+        dispatch are separate actions, and the backend enforces that too.
+      */}
+      <Modal
+        isOpen={reviewOpen}
+        onClose={() => setReviewOpen(false)}
+        title="Review and approve campaign"
+        size="lg"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-muted">
+            Check what will be sent, to whom, and from which account. Approving
+            records your review; it does not send anything.
+          </p>
+
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+            <div>
+              <dt className="text-xs text-muted uppercase tracking-wider">Recipients</dt>
+              <dd className="text-[#f0f0f8]">
+                {campaign.status === 'ACTIVE' ? 'Pending leads in this campaign' : 'Pending leads'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted uppercase tracking-wider">Sends from</dt>
+              <dd className="text-[#f0f0f8]">{campaign.fromEmail || 'No sender assigned'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted uppercase tracking-wider">Daily limit</dt>
+              <dd className="text-[#f0f0f8]">{campaign.dailyLimit ?? '—'} per day</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted uppercase tracking-wider">Follow-up delay</dt>
+              <dd className="text-[#f0f0f8]">{campaign.followUpDays ?? '—'} days</dd>
+            </div>
+          </dl>
+
+          <div>
+            <p className="text-xs text-muted uppercase tracking-wider mb-1">Subject</p>
+            <p className="text-sm text-[#f0f0f8]">{campaign.subject}</p>
+          </div>
+
+          <div>
+            <p className="text-xs text-muted uppercase tracking-wider mb-1">Body</p>
+            <pre className="text-sm text-[#f0f0f8] whitespace-pre-wrap font-sans max-h-56 overflow-y-auto rounded-lg bg-[#0f0f16] p-3">
+              {campaign.body}
+            </pre>
+          </div>
+
+          {campaign.blockedReason && (
+            <p className="text-xs text-danger" role="alert">
+              {campaign.blockedReason}
+            </p>
+          )}
+
+          <div className="flex gap-3">
+            <Button variant="ghost" onClick={() => setReviewOpen(false)} className="flex-1">
+              Cancel
+            </Button>
+            <Button loading={approving} onClick={() => void handleApprove()} className="flex-1">
+              Approve campaign
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal isOpen={confirmSend} onClose={() => setConfirmSend(false)} title="Send Campaign" size="sm">
         <p className="text-sm text-muted mb-6">

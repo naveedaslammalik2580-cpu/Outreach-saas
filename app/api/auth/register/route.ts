@@ -86,12 +86,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       )
     }
 
+    // A freshly created user is at whatever the column defaults to (0).
+    const sessionVersion = user.sessionVersion
     const accessToken = generateAccessToken({
       userId: user.id,
       workspaceId: user.workspaceId,
       email: user.email,
+      sv: sessionVersion,
     })
-    const refreshToken = generateRefreshToken({ userId: user.id })
+    const refreshToken = generateRefreshToken({ userId: user.id, sv: sessionVersion })
 
     await saveRefreshToken(user.id, refreshToken)
 

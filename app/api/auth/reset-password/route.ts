@@ -40,7 +40,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           passwordHash,
           resetToken: null,
           resetTokenExpiry: null,
-          // Every credential issued before this instant stops being honoured.
+          // Bumping the generation is what invalidates every earlier
+          // credential, regardless of when in the second it was minted.
+          sessionVersion: { increment: 1 },
+          // Informational only; never used to authorize.
           sessionsValidFrom: revokedAt,
         },
       })

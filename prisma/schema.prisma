@@ -120,8 +120,18 @@ model User {
   sendWorkItems     SendWorkItem[]
   resetToken        String?
   resetTokenExpiry  DateTime?
-  // Refresh tokens issued before this instant are rejected. Set on password
-  // reset and on explicit "sign out everywhere".
+  /// Monotonic session generation.
+  ///
+  /// Every issued access and refresh credential carries the value current when
+  /// it was minted, and an authenticated request is only honoured while the two
+  /// still match. A password reset increments this, which invalidates every
+  /// earlier credential instantly — including one minted in the same second,
+  /// which a timestamp comparison cannot distinguish.
+  ///
+  /// This integer is the authority. `sessionsValidFrom` below is retained only
+  /// as a human-readable record of when sessions were last revoked.
+  sessionVersion    Int       @default(0)
+  /// When sessions were last revoked. Informational; never used to authorize.
   sessionsValidFrom DateTime?
   emailVerified     Boolean         @default(false)
   verifyToken       String?

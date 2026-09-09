@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyAccessToken } from '@/lib/auth/jwt'
-import { isIssuedBeforeRevocation, issuedAtFromClaim } from '@/lib/auth/session'
 import { prisma } from '@/lib/db/client'
 import { consumeRateLimit } from '@/lib/security/rate-limiter'
 import { applySecurityHeaders } from '@/lib/security/headers'
@@ -55,21 +54,25 @@ export function withAuth(handler: ProtectedHandler) {
       return withId(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
     }
 
-    // A valid signature is not enough: an access token minted before a password
-    // reset must stop working at once rather than lasting out its 15 minutes.
-    // This is the single chokepoint every authenticated route passes through,
-    // so legacy handlers get the same protection as the newer ones.
+    // A valid signature is not enough. Every credential carries the session
+    // generation it was minted under, and it is honoured only while that still
+    // matches the stored one — so a password reset invalidates earlier tokens
+    // the instant it commits, including one minted in the same second.
+    //
+    // This is the database-backed check every authenticated route passes
+    // through. The edge middleware's cookie check is a redirect convenience and
+    // is not relied on for authorization.
     const account = await prisma.user
       .findUnique({
         where: { id: payload.userId },
-        select: { sessionsValidFrom: true },
+        select: { sessionVersion: true },
       })
       .catch(() => null)
 
     if (!account) {
       return withId(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
     }
-    if (isIssuedBeforeRevocation(issuedAtFromClaim(payload.iat), account.sessionsValidFrom)) {
+    if (payload.sv !== account.sessionVersion) {
       // Deliberately the same generic message as any other auth failure.
       const res = NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
       res.cookies.set('access_token', '', {

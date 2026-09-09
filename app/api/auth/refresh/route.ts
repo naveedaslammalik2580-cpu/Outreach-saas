@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyRefreshToken, generateAccessToken, generateRefreshToken, ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS } from '@/lib/auth/jwt'
-import { validateRefreshToken, isIssuedBeforeRevocation } from '@/lib/auth/session'
+import { validateRefreshToken } from '@/lib/auth/session'
 import { getUserById } from '@/lib/db/users'
 import { prisma } from '@/lib/db/client'
 import { applySecurityHeaders } from '@/lib/security/headers'
@@ -42,7 +42,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return applySecurityHeaders(res)
     }
 
-    const newRefreshToken = generateRefreshToken({ userId: user.id })
+    // The presented credential must belong to the current session generation.
+    // Checked here for a fast refusal and again inside the transaction below,
+    // which is what actually closes the race with a concurrent reset.
+    if (jwtPayload.sv !== user.sessionVersion) {
+      const res = NextResponse.json({ error: 'Invalid or expired refresh token' }, { status: 401 })
+      clearAuthCookies(res)
+      return applySecurityHeaders(res)
+    }
+
     const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_SECONDS * 1000)
 
     // ── Rotation, conditional on the session not having been revoked ─────────
@@ -55,20 +63,26 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     //   * sessionsValidFrom is re-read *inside* the transaction, so a reset that
     //     lands between the earlier read and this point is still caught.
     const rotated = await prisma.$transaction(async (tx) => {
+      // Consuming the presented row is the lock: if a reset already deleted it,
+      // or another refresh already rotated it, this removes nothing and the
+      // rotation aborts instead of minting a replacement.
       const consumed = await tx.refreshToken.deleteMany({ where: { token: rawToken } })
       if (consumed.count !== 1) return null
 
+      // Re-read the generation *inside* the transaction, so a reset landing
+      // between the earlier check and this point is still caught.
       const fresh = await tx.user.findUnique({
         where: { id: user.id },
-        select: { sessionsValidFrom: true },
+        select: { sessionVersion: true },
       })
-      // The presented token predates a reset, so it may not seed a new session.
-      if (isIssuedBeforeRevocation(dbRecord.createdAt, fresh?.sessionsValidFrom)) return null
+      if (!fresh || fresh.sessionVersion !== jwtPayload.sv) return null
 
+      // The new pair carries the generation confirmed in this transaction.
+      const rotatedRefresh = generateRefreshToken({ userId: user.id, sv: fresh.sessionVersion })
       await tx.refreshToken.create({
-        data: { token: newRefreshToken, userId: user.id, expiresAt },
+        data: { token: rotatedRefresh, userId: user.id, expiresAt },
       })
-      return true
+      return { refreshToken: rotatedRefresh, sessionVersion: fresh.sessionVersion }
     })
 
     if (!rotated) {
@@ -81,7 +95,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       userId: user.id,
       workspaceId: user.workspaceId,
       email: user.email,
+      sv: rotated.sessionVersion,
     })
+    const newRefreshToken = rotated.refreshToken
 
     const cookieBase = {
       httpOnly: true,

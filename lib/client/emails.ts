@@ -1,5 +1,5 @@
 import { API_ROUTES } from '@/lib/api/routes'
-import { apiRequest, type ApiResponse } from './api'
+import { apiRequest, type ApiResponse, type Pagination } from './api'
 
 export interface EmailLog {
   id: string
@@ -41,4 +41,38 @@ export function listEmails(
 
 export function getEmail(id: string): Promise<ApiResponse<EmailLog>> {
   return apiRequest<EmailLog>('GET', API_ROUTES.emails.get(id))
+}
+
+/** One send whose provider outcome was never resolved. */
+export interface UncertainSend {
+  id: string
+  to: string
+  subject: string
+  attemptedAt: string
+  provider: string | null
+  providerMessageId: string | null
+  idempotencyKey: string | null
+  batchId: string | null
+  batchStepNumber: number | null
+  leadId: string | null
+  leadName: string | null
+  leadCompany: string | null
+  ownerId: string | null
+  ownerName: string | null
+  actingUserName: string | null
+  senderName: string | null
+  senderEmail: string | null
+}
+
+/**
+ * Admin-only list of sends awaiting reconciliation.
+ *
+ * Read-only by design: there is no safe automated action on an attempt whose
+ * acceptance is unknown.
+ */
+export function listUncertainSends(
+  page = 1,
+  limit = 20,
+): Promise<ApiResponse<{ items: UncertainSend[]; pagination: Pagination }>> {
+  return apiRequest('GET', `/api/emails/uncertain?page=${page}&limit=${limit}`)
 }

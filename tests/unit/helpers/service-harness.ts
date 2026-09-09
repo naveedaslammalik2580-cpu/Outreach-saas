@@ -103,6 +103,11 @@ export function createHarness(): Harness {
   // pipeline under test actually runs.
   process.env['EMAIL_DELIVERY_ENABLED'] = 'true'
 
+  // lib/auth/jwt reads its secrets at import time. These are fabricated,
+  // test-only values — never a real secret, and never read from an env file.
+  process.env['JWT_ACCESS_SECRET'] ??= 'test-only-access-secret-not-a-real-key'
+  process.env['JWT_REFRESH_SECRET'] ??= 'test-only-refresh-secret-not-a-real-key'
+
   return {
     prisma,
     provider,

@@ -248,6 +248,7 @@ export interface FakePrisma {
   batchApproval: FakeModel
   sendWorkItem: FakeModel
   leadImportPreview: FakeModel
+  refreshToken: FakeModel
   followUp: FakeModel
   campaign: FakeModel
   emailTemplate: FakeModel
@@ -258,7 +259,7 @@ export interface FakePrisma {
 export function createFakePrisma(): FakePrisma {
   const db = {
     workspace: new FakeModel('workspace'),
-    user: new FakeModel('user'),
+    user: new FakeModel('user', { defaults: { sessionVersion: 0, sessionsValidFrom: null } }),
     lead: new FakeModel('lead', {
       unique: [['workspaceId', 'ownerId', 'normalizedEmail']],
       defaults: {
@@ -312,6 +313,7 @@ export function createFakePrisma(): FakePrisma {
       defaults: { state: 'PENDING', attempts: 0, maxAttempts: 5, claimedBy: null, leaseExpiresAt: null },
     }),
     leadImportPreview: new FakeModel('leadImportPreview'),
+    refreshToken: new FakeModel('refreshToken', { unique: [['token']] }),
     followUp: new FakeModel('followUp'),
     campaign: new FakeModel('campaign'),
     emailTemplate: new FakeModel('emailTemplate'),
