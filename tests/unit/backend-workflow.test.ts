@@ -102,7 +102,7 @@ test('two members may each own the same address; one member may not own it twice
 
   // A second member holding the same address is fine.
   await h.prisma.lead.create({
-    data: {
+    data: { brandId: 'brand1',
       id: 'lead-admin',
       email: 'lea.dee@example.com',
       normalizedEmail: 'lea.dee@example.com',
@@ -118,7 +118,7 @@ test('two members may each own the same address; one member may not own it twice
   // The same member holding it twice is not.
   await assert.rejects(
     h.prisma.lead.create({
-      data: {
+      data: { brandId: 'brand1',
         id: 'lead-dupe',
         email: 'LEA.DEE@example.com',
         normalizedEmail: 'lea.dee@example.com',
@@ -145,7 +145,7 @@ test('a conflicting reassignment is refused with no partial mutation', async () 
   const h = createHarness()
   await seedBasics(h.prisma)
   await h.prisma.lead.create({
-    data: {
+    data: { brandId: 'brand1',
       id: 'lead-admin',
       email: 'lea.dee@example.com',
       normalizedEmail: 'lea.dee@example.com',
@@ -174,7 +174,7 @@ test('a non-conflicting reassignment moves ownership but not send history', asyn
   const h = createHarness()
   await seedBasics(h.prisma)
   await h.prisma.emailLog.create({
-    data: {
+    data: { brandId: 'brand1',
       id: 'log1',
       to: 'lea.dee@example.com',
       subject: 'Past message',
@@ -384,7 +384,7 @@ test('a provider reply is deduplicated on the provider message id', async () => 
   const h = createHarness()
   await seedBasics(h.prisma)
   await h.prisma.emailLog.create({
-    data: {
+    data: { brandId: 'brand1',
       id: 'log1',
       to: 'lea.dee@example.com',
       subject: 'Outreach',
@@ -401,7 +401,7 @@ test('a provider reply is deduplicated on the provider message id', async () => 
   })
   const replies = h.load<typeof import('@/lib/server/replies')>('lib/server/replies.js')
 
-  const args = {
+  const args = { brandId: 'brand1',
     workspaceId: 'ws1',
     leadId: 'lead1',
     emailLogId: 'log1',
@@ -444,7 +444,7 @@ test('a new reply needs attention even after an earlier one was handled', async 
   const h = createHarness()
   await seedBasics(h.prisma)
   await h.prisma.emailLog.create({
-    data: {
+    data: { brandId: 'brand1',
       id: 'log1',
       to: 'lea.dee@example.com',
       subject: 'Outreach',
@@ -460,7 +460,7 @@ test('a new reply needs attention even after an earlier one was handled', async 
   })
   const replies = h.load<typeof import('@/lib/server/replies')>('lib/server/replies.js')
 
-  await replies.recordProviderReply({
+  await replies.recordProviderReply({ brandId: 'brand1',
     workspaceId: 'ws1',
     leadId: 'lead1',
     emailLogId: 'log1',
@@ -473,7 +473,7 @@ test('a new reply needs attention even after an earlier one was handled', async 
   await replies.markRepliesHandled({ leadId: 'lead1', workspaceId: 'ws1' })
   assert.equal((await h.prisma.lead.findFirst({ where: { id: 'lead1' } }))?.['replyHandled'], true)
 
-  await replies.recordProviderReply({
+  await replies.recordProviderReply({ brandId: 'brand1',
     workspaceId: 'ws1',
     leadId: 'lead1',
     emailLogId: 'log1',
@@ -499,7 +499,7 @@ test('reply rate uses unique contacted leads on both sides', async () => {
 
   // Two leads contacted; one of them received three emails and replied once.
   await h.prisma.lead.create({
-    data: {
+    data: { brandId: 'brand1',
       id: 'lead2',
       email: 'second@example.com',
       normalizedEmail: 'second@example.com',
@@ -512,7 +512,7 @@ test('reply rate uses unique contacted leads on both sides', async () => {
   })
   for (let i = 0; i < 3; i++) {
     await h.prisma.emailLog.create({
-      data: {
+      data: { brandId: 'brand1',
         id: `a${i}`,
         to: 'lea.dee@example.com',
         subject: 'S',
@@ -530,7 +530,7 @@ test('reply rate uses unique contacted leads on both sides', async () => {
     })
   }
   await h.prisma.emailLog.create({
-    data: {
+    data: { brandId: 'brand1',
       id: 'b0',
       to: 'second@example.com',
       subject: 'S',
@@ -580,7 +580,7 @@ test('account mail is excluded from outreach metrics', async () => {
   const h = createHarness()
   await seedBasics(h.prisma)
   await h.prisma.emailLog.create({
-    data: {
+    data: { brandId: 'brand1',
       id: 'welcome',
       to: 'olive@example.com',
       subject: 'Welcome',

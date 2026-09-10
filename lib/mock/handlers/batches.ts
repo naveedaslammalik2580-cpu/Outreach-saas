@@ -1,3 +1,5 @@
+import { mockAddressSuppressed } from '../brandScope'
+import { mockBrandAccess, mockBrandRecordVisible } from '../brandScope'
 /**
  * Automation batch routes: create from an import, review, approve, schedule,
  * pause, resume, cancel, change sender, and run a simulated send.
@@ -102,7 +104,7 @@ function incrementSuccess(userId: string, senderAccountId: string): number {
 
 /** Senders a given user is permitted to send through. */
 export function sendersFor(userId: string) {
-  return getDb().senderAccounts.filter((s) => s.ownerId === userId)
+  return getDb().senderAccounts.filter((s) => s.ownerId === userId && mockBrandRecordVisible(s))
 }
 
 /**
@@ -111,6 +113,7 @@ export function sendersFor(userId: string) {
  */
 export function approvalBlocker(batch: AutomationBatch): string | null {
   const db = getDb()
+  if (!mockBrandAccess(batch.brandId, true)) return 'Brand is unavailable or archived.'
   if (!batch.subject.trim() || !batch.body.trim()) {
     return 'Add a subject and body before approving.'
   }
@@ -125,6 +128,7 @@ export function approvalBlocker(batch: AutomationBatch): string | null {
   if (!sender) {
     return 'The assigned sender account no longer exists. An admin must assign a new one in Settings.'
   }
+  if (sender.brandId !== batch.brandId) return 'Sender belongs to another brand.'
   if (sender.ownerId !== batch.ownerId) {
     return 'That sender account is assigned to another user. Choose a sender assigned to this user.'
   }
@@ -141,6 +145,7 @@ function stopReasonFor(recipient: BatchRecipient): StopReason | null {
   const lead = db.leads.find((l) => l.id === recipient.leadId)
   if (!lead) return 'LEAD_INVALID'
   if (lead.unsubscribed) return 'LEAD_UNSUBSCRIBED'
+  if (mockAddressSuppressed(lead.workspaceId, lead.email)) return 'LEAD_SUPPRESSED'
   if (lead.repliedAt) return 'LEAD_REPLIED'
   if (!lead.email) return 'LEAD_INVALID'
 
@@ -230,7 +235,7 @@ export function handleBatches(
 
     const leadIds = Array.isArray(rec['leadIds']) ? (rec['leadIds'] as unknown[]) : []
     const leads = db.leads.filter(
-      (l) => leadIds.includes(l.id) && l.ownerId === target.userId,
+      (l) => leadIds.includes(l.id) && l.ownerId === target.userId && l.brandId === str(rec, 'brandId'),
     )
     if (leads.length === 0) {
       return fail('Select at least one lead belonging to the target user.', 400)
@@ -238,6 +243,7 @@ export function handleBatches(
 
     const owner = db.users.find((u) => u.id === target.userId)
     const batch: AutomationBatch = {
+      brandId: str(rec, 'brandId'),
       id: nextId('bat'),
       name: name.trim(),
       state: 'READY_FOR_REVIEW',
@@ -269,6 +275,7 @@ export function handleBatches(
 
     for (const lead of leads) {
       db.batchRecipients.push({
+        brandId: batch.brandId,
         id: nextId('brc'),
         batchId: batch.id,
         leadId: lead.id,
@@ -284,6 +291,7 @@ export function handleBatches(
     }
 
     notifyOwnerAndAdmins({
+      brandId: batch.brandId,
       userId: batch.ownerId,
       type: 'BATCH_READY_FOR_REVIEW',
       title: 'Batch ready for review',
@@ -333,7 +341,8 @@ export function handleBatches(
       if (senderAccountId !== undefined) {
         const sender = db.senderAccounts.find((s) => s.id === senderAccountId)
         if (!sender) return notFound('Sender account')
-        if (sender.ownerId !== batch.ownerId) {
+        if (sender.brandId !== batch.brandId) return fail('Sender belongs to another brand.', 404)
+  if (sender.ownerId !== batch.ownerId) {
           return fail('That sender account is not assigned to this user.', 403)
         }
         batch.senderAccountId = senderAccountId
@@ -369,7 +378,7 @@ export function handleBatches(
 
     // Only the batch owner's own leads may be enrolled.
     const leads = db.leads.filter(
-      (l) => requested.includes(l.id) && l.ownerId === batch.ownerId,
+      (l) => requested.includes(l.id) && l.ownerId === batch.ownerId && l.brandId === batch.brandId,
     )
     if (leads.length === 0) {
       return fail('Select at least one lead belonging to this batch’s owner.', 400)
@@ -403,6 +412,7 @@ export function handleBatches(
       }
 
       db.batchRecipients.push({
+        brandId: batch.brandId,
         id: nextId('brc'),
         batchId: batch.id,
         leadId: lead.id,
@@ -518,6 +528,7 @@ export function handleBatches(
     }
 
     notifyOwnerAndAdmins({
+      brandId: batch.brandId,
       userId: batch.ownerId,
       type: 'BATCH_APPROVED',
       title: 'Batch approved and scheduled',
@@ -577,7 +588,8 @@ export function handleBatches(
     const sender = db.senderAccounts.find((s) => s.id === senderAccountId)
     if (!sender) return notFound('Sender account')
     // A user may never send through somebody else's sender.
-    if (sender.ownerId !== batch.ownerId) {
+    if (sender.brandId !== batch.brandId) return fail('Sender belongs to another brand.', 404)
+  if (sender.ownerId !== batch.ownerId) {
       return fail('That sender account is not assigned to this user.', 403)
     }
     if (!sender.isActive) {
@@ -600,6 +612,7 @@ export function handleBatches(
     batch.updatedAt = nowIso()
 
     notify({
+      brandId: batch.brandId,
       userId: batch.ownerId,
       type: 'SENDER_CHANGED',
       title: 'Sender changed',
@@ -677,6 +690,7 @@ export function handleBatches(
 
       const emailId = nextId('eml')
       db.emails.unshift({
+        brandId: lead.brandId,
         id: emailId,
         to: lead.email,
         subject: content.subject,
@@ -736,6 +750,7 @@ export function handleBatches(
       for (const r of unfinished) r.stopReason = 'BATCH_PAUSED_SENDER_CHANGE'
 
       notify({
+        brandId: batch.brandId,
         userId: batch.ownerId,
         type: 'SENDER_THRESHOLD_REACHED',
         title: 'Daily sender limit reached',
@@ -744,6 +759,7 @@ export function handleBatches(
         dedupeKey: `threshold:${senderId}:${currentWorkspaceDay()}`,
       })
       notifyOwnerAndAdmins({
+        brandId: batch.brandId,
         userId: batch.ownerId,
         type: 'SENDER_CHANGE_REQUIRED',
         title: 'Sender change required',
@@ -757,6 +773,7 @@ export function handleBatches(
       batch.state = 'COMPLETED'
       batch.pausedReason = null
       notifyOwnerAndAdmins({
+        brandId: batch.brandId,
         userId: batch.ownerId,
         type: 'SEQUENCE_COMPLETED',
         title: 'Sequence completed',

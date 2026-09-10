@@ -1,3 +1,4 @@
+import { resolveBrandContext, scopedBrandIds } from '@/lib/server/brandAccess'
 import type { NextRequest, NextResponse } from 'next/server'
 import { successResponse, forbiddenResponse } from '@/lib/api/response'
 import { withActor } from '@/lib/server/route'
@@ -25,9 +26,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       return Number.isNaN(parsed.getTime()) ? null : parsed
     }
 
+    const brandIds = scopedBrandIds(await resolveBrandContext(actor, req.url))
+    if (!brandIds.length) return successResponse({ rows: [], isAdminView: actor.isAdmin })
     const rows = await performanceForWorkspace(
       actor.workspaceId,
       {
+        brandIds,
         from: parseDate(params.get('from')),
         to: parseDate(params.get('to')),
         campaignId: params.get('campaignId'),

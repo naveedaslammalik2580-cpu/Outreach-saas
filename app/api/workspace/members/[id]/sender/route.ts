@@ -7,6 +7,7 @@ import {
   forbiddenResponse,
 } from '@/lib/api/response'
 import { withActor, readJson, str } from '@/lib/server/route'
+import { principalBrandAccessWithin } from '@/lib/server/brandAccess'
 
 /**
  * Assigns a member's default sender.
@@ -34,12 +35,16 @@ export async function PATCH(
     const body = await readJson(req)
     const senderAccountId = str(body, 'senderAccountId')
 
+    return prisma.$transaction(async tx => {
+    const admin = await tx.user.findFirst({ where: { id: actor.userId, workspaceId: actor.workspaceId, role: 'ADMIN' } })
+    if (!admin) return forbiddenResponse()
     if (senderAccountId) {
-      const sender = await prisma.senderAccount.findFirst({
+      const sender = await tx.senderAccount.findFirst({
         where: { id: senderAccountId, workspaceId: actor.workspaceId },
-        select: { id: true, ownerId: true, isActive: true },
+        select: { id: true, ownerId: true, isActive: true, brandId: true },
       })
       if (!sender) return notFoundResponse('Sender account')
+      if (!await principalBrandAccessWithin(tx, member.id, actor.workspaceId, sender.brandId)) return notFoundResponse('Sender account')
       if (sender.ownerId !== member.id) {
         return errorResponse('That sender account is not assigned to this member.', 422)
       }
@@ -48,11 +53,12 @@ export async function PATCH(
       }
     }
 
-    const updated = await prisma.user.update({
+    const updated = await tx.user.update({
       where: { id: member.id },
       data: { defaultSenderAccountId: senderAccountId ?? null },
       select: { id: true, name: true, defaultSenderAccountId: true },
     })
     return successResponse(updated)
+    })
   })(request)
 }

@@ -14,6 +14,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
 
 export interface NotifyInput {
+  brandId?: string | null
   workspaceId: string
   userId: string
   type: string
@@ -42,6 +43,7 @@ export async function notifyUser(
     await db.notification.create({
       data: {
         workspaceId: input.workspaceId,
+        brandId: input.brandId ?? null,
         userId: input.userId,
         type: input.type,
         severity: input.severity ?? 'INFO',
@@ -68,6 +70,7 @@ export async function notifyUser(
  * does not need.
  */
 export async function notifyOwnerAndAdmins(input: {
+  brandId?: string | null
   workspaceId: string
   ownerId: string
   type: string
@@ -86,6 +89,7 @@ export async function notifyOwnerAndAdmins(input: {
   ])
 
   await notifyUser({
+    brandId: input.brandId,
     workspaceId: input.workspaceId,
     userId: input.ownerId,
     type: input.type,
@@ -99,6 +103,7 @@ export async function notifyOwnerAndAdmins(input: {
   for (const admin of admins) {
     if (admin.id === input.ownerId) continue
     await notifyUser({
+      brandId: input.brandId,
       workspaceId: input.workspaceId,
       userId: admin.id,
       type: input.type,
@@ -116,6 +121,7 @@ export async function notifyOwnerAndAdmins(input: {
 }
 
 export interface ListNotificationsParams {
+  scope?: Prisma.NotificationWhereInput
   userId: string
   workspaceId: string
   unreadOnly?: boolean
@@ -131,6 +137,7 @@ export async function listNotifications(params: ListNotificationsParams) {
   const limit = Math.min(100, Math.max(1, params.limit ?? 20))
 
   const where: Prisma.NotificationWhereInput = {
+    ...params.scope,
     userId: params.userId,
     workspaceId: params.workspaceId,
     ...(params.unreadOnly ? { read: false } : {}),
@@ -154,8 +161,8 @@ export async function listNotifications(params: ListNotificationsParams) {
   }
 }
 
-export function unreadCount(userId: string, workspaceId: string): Promise<number> {
-  return prisma.notification.count({ where: { userId, workspaceId, read: false } })
+export function unreadCount(userId: string, workspaceId: string, scope: Prisma.NotificationWhereInput = {}): Promise<number> {
+  return prisma.notification.count({ where: { ...scope, userId, workspaceId, read: false } })
 }
 
 /**
@@ -164,17 +171,17 @@ export function unreadCount(userId: string, workspaceId: string): Promise<number
  * Scoped by userId in the `where`, so a caller cannot change somebody else's
  * read state by guessing an id — the update simply matches nothing.
  */
-export async function markRead(id: string, userId: string): Promise<boolean> {
+export async function markRead(id: string, userId: string, scope: Prisma.NotificationWhereInput = {}): Promise<boolean> {
   const result = await prisma.notification.updateMany({
-    where: { id, userId, read: false },
+    where: { ...scope, id, userId, read: false },
     data: { read: true, readAt: new Date() },
   })
   return result.count > 0
 }
 
-export async function markAllRead(userId: string, workspaceId: string): Promise<number> {
+export async function markAllRead(userId: string, workspaceId: string, scope: Prisma.NotificationWhereInput = {}): Promise<number> {
   const result = await prisma.notification.updateMany({
-    where: { userId, workspaceId, read: false },
+    where: { ...scope, userId, workspaceId, read: false },
     data: { read: true, readAt: new Date() },
   })
   return result.count

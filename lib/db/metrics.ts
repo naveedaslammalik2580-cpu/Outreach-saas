@@ -2,18 +2,18 @@ import { prisma } from './client'
 import { Stage } from '@prisma/client'
 import type { UserMetrics, AdminMetrics } from './types'
 
-export async function getUserMetrics(userId: string, workspaceId: string): Promise<UserMetrics> {
-  const totalLeads = await prisma.lead.count({ where: { ownerId: userId, workspaceId } })
-  const totalEmailsSent = await prisma.emailLog.count({ where: { sentById: userId, status: { not: 'FAILED' } } })
+export async function getUserMetrics(userId: string, workspaceId: string, brandIds: string[]): Promise<UserMetrics> {
+  const totalLeads = await prisma.lead.count({ where: { ownerId: userId, workspaceId, brandId: { in: brandIds } } })
+  const totalEmailsSent = await prisma.emailLog.count({ where: { workspaceId, brandId: { in: brandIds }, sentById: userId, status: { not: 'FAILED' } } })
 
   const opened = await prisma.emailLog.count({
-    where: { sentById: userId, openedAt: { not: null } },
+    where: { workspaceId, brandId: { in: brandIds }, sentById: userId, openedAt: { not: null } },
   })
   const replied = await prisma.emailLog.count({
-    where: { sentById: userId, repliedAt: { not: null } },
+    where: { workspaceId, brandId: { in: brandIds }, sentById: userId, repliedAt: { not: null } },
   })
   const clicked = await prisma.emailLog.count({
-    where: { sentById: userId, clickedAt: { not: null } },
+    where: { workspaceId, brandId: { in: brandIds }, sentById: userId, clickedAt: { not: null } },
   })
 
   const openRate = totalEmailsSent > 0 ? (opened / totalEmailsSent) * 100 : 0
@@ -22,7 +22,7 @@ export async function getUserMetrics(userId: string, workspaceId: string): Promi
 
   const stageGroups = await prisma.lead.groupBy({
     by: ['stage'],
-    where: { ownerId: userId },
+    where: { ownerId: userId, workspaceId, brandId: { in: brandIds } },
     _count: { _all: true },
   })
 
@@ -40,11 +40,11 @@ export async function getUserMetrics(userId: string, workspaceId: string): Promi
   const now = new Date()
 
   const followUpsDue = await prisma.followUp.count({
-    where: { userId, done: false, scheduledAt: { lte: now } },
+    where: { brandId: { in: brandIds }, userId, done: false, scheduledAt: { lte: now } },
   })
 
   const followUpsOverdue = await prisma.followUp.count({
-    where: { userId, done: false, scheduledAt: { lt: now } },
+    where: { brandId: { in: brandIds }, userId, done: false, scheduledAt: { lt: now } },
   })
 
   return {
@@ -59,24 +59,24 @@ export async function getUserMetrics(userId: string, workspaceId: string): Promi
   }
 }
 
-export async function getAdminMetrics(workspaceId: string): Promise<AdminMetrics> {
-  const totalLeads = await prisma.lead.count({ where: { workspaceId } })
+export async function getAdminMetrics(workspaceId: string, brandIds: string[]): Promise<AdminMetrics> {
+  const totalLeads = await prisma.lead.count({ where: { workspaceId, brandId: { in: brandIds } } })
   const totalUsers = await prisma.user.count({ where: { workspaceId } })
   const totalEmailsSent = await prisma.emailLog.count({
-    where: { sentBy: { workspaceId }, status: { not: 'FAILED' } },
+    where: { workspaceId, brandId: { in: brandIds }, status: { not: 'FAILED' } },
   })
 
   const opened = await prisma.emailLog.count({
-    where: { sentBy: { workspaceId }, openedAt: { not: null } },
+    where: { workspaceId, brandId: { in: brandIds }, openedAt: { not: null } },
   })
   const replied = await prisma.emailLog.count({
-    where: { sentBy: { workspaceId }, repliedAt: { not: null } },
+    where: { workspaceId, brandId: { in: brandIds }, repliedAt: { not: null } },
   })
   const clicked = await prisma.emailLog.count({
-    where: { sentBy: { workspaceId }, clickedAt: { not: null } },
+    where: { workspaceId, brandId: { in: brandIds }, clickedAt: { not: null } },
   })
   const bounced = await prisma.emailLog.count({
-    where: { sentBy: { workspaceId }, bouncedAt: { not: null } },
+    where: { workspaceId, brandId: { in: brandIds }, bouncedAt: { not: null } },
   })
 
   const openRate = totalEmailsSent > 0 ? (opened / totalEmailsSent) * 100 : 0
@@ -86,15 +86,15 @@ export async function getAdminMetrics(workspaceId: string): Promise<AdminMetrics
 
   const now = new Date()
   const followUpsDue = await prisma.followUp.count({
-    where: { lead: { workspaceId }, done: false, scheduledAt: { lte: now } },
+    where: { lead: { workspaceId }, brandId: { in: brandIds }, done: false, scheduledAt: { lte: now } },
   })
   const followUpsOverdue = await prisma.followUp.count({
-    where: { lead: { workspaceId }, done: false, scheduledAt: { lt: new Date(now.setHours(0, 0, 0, 0)) } },
+    where: { lead: { workspaceId }, brandId: { in: brandIds }, done: false, scheduledAt: { lt: new Date(now.setHours(0, 0, 0, 0)) } },
   })
 
   const stageGroups = await prisma.lead.groupBy({
     by: ['stage'],
-    where: { workspaceId },
+    where: { workspaceId, brandId: { in: brandIds } },
     _count: { _all: true },
   })
 
@@ -114,7 +114,7 @@ export async function getAdminMetrics(workspaceId: string): Promise<AdminMetrics
     select: {
       id: true,
       name: true,
-      _count: { select: { emailLogs: true } },
+      _count: { select: { emailLogs: { where: { brandId: { in: brandIds } } } } },
     },
   })
 
@@ -127,8 +127,8 @@ export async function getAdminMetrics(workspaceId: string): Promise<AdminMetrics
   if (topPerformer && topPerformer.emailCount === 0) topPerformer = null
 
   const campaigns = await prisma.campaign.findMany({
-    where: { workspaceId },
-    select: { id: true, name: true, _count: { select: { emailLogs: true } } },
+    where: { workspaceId, brandId: { in: brandIds } },
+    select: { id: true, name: true, _count: { select: { emailLogs: { where: { brandId: { in: brandIds } } } } } },
   })
 
   const campaignStats = await Promise.all(
@@ -150,7 +150,7 @@ export async function getAdminMetrics(workspaceId: string): Promise<AdminMetrics
   )
 
   const senderAccounts = await prisma.senderAccount.findMany({
-    where: { workspaceId },
+    where: { workspaceId, brandId: { in: brandIds } },
     select: {
       id: true,
       email: true,

@@ -1,7 +1,7 @@
 import type { NextRequest, NextResponse } from 'next/server'
 import { successResponse, notFoundResponse } from '@/lib/api/response'
 import { withActor, readJson, serviceError } from '@/lib/server/route'
-import { canAccessRecord } from '@/lib/server/authz'
+import { requireBrandRecordAccess } from '@/lib/server/brandAccess'
 import { loadBatch, replaceSteps, type StepInput } from '@/lib/server/batches'
 import { serializeBatch } from '@/lib/server/batchSerializer'
 
@@ -11,7 +11,7 @@ export async function GET(
 ): Promise<NextResponse> {
   return withActor(async (_req, actor) => {
     const batch = await loadBatch(params.id, actor.workspaceId)
-    if (!batch || !canAccessRecord(actor, batch)) return notFoundResponse('Batch')
+    if (!batch || !(await requireBrandRecordAccess(actor, batch, 'Batch')).ok) return notFoundResponse('Batch')
     return successResponse(
       batch.steps.map((s) => ({
         id: s.id,
@@ -39,7 +39,7 @@ export async function PUT(
 ): Promise<NextResponse> {
   return withActor(async (req, actor) => {
     const batch = await loadBatch(params.id, actor.workspaceId)
-    if (!batch || !canAccessRecord(actor, batch)) return notFoundResponse('Batch')
+    if (!batch || !(await requireBrandRecordAccess(actor, batch, 'Batch')).ok) return notFoundResponse('Batch')
 
     const body = await readJson(req)
     const raw = Array.isArray(body['steps']) ? (body['steps'] as unknown[]) : []

@@ -1,3 +1,4 @@
+import { brandScopedPath, requestBrand } from './brands'
 import { API_ROUTES } from '@/lib/api/routes'
 import { clientFetch } from './http'
 
@@ -47,6 +48,15 @@ async function doRequest(
   path: string,
   body?: unknown,
 ): Promise<Response> {
+  path = brandScopedPath(path)
+  const brandId = requestBrand()
+  if (method.toUpperCase() === 'POST' && brandId && brandId !== 'all' && brandId !== '__none__') {
+    const target = path.split('?')[0]
+    if (body instanceof FormData && target === '/api/leads/import/preview' && !body.has('brandId')) body.set('brandId', brandId)
+    else if (body && typeof body === 'object' && ['/api/leads', '/api/campaigns', '/api/templates', '/api/sender-accounts', '/api/batches', '/api/leads/import/context'].includes(target ?? '')) {
+      body = { brandId, ...body }
+    }
+  }
   // A FormData body must keep the browser's own multipart Content-Type, which
   // carries the boundary. Forcing application/json here would make the server
   // unable to parse an uploaded workbook at all.

@@ -240,6 +240,8 @@ function applyData(row: Row, data: Row | undefined): void {
 }
 
 export interface FakePrisma {
+  brand: FakeModel
+  brandMembership: FakeModel
   workspace: FakeModel
   user: FakeModel
   lead: FakeModel
@@ -267,10 +269,12 @@ export interface FakePrisma {
 /** A fresh, empty database with the schema's unique constraints modelled. */
 export function createFakePrisma(): FakePrisma {
   const db = {
+    brand: new FakeModel('brand', { unique: [['workspaceId', 'slug']], defaults: { status: 'ACTIVE' } }),
+    brandMembership: new FakeModel('brandMembership', { unique: [['brandId', 'userId']] }),
     workspace: new FakeModel('workspace'),
     user: new FakeModel('user', { defaults: { sessionVersion: 0, sessionsValidFrom: null } }),
     lead: new FakeModel('lead', {
-      unique: [['workspaceId', 'ownerId', 'normalizedEmail']],
+      unique: [['workspaceId', 'brandId', 'ownerId', 'normalizedEmail']],
       defaults: {
         stage: 'NEW',
         qualification: 'NOT_ASSESSED',
@@ -332,7 +336,16 @@ export function createFakePrisma(): FakePrisma {
   // Interactive and array transactions both run inline. This models atomicity
   // only loosely — genuine isolation needs a real database, and the tests say so.
   db.$transaction = async (arg: unknown): Promise<unknown> => {
-    if (typeof arg === 'function') return (arg as (tx: unknown) => unknown)(db)
+    if (typeof arg === 'function') {
+      const snapshots = Object.values(db).filter((model): model is FakeModel => model instanceof FakeModel)
+        .map((model) => ({ model, rows: structuredClone(model.rows) }))
+      try {
+        return await (arg as (tx: unknown) => unknown)(db)
+      } catch (error) {
+        for (const { model, rows } of snapshots) model.rows = rows
+        throw error
+      }
+    }
     return Promise.all(arg as Promise<unknown>[])
   }
 

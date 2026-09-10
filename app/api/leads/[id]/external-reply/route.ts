@@ -2,7 +2,7 @@ import type { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/client'
 import { successResponse, notFoundResponse } from '@/lib/api/response'
 import { withActor, readJson, str, serviceError } from '@/lib/server/route'
-import { canAccessRecord } from '@/lib/server/authz'
+import { requireBrandRecordAccess } from '@/lib/server/brandAccess'
 import { recordExternalReply } from '@/lib/server/replies'
 
 /**
@@ -18,10 +18,10 @@ export async function POST(
   return withActor(async (req, actor) => {
     const lead = await prisma.lead.findFirst({
       where: { id: params.id, workspaceId: actor.workspaceId },
-      select: { id: true, ownerId: true, workspaceId: true },
+      select: { id: true, ownerId: true, workspaceId: true, brandId: true },
     })
     // 404 rather than 403 for another member's lead, so existence stays private.
-    if (!lead || !canAccessRecord(actor, lead)) return notFoundResponse('Lead')
+    if (!lead || !(await requireBrandRecordAccess(actor, lead, 'Lead')).ok) return notFoundResponse('Lead')
 
     const body = await readJson(req)
     const receivedRaw = str(body, 'receivedAt')

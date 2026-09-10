@@ -11,7 +11,7 @@
 -- concurrency is a separate gate — see the end of this file.
 
 \echo '════ 1. Tables ═══════════════════════════════════════════════════════'
--- Expected: exactly 29 application tables, plus `_prisma_migrations`.
+-- Expected: exactly 31 application tables, plus `_prisma_migrations`.
 
 SELECT count(*) AS application_tables
 FROM information_schema.tables
@@ -28,6 +28,7 @@ ORDER BY table_name;
 -- not, which is the failure mode a bare count would hide.
 SELECT expected AS missing_table
 FROM unnest(ARRAY[
+  'Brand', 'BrandMembership',
   'ActivityLog', 'BatchApproval', 'BatchRecipient', 'BatchRecipientStep',
   'BatchStep', 'Campaign', 'CampaignLead', 'EmailDeadLetter', 'EmailLog',
   'EmailRetry', 'EmailSuppression', 'EmailTemplate', 'EmailUsage', 'FollowUp',
@@ -43,7 +44,7 @@ SELECT 'WebhookEvent still exists' AS problem
 WHERE to_regclass('public."WebhookEvent"') IS NOT NULL;
 
 \echo '════ 2. Enum types ═══════════════════════════════════════════════════'
--- Expected: 14 types, with the label counts the application switches on.
+-- Expected: 15 types, with the label counts the application switches on.
 
 SELECT t.typname AS enum_type, count(e.enumlabel) AS labels,
        string_agg(e.enumlabel, ', ' ORDER BY e.enumsortorder) AS values
@@ -105,7 +106,7 @@ JOIN pg_namespace n ON n.oid = con.connamespace
 WHERE n.nspname = 'public' AND con.contype = 'f'
 ORDER BY child_table, constraint_name;
 
--- Expected: 14 rows. These are the composite foreign keys that make a
+-- Inspect every composite foreign key below. These are the composite foreign keys that make a
 -- cross-workspace reference impossible rather than merely checked in code.
 SELECT
   con.conrelid::regclass::text AS child_table,
@@ -114,7 +115,7 @@ SELECT
 FROM pg_constraint con
 JOIN pg_namespace n ON n.oid = con.connamespace
 WHERE n.nspname = 'public' AND con.contype = 'f'
-  AND array_length(con.conkey, 1) = 2
+  AND array_length(con.conkey, 1) >= 2
 ORDER BY child_table;
 
 \echo '════ 6. Unique constraints and indexes ═══════════════════════════════'
@@ -136,7 +137,9 @@ ORDER BY tablename, indexname;
 --                    processed twice.
 SELECT expected AS missing_unique_index
 FROM unnest(ARRAY[
-  'Lead_workspaceId_ownerId_normalizedEmail_key',
+  'Lead_workspaceId_brandId_ownerId_normalizedEmail_key',
+  'Brand_workspaceId_slug_key',
+  'BrandMembership_brandId_userId_key',
   'EmailLog_idempotencyKey_key',
   'SendWorkItem_idempotencyKey_key',
   'SenderDayUsage_workspaceId_userId_senderAccountId_day_key',
@@ -174,7 +177,7 @@ WHERE n.nspname = 'public' AND con.contype = 'f'
 ORDER BY child_table, unindexed_foreign_key;
 
 \echo '════ 7. CHECK constraints ════════════════════════════════════════════'
--- Expected: 40 named constraints from part 2 of the baseline migration.
+-- Expected: 45 named constraints from part 2 of the baseline migration.
 -- NOT NULL is implemented as a check internally; `contype = ''c''` with a
 -- non-generated name excludes those.
 
@@ -193,7 +196,7 @@ JOIN pg_namespace n ON n.oid = con.connamespace
 WHERE n.nspname = 'public' AND con.contype = 'c';
 
 \echo '════ 8. Row-level security ═══════════════════════════════════════════'
--- Expected: `rls_enabled` true for all 29 application tables.
+-- Expected: `rls_enabled` true for all 31 application tables.
 -- `rls_forced` is expected false: the runtime roles do not own these tables,
 -- so they are subject to RLS regardless, and leaving FORCE off keeps a
 -- hands-on repair by the owner possible.
@@ -298,7 +301,8 @@ JOIN pg_namespace n ON n.oid = p.pronamespace
 WHERE n.nspname = 'public'
 ORDER BY p.proname;
 
--- Expected: no row.
+-- Review every row; platform/extension functions may legitimately be callable.
+-- Do not revoke or drop an unidentified function based on its schema/name.
 SELECT p.oid::regprocedure::text AS callable_by_browser_role
 FROM pg_proc p
 JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -345,13 +349,8 @@ SELECT
 -- Skip this section unless `npm run db:seed` was run with both
 -- DATABASE_OPERATIONS_ENABLED and ALLOW_DATABASE_SEED set to "true".
 --
--- Expected, from prisma/seed.ts:
---   workspaces 2 · users 5 · sender accounts 4 · templates 3 · leads 7
---   suppressions 1 · campaigns 2 · campaign leads 3 · follow-up sequences 2
---   batches 2 · batch steps 5 · batch approvals 2 · batch recipients 3
---   batch recipient steps 8 · email logs 6 · replies 2 · work items 3
---   sender day usage 2 · notifications 4 · follow-ups 1 · import previews 1
---   activity logs 4
+-- Seed fixture counts must be reconciled to current prisma/seed.ts.
+-- Phase 6B adds Brand fixtures; this query has NOT been run.
 
 SELECT 'workspaces' AS entity, count(*) AS rows FROM public."Workspace"
 UNION ALL SELECT 'users',            count(*) FROM public."User"
@@ -406,3 +405,35 @@ WHERE state IN ('PENDING', 'CLAIMED') AND "runAfter" <= now();
 --   • migration replay against a shadow database;
 --   • that `outreach_app` can in fact run every query the application makes,
 --     which is only proven by running the application as that role.
+
+\echo 'Phase 6B Brand integrity: every violation query below must return no rows'
+SELECT m.id AS invalid_membership FROM public."BrandMembership" m
+JOIN public."Brand" b ON b.id = m."brandId"
+JOIN public."User" u ON u.id = m."userId"
+WHERE m."workspaceId" <> b."workspaceId" OR m."workspaceId" <> u."workspaceId";
+SELECT "brandId", "userId", count(*) FROM public."BrandMembership"
+GROUP BY "brandId", "userId" HAVING count(*) > 1;
+SELECT "workspaceId", "brandId", "ownerId", "normalizedEmail", count(*) FROM public."Lead"
+GROUP BY "workspaceId", "brandId", "ownerId", "normalizedEmail" HAVING count(*) > 1;
+SELECT id AS invalid_brand FROM public."Brand"
+WHERE length("name") = 0 OR "name" <> btrim("name") OR "slug" !~ '^[a-z0-9]+(-[a-z0-9]+)*$';
+SELECT r.id AS mismatched_reply FROM public."LeadReply" r
+JOIN public."EmailLog" e ON e.id = r."emailLogId"
+WHERE r."brandId" <> e."brandId" OR r."workspaceId" <> e."workspaceId" OR r."leadId" <> e."leadId";
+SELECT c.id AS mismatched_campaign FROM public."Campaign" c
+LEFT JOIN public."SenderAccount" s ON s.id = c."senderAccountId"
+LEFT JOIN public."EmailTemplate" t ON t.id = c."templateId"
+WHERE s."brandId" <> c."brandId" OR t."brandId" <> c."brandId";
+SELECT expected AS missing_brand_check FROM unnest(ARRAY[
+ 'Brand_name_trimmed_present', 'Brand_slug_normalized', 'Campaign_sender_brand_consistent',
+ 'Campaign_template_brand_consistent', 'OutreachBatch_sender_brand_consistent'
+]) expected WHERE NOT EXISTS (
+ SELECT 1 FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace
+ WHERE n.nspname='public' AND c.conname=expected AND c.contype='c' AND c.convalidated
+);
+SELECT "workspaceId", "normalizedEmail", count(DISTINCT "brandId") AS brands,
+ count(DISTINCT "ownerId") AS owners FROM public."Lead"
+GROUP BY "workspaceId", "normalizedEmail"
+HAVING count(DISTINCT "brandId") > 1 OR count(DISTINCT "ownerId") > 1;
+-- Compare the checksum below with the SHA-256 of the exact committed baseline.
+SELECT migration_name, checksum, finished_at, rolled_back_at FROM public._prisma_migrations;

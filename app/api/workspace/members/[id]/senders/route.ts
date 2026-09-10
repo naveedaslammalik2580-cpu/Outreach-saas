@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db/client'
 import { successResponse, notFoundResponse, forbiddenResponse } from '@/lib/api/response'
 import { withActor } from '@/lib/server/route'
 import { listAssignedSenders } from '@/lib/server/senderPolicy'
+import { resolveBrandContext, scopedBrandIds } from '@/lib/server/brandAccess'
 
 /** Sender accounts assigned to one member. Members may only ask about themselves. */
 export async function GET(
@@ -18,10 +19,11 @@ export async function GET(
     })
     if (!member) return notFoundResponse('Member')
 
-    const senders = await listAssignedSenders(member.id, actor.workspaceId)
+    const brandIds = scopedBrandIds(await resolveBrandContext(actor, request.url))
+    const senders = (await listAssignedSenders(member.id, actor.workspaceId)).filter(sender => brandIds.includes(sender.brandId))
     return successResponse({
       items: senders,
-      defaultSenderAccountId: member.defaultSenderAccountId,
+      defaultSenderAccountId: senders.some(sender => sender.id === member.defaultSenderAccountId) ? member.defaultSenderAccountId : null,
     })
   })(request)
 }

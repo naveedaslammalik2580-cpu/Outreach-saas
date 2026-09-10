@@ -107,6 +107,8 @@ export async function reopenReplies(input: {
  */
 export async function recordProviderReply(input: {
   workspaceId: string
+  /** Taken from the EmailLog this reply answers, never from the request. */
+  brandId: string
   leadId: string
   emailLogId: string
   providerMessageId: string
@@ -115,6 +117,12 @@ export async function recordProviderReply(input: {
   bodyText: string
   receivedAt: Date
 }): Promise<{ created: boolean }> {
+  // Never trust a caller's tenant, lead or brand attribution, even when that
+  // caller is the inbound webhook. The exact original message owns the reply.
+  const original = await prisma.emailLog.findFirst({ where: {
+    id: input.emailLogId, workspaceId: input.workspaceId, brandId: input.brandId, leadId: input.leadId,
+  } })
+  if (!original) return { created: false }
   // Deduplicated on the provider's own message id, so a redelivered webhook
   // does not create a second reply or a second notification.
   const existing = await prisma.leadReply.findUnique({
@@ -127,6 +135,7 @@ export async function recordProviderReply(input: {
     prisma.leadReply.create({
       data: {
         workspaceId: input.workspaceId,
+        brandId: input.brandId,
         leadId: input.leadId,
         emailLogId: input.emailLogId,
         providerMessageId: input.providerMessageId,
@@ -158,7 +167,8 @@ export async function recordProviderReply(input: {
   if (lead) {
     await notifyOwnerAndAdmins({
       workspaceId: input.workspaceId,
-      ownerId: lead.ownerId,
+      brandId: input.brandId,
+      ownerId: original.ownerId ?? original.sentById,
       type: 'NEW_REPLY',
       severity: 'SUCCESS',
       title: `New reply from ${lead.firstName} ${lead.lastName}`.trim(),
@@ -169,7 +179,8 @@ export async function recordProviderReply(input: {
     if (stopped > 0) {
       await notifyOwnerAndAdmins({
         workspaceId: input.workspaceId,
-        ownerId: lead.ownerId,
+        brandId: original.brandId,
+        ownerId: original.ownerId ?? original.sentById,
         type: 'SEQUENCE_STOPPED_BY_REPLY',
         severity: 'SUCCESS',
         title: 'Sequence stopped after reply',
@@ -203,7 +214,14 @@ export async function recordExternalReply(input: {
 
   const lead = await prisma.lead.findFirst({
     where: { id: input.leadId, workspaceId: input.workspaceId },
-    select: { id: true, email: true, ownerId: true, firstName: true, lastName: true },
+    select: {
+      id: true,
+      email: true,
+      ownerId: true,
+      brandId: true,
+      firstName: true,
+      lastName: true,
+    },
   })
   if (!lead) return fail(404, 'Lead not found')
 
@@ -219,6 +237,9 @@ export async function recordExternalReply(input: {
   const created = await prisma.leadReply.create({
     data: {
       workspaceId: input.workspaceId,
+      // Taken from the lead, not from the caller: a manually recorded reply
+      // belongs to whichever brand the relationship belongs to.
+      brandId: lead.brandId,
       leadId: lead.id,
       emailLogId: original?.id ?? null,
       // No provider id: this was not confirmed by any provider.
@@ -243,6 +264,7 @@ export async function recordExternalReply(input: {
 
   await notifyOwnerAndAdmins({
     workspaceId: input.workspaceId,
+    brandId: lead.brandId,
     ownerId: lead.ownerId,
     type: 'EXTERNAL_REPLY_RECORDED',
     severity: 'INFO',

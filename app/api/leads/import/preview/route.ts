@@ -2,6 +2,7 @@ import type { NextRequest, NextResponse } from 'next/server'
 import { successResponse, errorResponse } from '@/lib/api/response'
 import { withActor, serviceError } from '@/lib/server/route'
 import { resolveTargetOwner } from '@/lib/server/authz'
+import { requireBrandAccess } from '@/lib/server/brandAccess'
 import { createPreview } from '@/lib/server/leadImport'
 import { MAX_WORKBOOK_BYTES, MAX_WORKBOOK_LABEL } from '@/lib/workflow/constants'
 import type { ColumnMapping } from '@/lib/xlsx/buildRows'
@@ -28,6 +29,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const target = await resolveTargetOwner(actor, (form.get('targetUserId') as string) || undefined)
     if ('error' in target) return target.error
 
+    // Imported leads land in exactly one brand, chosen up front and stored on
+    // the preview. Confirmation reads it from there, never from the request, so
+    // a confirmation cannot redirect the import into a different brand.
+    const access = await requireBrandAccess(actor, (form.get('brandId') as string) || undefined, {
+      requireActive: true,
+    })
+    if (!access.ok) return access.error
+
     let mapping: ColumnMapping | undefined
     const rawMapping = form.get('mapping')
     if (typeof rawMapping === 'string' && rawMapping.trim()) {
@@ -42,6 +51,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const bytes = new Uint8Array(await file.arrayBuffer())
     const result = await createPreview({
       workspaceId: actor.workspaceId,
+      brandId: access.value.id,
       createdById: actor.userId,
       targetOwnerId: target.ownerId,
       fileName: file.name,

@@ -1,3 +1,4 @@
+import { mockBrandRecordVisible, accessibleMockBrands } from '../brandScope'
 /**
  * Per-user performance routes.
  *
@@ -26,6 +27,7 @@ function withinRange(iso: string, filters: Filters): boolean {
 }
 
 function matches(email: EmailLog, filters: Filters): boolean {
+  if (!mockBrandRecordVisible(email)) return false
   if (!withinRange(email.createdAt, filters)) return false
   if (filters.campaignId && email.campaignId !== filters.campaignId) return false
   if (filters.batchId && email.batchId !== filters.batchId) return false
@@ -50,14 +52,14 @@ function performanceFor(userId: string, filters: Filters): UserPerformance {
   const bounced = attempted.filter((e) => Boolean(e.bouncedAt) || e.status === 'BOUNCED')
   const failed = attempted.filter((e) => e.status === 'FAILED')
 
-  const batches = db.batches.filter((b) => b.ownerId === userId)
+  const batches = db.batches.filter((b) => b.ownerId === userId && mockBrandRecordVisible(b))
 
   return {
     userId,
     name: user?.name ?? 'Unknown',
     email: user?.email ?? '',
     role: user?.role ?? 'USER',
-    leadsOwned: db.leads.filter((l) => l.ownerId === userId).length,
+    leadsOwned: db.leads.filter((l) => l.ownerId === userId && mockBrandRecordVisible(l)).length,
     emailsAttempted: attempted.length,
     // A multi-step sequence sends several emails to one lead, so "emails sent"
     // and "leads contacted" are genuinely different numbers.
@@ -76,12 +78,12 @@ function performanceFor(userId: string, filters: Filters): UserPerformance {
     ),
     bounced: bounced.length,
     failed: failed.length,
-    pendingFollowUps: db.followUps.filter((f) => f.userId === userId && !f.done).length,
+    pendingFollowUps: db.followUps.filter((f) => f.userId === userId && !f.done && mockBrandRecordVisible(f)).length,
     activeBatches: batches.filter(
       (b) => !['COMPLETED', 'CANCELLED'].includes(b.state),
     ).length,
     activeCampaigns: db.campaigns.filter(
-      (c) => c.ownerId === userId && c.status === 'ACTIVE',
+      (c) => c.ownerId === userId && c.status === 'ACTIVE' && mockBrandRecordVisible(c),
     ).length,
   }
 }
@@ -97,6 +99,7 @@ export function handlePerformance(
   const me = getCurrentUser()
   if (!me) return unauthorized()
 
+  if (!accessibleMockBrands().length) return ok({ rows: [], isAdminView: isAdmin() })
   const filters: Filters = {
     from: params.get('from'),
     to: params.get('to'),

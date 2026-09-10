@@ -1,3 +1,6 @@
+import { mockAddressSuppressed } from './brandScope'
+import { mockBrandAccess, mockBrandRecordVisible, withMockBrandScope } from './brandScope'
+import { handleBrands } from './brands'
 /**
  * Mock request router.
  *
@@ -103,11 +106,10 @@ function rate(part: number, whole: number): number {
 function buildMetrics(): UserMetrics | AdminMetrics {
   const db = getDb()
   const admin = isAdmin()
-  const me = getCurrentUser()
 
-  const leads = admin ? db.leads : db.leads.filter((l) => l.ownerId === me?.id)
-  const emails = admin ? db.emails : db.emails.filter((e) => e.sentById === me?.id)
-  const followUps = admin ? db.followUps : db.followUps.filter((f) => f.userId === me?.id)
+  const leads = visibleTo(db.leads, l => l.ownerId)
+  const emails = visibleTo(db.emails, e => e.ownerId ?? e.sentById)
+  const followUps = visibleTo(db.followUps, f => f.userId)
 
   // Mirrors the real metrics rule: FAILED rows are excluded from "sent".
   const sent = emails.filter((e) => e.status !== 'FAILED' && e.status !== 'SCHEDULED')
@@ -355,12 +357,12 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
     const newOwnerId = fallbackOwnerId()
     if (
       db.leads.some(
-        (l) => l.ownerId === newOwnerId && l.email.toLowerCase() === email.toLowerCase(),
+        (l) => l.brandId === str(rec, 'brandId') && l.ownerId === newOwnerId && l.email.toLowerCase() === email.toLowerCase(),
       )
     ) {
       return fail('You already have a lead with that email address', 409)
     }
-    const lead = makeLead(rec)
+    const lead = { ...makeLead(rec), brandId: str(rec, 'brandId') }
     db.leads.unshift(lead)
     logActivity('LEAD_CREATED', `Added lead ${lead.firstName} ${lead.lastName} (${lead.company})`)
     return ok(lead, 201)
@@ -449,6 +451,7 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
       lead.updatedAt = nowIso()
       logActivity('LEAD_UNSUBSCRIBED', `${lead.firstName} ${lead.lastName} unsubscribed`)
       notifyOwnerAndAdmins({
+        brandId: lead.brandId,
         userId: lead.ownerId,
         type: 'LEAD_UNSUBSCRIBED',
         title: 'Lead unsubscribed',
@@ -466,6 +469,7 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
       lead.updatedAt = nowIso()
       stopSequencesForLead(lead.id, 'LEAD_REPLIED')
       notifyOwnerAndAdmins({
+        brandId: lead.brandId,
         userId: lead.ownerId,
         type: 'NEW_REPLY',
         title: `New reply from ${lead.firstName} ${lead.lastName}`,
@@ -550,6 +554,7 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
         `${me.name} recorded an external reply from ${lead.firstName} ${lead.lastName}`,
       )
       notifyOwnerAndAdmins({
+        brandId: lead.brandId,
         userId: lead.ownerId,
         type: 'EXTERNAL_REPLY_RECORDED',
         title: 'External reply recorded',
@@ -559,6 +564,7 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
       })
       if (stopped > 0) {
         notifyOwnerAndAdmins({
+          brandId: lead.brandId,
           userId: lead.ownerId,
           type: 'SEQUENCE_STOPPED_BY_REPLY',
           title: 'Sequence stopped after reply',
@@ -588,6 +594,7 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
       // A one-off message goes through the same gates as an automated step:
       // suppression, sender assignment, activity, and the shared daily counter.
       if (lead.unsubscribed) return fail('This lead has unsubscribed.', 422)
+      if (mockAddressSuppressed(lead.workspaceId, lead.email)) return fail('This address is suppressed in this workspace.', 422)
       const err = missing(rec, ['senderAccountId', 'subject', 'body'])
       if (err) return fail(err, 400)
 
@@ -631,6 +638,7 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
 
       if (wantsServerError(rec)) {
         notify({
+          brandId: lead.brandId,
           userId: lead.ownerId,
           type: 'EMAIL_FAILED',
           title: 'Email failed to send',
@@ -645,6 +653,7 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
       // Simulated only — no provider is contacted and no message leaves the app.
       const emailId = nextId('eml')
       const log: EmailLog = {
+        brandId: lead.brandId,
         id: emailId,
         to: lead.email,
         subject: str(rec, 'subject') as string,
@@ -784,6 +793,7 @@ function handleCampaigns(method: string, path: string, params: URLSearchParams, 
     if (err) return fail(err, 400)
     const now = nowIso()
     const campaign: Campaign = {
+      brandId: str(rec, 'brandId'),
       id: nextId('cmp'),
       name: str(rec, 'name') as string,
       subject: str(rec, 'subject') as string,
@@ -857,7 +867,7 @@ function handleCampaigns(method: string, path: string, params: URLSearchParams, 
     // Approving records review; it never sends anything.
     campaign.approvedAt = nowIso()
     campaign.approvedById = getCurrentUser()?.id ?? null
-    campaign.approvedSnapshot = `${campaign.subject} ${campaign.body} ${campaign.senderAccountId}`
+    campaign.approvedSnapshot = mockCampaignSnapshot(campaign)
     campaign.needsReapproval = false
     campaign.updatedAt = nowIso()
     return ok({ id: campaign.id, approved: true })
@@ -869,16 +879,20 @@ function handleCampaigns(method: string, path: string, params: URLSearchParams, 
     if ('error' in ownedCampaign) return ownedCampaign.error
     const campaign = ownedCampaign.record
     if (!campaign.senderAccountId) return fail('Select a sender account before sending', 400)
+    if (campaign.status !== 'ACTIVE' || !campaign.approvedAt || campaign.approvedSnapshot !== mockCampaignSnapshot(campaign)) return fail('Campaign requires current approval and activation', 409)
+    const sender = db.senderAccounts.find(s => s.id === campaign.senderAccountId && s.brandId === campaign.brandId && s.ownerId === campaign.ownerId && s.isActive)
+    if (!sender) return notFound('Sender account')
     // Simulated dispatch: rows are written locally, nothing is transmitted.
     const rows = db.campaignLeads.filter((cl) => cl.campaignId === campaign.id && cl.status === 'PENDING')
     let sent = 0
     let skipped = 0
     for (const row of rows) {
       const lead = findLead(row.leadId)
-      if (!lead || lead.unsubscribed) { skipped += 1; continue }
+      if (!lead || lead.brandId !== campaign.brandId || lead.ownerId !== campaign.ownerId || mockAddressSuppressed(lead.workspaceId, lead.email)) { skipped += 1; continue }
       row.status = 'SENT'
       row.sentAt = nowIso()
       db.emails.unshift({
+        brandId: lead.brandId,
         ...makeEmailLog(lead, campaign.subject, campaign.body, campaign.senderAccountId),
         campaignId: campaign.id,
       })
@@ -901,7 +915,11 @@ function handleCampaigns(method: string, path: string, params: URLSearchParams, 
     if (db.campaignLeads.some((cl) => cl.campaignId === campaign.id && cl.leadId === leadId)) {
       return fail('Lead is already in this campaign', 409)
     }
-    const row = { id: nextId('cl'), campaignId: campaign.id, leadId, status: 'PENDING', sentAt: null }
+    if (lead.ownerId !== campaign.ownerId || lead.brandId !== campaign.brandId) return notFound('Lead')
+    campaign.approvedAt = null
+    campaign.approvedById = null
+    campaign.approvedSnapshot = null
+    const row = { id: nextId('cl'), brandId: campaign.brandId, campaignId: campaign.id, leadId, status: 'PENDING', sentAt: null }
     db.campaignLeads.push(row)
     return ok(row, 201)
   }
@@ -932,6 +950,7 @@ function handleTemplates(method: string, path: string, params: URLSearchParams, 
     if (err) return fail(err, 400)
     const now = nowIso()
     const template: Template = {
+      brandId: str(rec, 'brandId'),
       id: nextId('tpl'),
       name: str(rec, 'name') as string,
       subject: str(rec, 'subject') as string,
@@ -995,6 +1014,7 @@ function handleSenderAccounts(method: string, path: string, params: URLSearchPar
     }
     const now = nowIso()
     const account: SenderAccount = {
+      brandId: str(rec, 'brandId'),
       id: nextId('snd'),
       email,
       name: str(rec, 'name') as string,
@@ -1130,6 +1150,7 @@ function handleFollowUps(method: string, path: string, params: URLSearchParams, 
     const lead = findLead(str(rec, 'leadId') as string)
     if (!lead) return notFound('Lead')
     const followUp: FollowUp = {
+      brandId: lead.brandId,
       id: nextId('fup'),
       scheduledAt: str(rec, 'scheduledAt') as string,
       note: str(rec, 'note') ?? null,
@@ -1252,6 +1273,7 @@ function handleWorkspace(method: string, path: string, body: unknown): MockResul
     member.updatedAt = nowIso()
 
     notify({
+      brandId: sender.brandId,
       userId: member.id,
       type: 'SENDER_CHANGED',
       title: 'Default sender updated',
@@ -1289,6 +1311,8 @@ function handleWorkspace(method: string, path: string, body: unknown): MockResul
       return fail('A member with that email already exists', 409)
     }
     const role = str(rec, 'role') === 'ADMIN' ? 'ADMIN' : 'USER'
+    const brandIds = Array.isArray(rec['brandIds']) ? rec['brandIds'] : []
+    if (new Set(brandIds).size !== brandIds.length || (role === 'USER' && !brandIds.length) || brandIds.some(id => typeof id !== 'string' || !mockBrandAccess(id, true))) return fail('Select unique active brands in this workspace', 400)
     // The submitted password is validated for shape and then discarded — mock
     // mode never stores or echoes it.
     const user: MockUser = {
@@ -1303,7 +1327,9 @@ function handleWorkspace(method: string, path: string, body: unknown): MockResul
       createdAt: nowIso(),
       updatedAt: nowIso(),
     }
+    user.brandIds = brandIds.filter((id): id is string => typeof id === 'string')
     db.users.push(user)
+    db.brandMemberships.push(...user.brandIds.map(brandId => ({ brandId, userId: user.id, workspaceId: me.workspaceId })))
     logActivity('MEMBER_INVITED', `Invited ${user.email} as ${role}`)
     return ok(user, 201)
   }
@@ -1332,9 +1358,7 @@ function handleMisc(method: string, path: string, params: URLSearchParams): Mock
 
   if (path === '/api/activity' && method === 'GET') {
     const limit = intParam(params, 'limit', 50)
-    const rows = isAdmin()
-      ? db.activity
-      : db.activity.filter((a) => a.userId === getCurrentUser()?.id)
+    const rows = visibleTo(db.activity, a => a.userId)
     return ok(rows.slice(0, limit))
   }
 
@@ -1404,7 +1428,37 @@ export function routeMockRequest(method: string, rawPath: string, body: unknown)
   const isPublic = PUBLIC_PREFIXES.some((prefix) => path.startsWith(prefix))
   if (!isPublic && !getCurrentUser()) return unauthorized()
 
-  return (
+  const rec = asRecord(body)
+  if (upper === 'POST' && ['/api/leads', '/api/campaigns', '/api/templates', '/api/sender-accounts', '/api/batches'].includes(path)) {
+    const brandId = str(rec, 'brandId')
+    if (!brandId) return fail('Select a brand', 400)
+    if (!mockBrandAccess(brandId, true)) return notFound('Brand')
+    const references = [
+      [str(rec, 'senderAccountId'), getDb().senderAccounts],
+      [str(rec, 'templateId'), getDb().templates],
+    ] as const
+    for (const [id, rows] of references) if (id && !rows.some(row => row.id === id && row.brandId === brandId)) return notFound('Brand resource')
+    if (Array.isArray(rec['leadIds']) && rec['leadIds'].some(id => !getDb().leads.some(lead => lead.id === id && lead.brandId === brandId))) return notFound('Lead')
+  }
+  const entity = /^\/api\/(leads|campaigns|batches|templates|sender-accounts|followups)\/([^/]+)/.exec(path)
+  const db = getDb()
+  const groups = { leads: db.leads, campaigns: db.campaigns, batches: db.batches, templates: db.templates, 'sender-accounts': db.senderAccounts, followups: db.followUps }
+  const records = entity ? groups[entity[1] as keyof typeof groups] : undefined
+  const resource = records?.find(row => row.id === entity?.[2])
+  if (resource) {
+    if (!mockBrandRecordVisible(resource)) return notFound('Record')
+    const ownerId = 'ownerId' in resource ? resource.ownerId : 'userId' in resource ? resource.userId : undefined
+    if (!isAdmin() && ownerId !== getCurrentUser()?.id) return notFound('Record')
+    if (str(rec, 'brandId') && str(rec, 'brandId') !== resource.brandId) return fail('Brand cannot be changed', 409)
+    if (upper === 'POST' && !mockBrandAccess(resource.brandId, true)) return fail('Brand is archived', 409)
+    for (const [key, rows] of [['senderAccountId', db.senderAccounts], ['templateId', db.templates], ['leadId', db.leads]] as const) {
+      const id = str(rec, key)
+      if (id && !rows.some(row => row.id === id && row.brandId === resource.brandId)) return notFound('Brand resource')
+    }
+    if (Array.isArray(rec['leadIds']) && rec['leadIds'].some(id => !db.leads.some(lead => lead.id === id && lead.brandId === resource.brandId))) return notFound('Lead')
+  }
+  return withMockBrandScope(params.get('brandId'), () => (
+    handleBrands(upper, path, params, body) ??
     handleLeadImport(upper, path, body) ??
     handleDevClock(upper, path, params) ??
     handleBatches(upper, path, params, body) ??
@@ -1418,5 +1472,10 @@ export function routeMockRequest(method: string, rawPath: string, body: unknown)
     handleWorkspace(upper, path, body) ??
     handleMisc(upper, path, params) ??
     fail(`No mock handler for ${upper} ${path}`, 404)
-  )
+  ))
+}
+
+function mockCampaignSnapshot(campaign: Campaign): string {
+  return JSON.stringify([campaign.brandId, campaign.subject, campaign.body, campaign.senderAccountId, campaign.templateId,
+    campaign.fromEmail, campaign.dailyLimit, campaign.followUpDays])
 }

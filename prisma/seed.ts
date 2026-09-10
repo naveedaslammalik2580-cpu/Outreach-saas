@@ -170,8 +170,24 @@ async function main() {
   // default. Mira deliberately has an assigned sender and no default set, so
   // the "choose a sender" path is reachable in a seeded database.
 
+  const tetragenuis = await prisma.brand.create({ data: { workspaceId: northwind.id, name: 'Tetragenuis', slug: 'tetragenuis' } })
+  const pentium = await prisma.brand.create({ data: { workspaceId: northwind.id, name: 'Pentium Solution', slug: 'pentium-solution' } })
+  const tetrcpa = await prisma.brand.create({ data: { workspaceId: northwind.id, name: 'TETRCPA', slug: 'tetrcpa' } })
+  const harbourBrand = await prisma.brand.create({ data: { workspaceId: harbourline.id, name: 'Harbourline', slug: 'harbourline' } })
+  await prisma.brandMembership.createMany({ data: [
+    { workspaceId: northwind.id, brandId: tetragenuis.id, userId: raf.id },
+    { workspaceId: northwind.id, brandId: pentium.id, userId: mira.id },
+    { workspaceId: northwind.id, brandId: tetrcpa.id, userId: mira.id },
+    { workspaceId: harbourline.id, brandId: harbourBrand.id, userId: sena.id },
+  ] })
+  const cpaLead = await prisma.lead.create({ data: {
+    workspaceId: northwind.id, brandId: tetrcpa.id, ownerId: mira.id,
+    firstName: 'Dana', lastName: 'Brand fixture', company: 'Example',
+    email: 'dana.fields@contoso.example', normalizedEmail: 'dana.fields@contoso.example',
+  } })
+
   const northwindSender = await prisma.senderAccount.create({
-    data: {
+    data: { brandId: tetragenuis.id,
       email: 'outreach@northwind.example',
       name: 'Northwind Outreach',
       warmupStatus: WarmupStatus.WARM,
@@ -183,7 +199,7 @@ async function main() {
   })
 
   const rafSender = await prisma.senderAccount.create({
-    data: {
+    data: { brandId: tetragenuis.id,
       email: 'raf@northwind.example',
       name: 'Raf Mendel',
       warmupStatus: WarmupStatus.WARM,
@@ -195,7 +211,7 @@ async function main() {
   })
 
   const miraSender = await prisma.senderAccount.create({
-    data: {
+    data: { brandId: pentium.id,
       email: 'mira@northwind.example',
       name: 'Mira Halvorsen',
       warmupStatus: WarmupStatus.WARMING,
@@ -207,7 +223,7 @@ async function main() {
   })
 
   const harbourSender = await prisma.senderAccount.create({
-    data: {
+    data: { brandId: harbourBrand.id,
       email: 'hello@harbourline.example',
       name: 'Harbourline Partners',
       warmupStatus: WarmupStatus.COLD,
@@ -236,7 +252,7 @@ async function main() {
   // ── Templates ─────────────────────────────────────────────────────────────
 
   const introTemplate = await prisma.emailTemplate.create({
-    data: {
+    data: { brandId: tetragenuis.id,
       name: 'Intro — logistics',
       subject: 'Quick question about {{company}} shipping',
       body:
@@ -251,7 +267,7 @@ async function main() {
   })
 
   const nudgeTemplate = await prisma.emailTemplate.create({
-    data: {
+    data: { brandId: tetragenuis.id,
       name: 'Follow-up — gentle nudge',
       subject: 'Re: Quick question about {{company}} shipping',
       body:
@@ -264,7 +280,7 @@ async function main() {
   })
 
   await prisma.emailTemplate.create({
-    data: {
+    data: { brandId: harbourBrand.id,
       name: 'Partner intro',
       subject: 'Introduction from Harbourline',
       body: 'Hello {{firstName}},\n\nA short note about {{company}}.\n\n{{senderName}}',
@@ -291,7 +307,7 @@ async function main() {
   // stored with mixed case and a normalized form that differs from it.
 
   const danaRaf = await prisma.lead.create({
-    data: {
+    data: { brandId: tetragenuis.id,
       firstName: 'Dana',
       lastName: 'Fields',
       email: 'Dana.Fields@Contoso.example',
@@ -308,7 +324,7 @@ async function main() {
   })
 
   const danaMira = await prisma.lead.create({
-    data: {
+    data: { brandId: pentium.id,
       firstName: 'Dana',
       lastName: 'Fields',
       email: 'dana.fields@contoso.example',
@@ -324,7 +340,7 @@ async function main() {
   })
 
   const omar = await prisma.lead.create({
-    data: {
+    data: { brandId: tetragenuis.id,
       firstName: 'Omar',
       lastName: 'Reyes',
       email: 'omar.reyes@fabrikam.example',
@@ -343,7 +359,7 @@ async function main() {
   })
 
   const lena = await prisma.lead.create({
-    data: {
+    data: { brandId: pentium.id,
       firstName: 'Lena',
       lastName: 'Hart',
       email: 'lena.hart@tailspin.example',
@@ -360,7 +376,7 @@ async function main() {
   })
 
   const pia = await prisma.lead.create({
-    data: {
+    data: { brandId: tetragenuis.id,
       firstName: 'Pia',
       lastName: 'Novak',
       email: 'pia.novak@adventure.example',
@@ -375,7 +391,7 @@ async function main() {
   })
 
   const danaSena = await prisma.lead.create({
-    data: {
+    data: { brandId: harbourBrand.id,
       firstName: 'Dana',
       lastName: 'Fields',
       email: 'dana.fields@contoso.example',
@@ -390,7 +406,7 @@ async function main() {
   })
 
   await prisma.lead.create({
-    data: {
+    data: { brandId: harbourBrand.id,
       firstName: 'Theo',
       lastName: 'Lund',
       email: 'theo.lund@fourthcoffee.example',
@@ -408,6 +424,7 @@ async function main() {
   // Lena unsubscribed, so her address is suppressed for the whole workspace.
   await prisma.emailSuppression.create({
     data: {
+      sourceBrandId: pentium.id,
       email: normalize('lena.hart@tailspin.example'),
       reason: 'unsubscribed',
       workspaceId: northwind.id,
@@ -419,7 +436,7 @@ async function main() {
   // then paused, which is the state where an edit must invalidate the approval.
 
   const draftCampaign = await prisma.campaign.create({
-    data: {
+    data: { brandId: tetragenuis.id, senderBrandId: tetragenuis.id, templateBrandId: tetragenuis.id,
       name: 'Q3 freight operators',
       subject: 'Reducing handling time at {{company}}',
       body: 'Hi {{firstName}},\n\nA short note about handling time.\n\n{{senderName}}',
@@ -435,7 +452,7 @@ async function main() {
   })
 
   const approvedPausedCampaign = await prisma.campaign.create({
-    data: {
+    data: { brandId: tetragenuis.id, senderBrandId: tetragenuis.id,
       name: 'Regional carriers — paused',
       subject: 'Introduction from Northwind',
       body: 'Hi {{firstName}},\n\nWe work with carriers in your region.\n\n{{senderName}}',
@@ -459,9 +476,9 @@ async function main() {
 
   await prisma.campaignLead.createMany({
     data: [
-      { campaignId: approvedPausedCampaign.id, leadId: danaRaf.id, status: 'SENT' },
-      { campaignId: approvedPausedCampaign.id, leadId: omar.id, status: 'REPLIED' },
-      { campaignId: draftCampaign.id, leadId: pia.id, status: 'PENDING' },
+      { brandId: danaRaf.brandId, campaignId: approvedPausedCampaign.id, leadId: danaRaf.id, status: 'SENT' },
+      { brandId: omar.brandId, campaignId: approvedPausedCampaign.id, leadId: omar.id, status: 'REPLIED' },
+      { brandId: pia.brandId, campaignId: draftCampaign.id, leadId: pia.id, status: 'PENDING' },
     ],
   })
 
@@ -491,7 +508,7 @@ async function main() {
   // COMPLETED has no pending steps, and PAUSED_BY_USER is never overridden.
 
   const completedBatch = await prisma.outreachBatch.create({
-    data: {
+    data: { brandId: tetragenuis.id, senderBrandId: tetragenuis.id,
       name: 'Freight operators — March',
       state: BatchState.COMPLETED,
       workspaceId: northwind.id,
@@ -507,7 +524,7 @@ async function main() {
   })
 
   const pausedBatch = await prisma.outreachBatch.create({
-    data: {
+    data: { brandId: pentium.id, senderBrandId: pentium.id,
       name: 'Toy distributors — paused by owner',
       state: BatchState.PAUSED_BY_USER,
       workspaceId: northwind.id,
@@ -594,7 +611,7 @@ async function main() {
   })
 
   const danaRecipient = await prisma.batchRecipient.create({
-    data: {
+    data: { brandId: danaRaf.brandId,
       batchId: completedBatch.id,
       leadId: danaRaf.id,
       leadEmail: danaRaf.email,
@@ -604,7 +621,7 @@ async function main() {
   })
 
   const omarRecipient = await prisma.batchRecipient.create({
-    data: {
+    data: { brandId: omar.brandId,
       batchId: completedBatch.id,
       leadId: omar.id,
       leadEmail: omar.email,
@@ -615,7 +632,7 @@ async function main() {
   })
 
   const danaMiraRecipient = await prisma.batchRecipient.create({
-    data: {
+    data: { brandId: danaMira.brandId,
       batchId: pausedBatch.id,
       leadId: danaMira.id,
       leadEmail: danaMira.email,
@@ -634,7 +651,7 @@ async function main() {
   // deleted and `senderAccountId` becomes null.
 
   const e1 = await prisma.emailLog.create({
-    data: {
+    data: { brandId: danaRaf.brandId,
       to: danaRaf.email,
       from: `"${rafSender.name}" <${rafSender.email}>`,
       subject: 'Quick question about Contoso Freight shipping',
@@ -659,7 +676,7 @@ async function main() {
   })
 
   const e2 = await prisma.emailLog.create({
-    data: {
+    data: { brandId: danaRaf.brandId,
       to: danaRaf.email,
       from: `"${rafSender.name}" <${rafSender.email}>`,
       subject: 'Re: Quick question about Contoso Freight shipping',
@@ -684,7 +701,7 @@ async function main() {
   })
 
   const e3 = await prisma.emailLog.create({
-    data: {
+    data: { brandId: omar.brandId,
       to: omar.email,
       from: `"${rafSender.name}" <${rafSender.email}>`,
       subject: 'Quick question about Fabrikam Logistics shipping',
@@ -711,7 +728,7 @@ async function main() {
   // An admin sending on a member's behalf. `sentById` and `ownerId` stay with
   // the member; `actingUserId` records who actually pressed the button.
   await prisma.emailLog.create({
-    data: {
+    data: { brandId: lena.brandId,
       to: lena.email,
       from: `"${miraSender.name}" <${miraSender.email}>`,
       subject: 'Introduction — Tailspin Toys',
@@ -738,7 +755,7 @@ async function main() {
   // recorded as UNCERTAIN, it is never retried automatically, and its reserved
   // capacity stays held — see the SenderDayUsage row below.
   await prisma.emailLog.create({
-    data: {
+    data: { brandId: pia.brandId,
       to: pia.email,
       from: `"${northwindSender.name}" <${northwindSender.email}>`,
       subject: 'Reducing handling time at Adventure Works',
@@ -760,7 +777,7 @@ async function main() {
   })
 
   await prisma.emailLog.create({
-    data: {
+    data: { brandId: danaSena.brandId,
       to: danaSena.email,
       from: `"${harbourSender.name}" <${harbourSender.email}>`,
       subject: 'Introduction from Harbourline',
@@ -787,7 +804,7 @@ async function main() {
 
   await prisma.batchRecipientStep.createMany({
     data: [
-      {
+      { brandId: danaRecipient.brandId,
         recipientId: danaRecipient.id,
         stepNumber: 1,
         state: RecipientStepState.SENT,
@@ -795,7 +812,7 @@ async function main() {
         sentAt: daysAgo(9),
         dueAt: daysAgo(9),
       },
-      {
+      { brandId: danaRecipient.brandId,
         recipientId: danaRecipient.id,
         stepNumber: 2,
         state: RecipientStepState.SENT,
@@ -803,13 +820,13 @@ async function main() {
         sentAt: daysAgo(6),
         dueAt: daysAgo(6),
       },
-      {
+      { brandId: danaRecipient.brandId,
         recipientId: danaRecipient.id,
         stepNumber: 3,
         state: RecipientStepState.SKIPPED,
         stopReason: 'BATCH_COMPLETED',
       },
-      {
+      { brandId: omarRecipient.brandId,
         recipientId: omarRecipient.id,
         stepNumber: 1,
         state: RecipientStepState.SENT,
@@ -819,13 +836,13 @@ async function main() {
       },
       // Answering ends the rest of the sequence: someone who replied should not
       // keep receiving cold outreach.
-      {
+      { brandId: omarRecipient.brandId,
         recipientId: omarRecipient.id,
         stepNumber: 2,
         state: RecipientStepState.SKIPPED,
         stopReason: 'LEAD_REPLIED',
       },
-      {
+      { brandId: omarRecipient.brandId,
         recipientId: omarRecipient.id,
         stepNumber: 3,
         state: RecipientStepState.SKIPPED,
@@ -833,13 +850,13 @@ async function main() {
       },
       // The paused batch: step 1 never went out, and its due time is in the
       // future so a worker would not pick it up even if the batch resumed.
-      {
+      { brandId: danaMiraRecipient.brandId,
         recipientId: danaMiraRecipient.id,
         stepNumber: 1,
         state: RecipientStepState.PENDING,
         dueAt: daysFromNow(3),
       },
-      { recipientId: danaMiraRecipient.id, stepNumber: 2, state: RecipientStepState.PENDING },
+      { brandId: danaMiraRecipient.brandId, recipientId: danaMiraRecipient.id, stepNumber: 2, state: RecipientStepState.PENDING },
     ],
   })
 
@@ -850,7 +867,7 @@ async function main() {
   // Mira's conversations with the same address apart.
 
   await prisma.leadReply.create({
-    data: {
+    data: { brandId: omar.brandId,
       workspaceId: northwind.id,
       leadId: omar.id,
       emailLogId: e3.id,
@@ -867,7 +884,7 @@ async function main() {
   // Recorded by a person, from a conversation that happened elsewhere. It has
   // no provider id, and metrics count it separately from a confirmed reply.
   await prisma.leadReply.create({
-    data: {
+    data: { brandId: danaRaf.brandId,
       workspaceId: northwind.id,
       leadId: danaRaf.id,
       emailLogId: e2.id,
@@ -894,7 +911,7 @@ async function main() {
 
   await prisma.sendWorkItem.createMany({
     data: [
-      {
+      { brandId: danaRaf.brandId,
         workspaceId: northwind.id,
         ownerId: raf.id,
         leadId: danaRaf.id,
@@ -911,7 +928,7 @@ async function main() {
         emailLogId: e1.id,
         idempotencyKey: `seq:${completedBatch.id}:${danaRecipient.id}:1:v1`,
       },
-      {
+      { brandId: omar.brandId,
         workspaceId: northwind.id,
         ownerId: raf.id,
         leadId: omar.id,
@@ -928,7 +945,7 @@ async function main() {
         emailLogId: e3.id,
         idempotencyKey: `seq:${completedBatch.id}:${omarRecipient.id}:1:v1`,
       },
-      {
+      { brandId: danaMira.brandId,
         workspaceId: northwind.id,
         ownerId: mira.id,
         leadId: danaMira.id,
@@ -984,7 +1001,7 @@ async function main() {
 
   await prisma.notification.createMany({
     data: [
-      {
+      { brandId: tetragenuis.id,
         workspaceId: northwind.id,
         userId: raf.id,
         type: 'LEAD_REPLIED',
@@ -996,7 +1013,7 @@ async function main() {
         read: false,
         createdAt: daysAgo(2),
       },
-      {
+      { brandId: tetragenuis.id,
         workspaceId: northwind.id,
         userId: ada.id,
         type: 'LEAD_REPLIED',
@@ -1010,7 +1027,7 @@ async function main() {
         read: false,
         createdAt: daysAgo(2),
       },
-      {
+      { brandId: pentium.id,
         workspaceId: northwind.id,
         userId: mira.id,
         type: 'BATCH_PAUSED',
@@ -1023,7 +1040,7 @@ async function main() {
         readAt: daysAgo(2),
         createdAt: daysAgo(3),
       },
-      {
+      { brandId: harbourBrand.id,
         workspaceId: harbourline.id,
         userId: bo.id,
         type: 'SENDER_WARMUP',
@@ -1043,7 +1060,7 @@ async function main() {
   // ── One manual follow-up, deliberately not yet due ────────────────────────
 
   await prisma.followUp.create({
-    data: {
+    data: { brandId: danaRaf.brandId,
       scheduledAt: daysFromNow(5),
       note: 'Dana asked us to come back after their Q3 close.',
       done: false,
@@ -1057,7 +1074,7 @@ async function main() {
   // `WHERE confirmedAt IS NULL`, and this row can never be confirmed again.
 
   await prisma.leadImportPreview.create({
-    data: {
+    data: { brandId: tetragenuis.id,
       workspaceId: northwind.id,
       createdById: ada.id,
       targetOwnerId: raf.id,
@@ -1080,14 +1097,14 @@ async function main() {
 
   await prisma.activityLog.createMany({
     data: [
-      {
+      { brandId: tetragenuis.id,
         action: 'batch_approved',
         description: 'Ada Ostrowski approved “Freight operators — March” (version 1)',
         userId: ada.id,
         workspaceId: northwind.id,
         createdAt: daysAgo(9),
       },
-      {
+      { brandId: tetragenuis.id,
         action: 'lead_replied',
         description: 'Omar Reyes from Fabrikam Logistics replied',
         userId: raf.id,
@@ -1095,7 +1112,7 @@ async function main() {
         leadId: omar.id,
         createdAt: daysAgo(2),
       },
-      {
+      { brandId: pentium.id,
         action: 'lead_unsubscribed',
         description: 'Lena Hart unsubscribed; her address is now suppressed workspace-wide',
         userId: mira.id,
@@ -1103,7 +1120,7 @@ async function main() {
         leadId: lena.id,
         createdAt: daysAgo(1),
       },
-      {
+      { brandId: pentium.id,
         action: 'batch_paused',
         description: 'Mira Halvorsen paused “Toy distributors”',
         userId: mira.id,
@@ -1112,6 +1129,50 @@ async function main() {
       },
     ],
   })
+
+  // A third business identity for the same member and normalized address.
+  // These records are drafts/history only; no SendWorkItem is created.
+  const cpaSender = await prisma.senderAccount.create({ data: {
+    workspaceId: northwind.id, brandId: tetrcpa.id, ownerId: mira.id,
+    email: 'outreach@tetrcpa.example', name: 'TETRCPA', isActive: false,
+  } })
+  const cpaTemplate = await prisma.emailTemplate.create({ data: {
+    workspaceId: northwind.id, brandId: tetrcpa.id, ownerId: mira.id,
+    name: 'TETRCPA introduction', subject: 'Accounting at {{company}}', body: 'Hello {{firstName}}, a historical example.',
+  } })
+  const cpaCampaign = await prisma.campaign.create({ data: {
+    workspaceId: northwind.id, brandId: tetrcpa.id, ownerId: mira.id,
+    name: 'TETRCPA accounting introduction', subject: cpaTemplate.subject, body: cpaTemplate.body,
+    fromEmail: cpaSender.email, senderAccountId: cpaSender.id, senderBrandId: tetrcpa.id,
+    templateId: cpaTemplate.id, templateBrandId: tetrcpa.id, status: CampaignStatus.DRAFT,
+  } })
+  await prisma.campaignLead.create({ data: { campaignId: cpaCampaign.id, leadId: cpaLead.id, brandId: tetrcpa.id } })
+  await prisma.outreachBatch.create({ data: {
+    workspaceId: northwind.id, brandId: tetrcpa.id, ownerId: mira.id, createdById: mira.id,
+    name: 'TETRCPA draft', state: BatchState.DRAFT, senderAccountId: cpaSender.id, senderBrandId: tetrcpa.id,
+  } })
+  const cpaLog = await prisma.emailLog.create({ data: {
+    workspaceId: northwind.id, brandId: tetrcpa.id, leadId: cpaLead.id, ownerId: mira.id, sentById: mira.id,
+    to: cpaLead.email, from: cpaSender.email, subject: cpaTemplate.subject, body: cpaTemplate.body,
+    senderAccountId: cpaSender.id, status: EmailStatus.REPLIED, outcome: SendOutcome.ACCEPTED,
+    source: EmailSource.MANUAL, providerMessageId: 'seed-cpa-original', repliedAt: daysAgo(1),
+  } })
+  await prisma.leadReply.create({ data: {
+    workspaceId: northwind.id, brandId: tetrcpa.id, leadId: cpaLead.id, emailLogId: cpaLog.id,
+    providerMessageId: 'seed-cpa-reply', source: ReplySource.PROVIDER, fromEmail: cpaLead.email,
+    bodyText: 'This is a non-deliverable historical fixture.', receivedAt: daysAgo(1),
+  } })
+  await prisma.lead.update({ where: { id: cpaLead.id }, data: { repliedAt: daysAgo(1), stage: Stage.REPLIED } })
+  await prisma.notification.create({ data: {
+    workspaceId: northwind.id, brandId: tetrcpa.id, userId: mira.id, type: 'NEW_REPLY',
+    title: 'TETRCPA reply', message: 'Historical fixture reply', href: `/leads/${cpaLead.id}`,
+    dedupeKey: 'seed-cpa-reply-notification',
+  } })
+  // Same Brand and address, different owner: allowed by the four-part key.
+  await prisma.lead.create({ data: {
+    workspaceId: northwind.id, brandId: tetragenuis.id, ownerId: ada.id,
+    firstName: 'Dana', lastName: 'Fields', company: 'Contoso Freight', email: danaRaf.email, normalizedEmail: danaRaf.normalizedEmail,
+  } })
 
   console.log('\n🎉 Seed complete.\n')
   console.log('   Sign in with:')

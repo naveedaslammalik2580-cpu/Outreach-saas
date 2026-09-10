@@ -11,6 +11,8 @@ export interface LeadReplyRow {
 
 interface CreateLeadReplyInput {
   workspaceId: string
+  /** The brand the original message was sent as. */
+  brandId: string
   leadId: string
   fromEmail: string
   subject: string | null
@@ -32,6 +34,7 @@ export async function createLeadReplyIdempotent(
       where: { providerMessageId: input.providerMessageId },
       create: {
         workspaceId: input.workspaceId,
+        brandId: input.brandId,
         leadId: input.leadId,
         fromEmail: input.fromEmail,
         subject: input.subject,
@@ -51,10 +54,16 @@ export async function createLeadReplyIdempotent(
  * Fetch all stored reply bodies for a given lead, newest first.
  * Call only after workspace and lead ownership authorization.
  */
-export async function getLeadReplies(leadId: string, workspaceId: string): Promise<LeadReplyRow[]> {
+export async function getLeadReplies(leadId: string, workspaceId: string, ownerId?: string): Promise<LeadReplyRow[]> {
   try {
+    const logs = ownerId ? await prisma.emailLog.findMany({ where: {
+      leadId, workspaceId, OR: [{ ownerId }, { ownerId: null, sentById: ownerId }],
+    }, select: { id: true } }) : []
     return await prisma.leadReply.findMany({
-      where: { leadId, workspaceId },
+      where: { leadId, workspaceId, ...(ownerId ? { OR: [
+        { emailLogId: { in: logs.map(log => log.id) } },
+        { emailLogId: null, source: 'MANUAL' as const },
+      ] } : {}) },
       orderBy: { receivedAt: 'desc' },
       select: {
         id: true,

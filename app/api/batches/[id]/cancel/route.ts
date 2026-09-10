@@ -1,7 +1,7 @@
 import type { NextRequest, NextResponse } from 'next/server'
 import { successResponse, notFoundResponse } from '@/lib/api/response'
 import { withActor, serviceError } from '@/lib/server/route'
-import { canAccessRecord } from '@/lib/server/authz'
+import { requireBrandRecordAccess } from '@/lib/server/brandAccess'
 import { loadBatch } from '@/lib/server/batches'
 import { serializeBatch } from '@/lib/server/batchSerializer'
 import { cancelBatch } from '@/lib/server/batches'
@@ -15,7 +15,7 @@ export async function POST(
 ): Promise<NextResponse> {
   return withActor(async (_req, actor) => {
     const batch = await loadBatch(params.id, actor.workspaceId)
-    if (!batch || !canAccessRecord(actor, batch)) return notFoundResponse('Batch')
+    if (!batch || !(await requireBrandRecordAccess(actor, batch, 'Batch')).ok) return notFoundResponse('Batch')
     const result = await cancelBatch(batch)
     if (!result.ok) return serviceError(result)
     return successResponse(await serializeBatch(result.value))

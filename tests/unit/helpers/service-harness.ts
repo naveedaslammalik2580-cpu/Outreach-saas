@@ -146,9 +146,12 @@ export async function seedBasics(prisma: FakePrisma, overrides: { timezone?: str
       defaultSenderAccountId: 'snd2',
     },
   })
+  await prisma.brand.create({ data: { id: 'brand1', workspaceId: 'ws1', name: 'Tetragenuis', slug: 'tetragenuis' } })
+  await prisma.brandMembership.create({ data: { workspaceId: 'ws1', userId: 'owner1', brandId: 'brand1' } })
   await prisma.senderAccount.create({
     data: {
       id: 'snd1',
+      brandId: 'brand1',
       name: 'Owner Sender',
       email: 'owner-sender@example.com',
       ownerId: 'owner1',
@@ -161,6 +164,7 @@ export async function seedBasics(prisma: FakePrisma, overrides: { timezone?: str
   await prisma.senderAccount.create({
     data: {
       id: 'snd2',
+      brandId: 'brand1',
       name: 'Admin Sender',
       email: 'admin-sender@example.com',
       ownerId: 'admin1',
@@ -173,6 +177,7 @@ export async function seedBasics(prisma: FakePrisma, overrides: { timezone?: str
   await prisma.lead.create({
     data: {
       id: 'lead1',
+      brandId: 'brand1',
       firstName: 'Lea',
       lastName: 'Dee',
       email: 'lea.dee@example.com',

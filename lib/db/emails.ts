@@ -1,5 +1,6 @@
 import { prisma } from './client'
-import { incrementDailySent } from './senderAccounts'
+import type { Actor } from '@/lib/server/authz'
+import { principalBrandAccessWithin } from '@/lib/server/brandAccess'
 import { normalizeProviderMessageId } from '@/lib/email/messageId'
 import type { CreateEmailLogInput } from './types'
 
@@ -60,19 +61,26 @@ export async function getEmailLogsByCampaign(campaignId: string) {
 // reloading from the beginning each time.
 export async function getAllEmailLogs(
   workspaceId: string,
+  brandIds: string[],
   limit = 100,
   skip = 0,
   sentById?: string,
   leadId?: string,
+  ownerId?: string,
 ) {
   try {
     return await prisma.emailLog.findMany({
       where: {
-        sentBy: { workspaceId },
+        workspaceId,
+        brandId: { in: brandIds },
         ...(sentById && { sentById }),
         ...(leadId && { leadId }),
+        ...(ownerId ? { OR: [{ ownerId }, { ownerId: null, sentById: ownerId }] } : {}),
       },
-      include: { sentBy: { select: { name: true } } },
+      include: {
+        sentBy: { select: { name: true } },
+        brand: { select: { id: true, name: true } },
+      },
       orderBy: { createdAt: 'desc' },
       take: limit,
       skip,
@@ -83,28 +91,25 @@ export async function getAllEmailLogs(
   }
 }
 
-export async function createEmailLog(data: CreateEmailLogInput) {
-  try {
-    const lead = await prisma.lead.findUnique({ where: { id: data.leadId } })
-    if (!lead) return null
-    if (lead.unsubscribed) {
-      throw new Error('Cannot send email to unsubscribed lead')
-    }
-
-    const log = await prisma.emailLog.create({ data })
-
-    if (data.senderAccountId) {
-      await incrementDailySent(data.senderAccountId)
-    }
-
-    return log
-  } catch (error) {
-    if (error instanceof Error && error.message === 'Cannot send email to unsubscribed lead') {
-      throw error
-    }
-    console.error('[emails:createEmailLog]', error)
-    return null
-  }
+export async function createEmailLog(data: CreateEmailLogInput, actor: Actor) {
+  return prisma.$transaction(async (tx) => {
+    const lead = await tx.lead.findFirst({ where: { id: data.leadId, workspaceId: actor.workspaceId } })
+    if (!lead || !await principalBrandAccessWithin(tx, actor.userId, actor.workspaceId, lead.brandId)) return null
+    const principal = await tx.user.findFirst({ where: { id: actor.userId, workspaceId: actor.workspaceId } })
+    if (!principal || (principal.role !== 'ADMIN' && lead.ownerId !== principal.id)) return null
+    if (lead.unsubscribed) throw new Error('Cannot send email to unsubscribed lead')
+    if (data.senderAccountId && !await tx.senderAccount.findFirst({
+      where: { id: data.senderAccountId, workspaceId: actor.workspaceId, brandId: lead.brandId, ownerId: lead.ownerId },
+    })) return null
+    if (data.campaignId && !await tx.campaign.findFirst({
+      where: { id: data.campaignId, workspaceId: actor.workspaceId, brandId: lead.brandId, ownerId: lead.ownerId },
+    })) return null
+    return tx.emailLog.create({ data: {
+      ...data, to: lead.email, brandId: lead.brandId, workspaceId: actor.workspaceId,
+      ownerId: lead.ownerId, sentById: lead.ownerId,
+      actingUserId: principal.id === lead.ownerId ? null : principal.id,
+    } })
+  })
 }
 
 export async function markEmailOpened(id: string) {

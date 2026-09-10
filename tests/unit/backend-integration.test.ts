@@ -323,7 +323,7 @@ test('an uncertain outcome keeps its reservation and is surfaced', async () => {
   h.provider.behaviour = 'timeout'
   const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
 
-  await dispatch.dispatchOutreach({
+  await dispatch.dispatchOutreach({ brandId: 'brand1',
     workspaceId: 'ws1',
     ownerId: 'owner1',
     leadId: 'lead1',
@@ -345,7 +345,7 @@ test('replaying an uncertain send returns the existing attempt, not a new one', 
   h.provider.behaviour = 'timeout'
   const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
 
-  const input = {
+  const input = { brandId: 'brand1',
     workspaceId: 'ws1',
     ownerId: 'owner1',
     leadId: 'lead1',

@@ -2,7 +2,7 @@ import type { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/client'
 import { successResponse, notFoundResponse } from '@/lib/api/response'
 import { withActor, serviceError } from '@/lib/server/route'
-import { canAccessRecord } from '@/lib/server/authz'
+import { requireBrandRecordAccess } from '@/lib/server/brandAccess'
 import { approveCampaign } from '@/lib/server/campaignApproval'
 
 /**
@@ -19,9 +19,9 @@ export async function POST(
   return withActor(async (_req, actor) => {
     const campaign = await prisma.campaign.findFirst({
       where: { id: params.id, workspaceId: actor.workspaceId },
-      select: { id: true, ownerId: true, workspaceId: true },
+      select: { id: true, ownerId: true, workspaceId: true, brandId: true },
     })
-    if (!campaign || !canAccessRecord(actor, campaign)) return notFoundResponse('Campaign')
+    if (!campaign || !(await requireBrandRecordAccess(actor, campaign, 'Campaign')).ok) return notFoundResponse('Campaign')
 
     const result = await approveCampaign({
       campaignId: campaign.id,

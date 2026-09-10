@@ -1,4 +1,5 @@
 'use client'
+import { useBrands } from '@/lib/context/brand-context'
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -36,6 +37,7 @@ const statusBadge = (status: string) => {
 
 const COLUMNS: Column<Record<string, unknown>>[] = [
   { key: 'name', header: 'Name' },
+  { key: 'brand', header: 'Brand' },
   { key: 'status', header: 'Status' },
   { key: 'fromEmail', header: 'From' },
   { key: 'createdAt', header: 'Created' },
@@ -58,6 +60,7 @@ function validateField(name: string, value: string): string {
 }
 
 export default function CampaignsPage() {
+  const { activeBrand, brands } = useBrands()
   const router = useRouter()
   const [page, setPage] = useState(1)
   const [modalOpen, setModalOpen] = useState(false)
@@ -72,10 +75,12 @@ export default function CampaignsPage() {
   const { data, error, isLoading, mutate } = useSWR(['campaigns', page], () => listCampaigns(page))
   const { data: sendersData } = useSWR(modalOpen ? 'campaign-senders' : null, () => listSenderAccounts(1, 100))
   const { data: templatesData } = useSWR(modalOpen ? 'campaign-templates' : null, () => listTemplates(1, 100))
-  const senderAccounts = sendersData?.data?.items ?? []
-  const templates = templatesData?.data?.items ?? []
+  const formBrandId = editingId ? data?.data?.items.find(c => c.id === editingId)?.brandId : activeBrand?.id
+  const senderAccounts = (sendersData?.data?.items ?? []).filter(sender => sender.brandId === formBrandId)
+  const templates = (templatesData?.data?.items ?? []).filter(template => template.brandId === formBrandId)
 
   const openCreate = () => {
+    if (!activeBrand) { toast.error('Select an active brand before creating a campaign'); return }
     setEditingId(null); setForm(emptyForm); setFieldErrors({}); setModalOpen(true)
   }
 
@@ -163,6 +168,7 @@ export default function CampaignsPage() {
 
   const tableRows = (data?.data?.items ?? []).map((c) => ({
     id: c.id,
+    brand: brands.find(b => b.id === c.brandId)?.name ?? c.brand?.name ?? 'Unknown brand',
     name: <span className="font-semibold text-ink">{c.name}</span>,
     status: statusBadge(c.status),
     fromEmail: <span className="text-muted font-mono text-xs">{c.fromEmail}</span>,

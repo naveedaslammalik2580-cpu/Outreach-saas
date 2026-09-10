@@ -1,8 +1,10 @@
+import { resolveActor } from '@/lib/server/authz'
+import { requireBrandRecordAccess } from '@/lib/server/brandAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
 import { prisma, deleteFollowUp } from '@/lib/db'
-import { successResponse, errorResponse, notFoundResponse, forbiddenResponse } from '@/lib/api/response'
+import { successResponse, errorResponse, notFoundResponse } from '@/lib/api/response'
 import { updateFollowUpSchema } from '@/lib/api/validation'
 
 export async function PATCH(
@@ -11,9 +13,11 @@ export async function PATCH(
 ): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
-      const existing = await prisma.followUp.findUnique({ where: { id: params.id } })
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
+      const existing = await prisma.followUp.findUnique({ where: { id: params.id }, include: { lead: true } })
       if (!existing) return notFoundResponse('Follow-up')
-      if (existing.userId !== ctx.userId) return forbiddenResponse()
+      if (!(await requireBrandRecordAccess(resolved.actor, existing.lead, 'Follow-up')).ok) return notFoundResponse('Follow-up')
 
       const body: unknown = await request.json()
       const parsed = updateFollowUpSchema.safeParse(body)
@@ -42,9 +46,11 @@ export async function DELETE(
 ): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
-      const existing = await prisma.followUp.findUnique({ where: { id: params.id } })
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
+      const existing = await prisma.followUp.findUnique({ where: { id: params.id }, include: { lead: true } })
       if (!existing) return notFoundResponse('Follow-up')
-      if (existing.userId !== ctx.userId) return forbiddenResponse()
+      if (!(await requireBrandRecordAccess(resolved.actor, existing.lead, 'Follow-up')).ok) return notFoundResponse('Follow-up')
 
       await deleteFollowUp(params.id)
       return successResponse({ deleted: true })

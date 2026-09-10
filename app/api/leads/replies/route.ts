@@ -3,6 +3,7 @@ import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
 import { getRepliesPage } from '@/lib/db'
 import { resolveActor, resolveTargetOwner } from '@/lib/server/authz'
+import { resolveBrandContext, scopedBrandIds } from '@/lib/server/brandAccess'
 import { successResponse, errorResponse } from '@/lib/api/response'
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
@@ -23,7 +24,15 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         if ('error' in target) return target.error
         ownerId = target.ownerId
       }
-      const result = await getRepliesPage(actor.workspaceId, ownerId, skip, limit, searchParams.get('handled') === 'true')
+      const brandCtx = await resolveBrandContext(actor, request.url)
+      const result = await getRepliesPage(
+        actor.workspaceId,
+        scopedBrandIds(brandCtx),
+        ownerId,
+        skip,
+        limit,
+        searchParams.get('handled') === 'true',
+      )
       if (!result) return errorResponse('Failed to fetch replies', 500)
 
       return successResponse({

@@ -4,6 +4,11 @@ import { prisma } from '@/lib/db/client'
 import { successResponse, errorResponse } from '@/lib/api/response'
 import { withActor, readJson, str, strArray, serviceError } from '@/lib/server/route'
 import { ownershipScope, resolveTargetOwner } from '@/lib/server/authz'
+import {
+  requireBrandAccess,
+  resolveBrandContext,
+  scopedBrandIds,
+} from '@/lib/server/brandAccess'
 import { createBatch } from '@/lib/server/batches'
 import { serializeBatch } from '@/lib/server/batchSerializer'
 
@@ -21,8 +26,14 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       return errorResponse('Forbidden', 403)
     }
 
+    // Brand scope and owner scope are applied together: `ownershipScope`
+    // narrows to the caller's own rows, and the brand filter narrows to the
+    // brands they may work in. An empty accessible set matches nothing.
+    const brandCtx = await resolveBrandContext(actor, req.url)
+
     const where: Prisma.OutreachBatchWhereInput = {
       ...(ownershipScope(actor) as Prisma.OutreachBatchWhereInput),
+      brandId: { in: scopedBrandIds(brandCtx) },
       ...(requestedUser ? { ownerId: requestedUser } : {}),
       ...(stateFilter && stateFilter in BatchState
         ? { state: stateFilter as BatchState }
@@ -37,6 +48,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
           recipients: { include: { steps: { orderBy: { stepNumber: 'asc' } } } },
           senderAccount: { select: { id: true, name: true, email: true, isActive: true } },
           owner: { select: { id: true, name: true, defaultSenderAccountId: true } },
+          brand: { select: { id: true, name: true, slug: true, status: true } },
         },
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * limit,
@@ -62,8 +74,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const target = await resolveTargetOwner(actor, str(body, 'ownerId'))
     if ('error' in target) return target.error
 
+    // So is brandId. An archived brand cannot start new outreach.
+    const access = await requireBrandAccess(actor, str(body, 'brandId'), { requireActive: true })
+    if (!access.ok) return access.error
+
     const result = await createBatch({
       workspaceId: actor.workspaceId,
+      brandId: access.value.id,
       ownerId: target.ownerId,
       createdById: actor.userId,
       name: str(body, 'name') ?? '',

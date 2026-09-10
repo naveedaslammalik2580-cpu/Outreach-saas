@@ -19,7 +19,7 @@
     "db:migrate:status": "node scripts/require-capability.cjs DATABASE_OPERATIONS_ENABLED && prisma migrate status",
     "db:seed": "node scripts/require-capability.cjs DATABASE_OPERATIONS_ENABLED && node scripts/require-capability.cjs ALLOW_DATABASE_SEED && prisma db seed",
     "postinstall": "prisma generate",
-    "test:unit": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --require ./tests/unit/register-aliases.cjs --test \".test-build/tests/unit/*.test.js\""
+    "test:unit": "node -e \"require('fs').rmSync('.test-build',{recursive:true,force:true})\" && node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --require ./tests/unit/register-aliases.cjs --test \".test-build/tests/unit/*.test.js\""
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",

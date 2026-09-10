@@ -49,6 +49,9 @@ CREATE TYPE "EmailStatus" AS ENUM ('SCHEDULED', 'SENT', 'OPENED', 'REPLIED', 'CL
 CREATE TYPE "WarmupStatus" AS ENUM ('COLD', 'WARMING', 'WARM');
 
 -- CreateEnum
+CREATE TYPE "BrandStatus" AS ENUM ('ACTIVE', 'ARCHIVED');
+
+-- CreateEnum
 CREATE TYPE "LeadQualification" AS ENUM ('NOT_ASSESSED', 'QUALIFIED', 'NOT_QUALIFIED');
 
 -- CreateEnum
@@ -106,6 +109,32 @@ CREATE TABLE "User" (
 );
 
 -- CreateTable
+CREATE TABLE "Brand" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "slug" TEXT NOT NULL,
+    "status" "BrandStatus" NOT NULL DEFAULT 'ACTIVE',
+    "logoUrl" TEXT,
+    "websiteUrl" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Brand_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "BrandMembership" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "brandId" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "BrandMembership_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "SenderAccount" (
     "id" TEXT NOT NULL,
     "email" TEXT NOT NULL,
@@ -116,6 +145,7 @@ CREATE TABLE "SenderAccount" (
     "isActive" BOOLEAN NOT NULL DEFAULT true,
     "ownerId" TEXT NOT NULL,
     "workspaceId" TEXT NOT NULL,
+    "brandId" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -131,6 +161,7 @@ CREATE TABLE "EmailTemplate" (
     "variables" TEXT[],
     "ownerId" TEXT NOT NULL,
     "workspaceId" TEXT NOT NULL,
+    "brandId" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -163,6 +194,7 @@ CREATE TABLE "Lead" (
     "qualification" "LeadQualification" NOT NULL DEFAULT 'NOT_ASSESSED',
     "ownerId" TEXT NOT NULL,
     "workspaceId" TEXT NOT NULL,
+    "brandId" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -184,9 +216,12 @@ CREATE TABLE "Campaign" (
     "replied" INTEGER NOT NULL DEFAULT 0,
     "bounced" INTEGER NOT NULL DEFAULT 0,
     "senderAccountId" TEXT,
+    "senderBrandId" TEXT,
     "templateId" TEXT,
+    "templateBrandId" TEXT,
     "ownerId" TEXT NOT NULL,
     "workspaceId" TEXT NOT NULL,
+    "brandId" TEXT NOT NULL,
     "approvedAt" TIMESTAMP(3),
     "approvedById" TEXT,
     "approvedSnapshot" TEXT,
@@ -199,6 +234,7 @@ CREATE TABLE "Campaign" (
 -- CreateTable
 CREATE TABLE "CampaignLead" (
     "id" TEXT NOT NULL,
+    "brandId" TEXT NOT NULL,
     "campaignId" TEXT NOT NULL,
     "leadId" TEXT NOT NULL,
     "status" "CampaignLeadStatus" NOT NULL DEFAULT 'PENDING',
@@ -220,6 +256,7 @@ CREATE TABLE "EmailLog" (
     "clickedAt" TIMESTAMP(3),
     "bouncedAt" TIMESTAMP(3),
     "scheduledAt" TIMESTAMP(3),
+    "brandId" TEXT NOT NULL,
     "leadId" TEXT NOT NULL,
     "campaignId" TEXT,
     "sentById" TEXT NOT NULL,
@@ -262,6 +299,7 @@ CREATE TABLE "FollowUp" (
     "note" TEXT,
     "done" BOOLEAN NOT NULL DEFAULT false,
     "completedAt" TIMESTAMP(3),
+    "brandId" TEXT NOT NULL,
     "leadId" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
     "sequenceId" TEXT,
@@ -278,6 +316,7 @@ CREATE TABLE "ActivityLog" (
     "userId" TEXT NOT NULL,
     "workspaceId" TEXT NOT NULL,
     "leadId" TEXT,
+    "brandId" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "ActivityLog_pkey" PRIMARY KEY ("id")
@@ -338,6 +377,7 @@ CREATE TABLE "EmailSuppression" (
     "email" TEXT NOT NULL,
     "reason" TEXT NOT NULL,
     "workspaceId" TEXT NOT NULL,
+    "sourceBrandId" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "EmailSuppression_pkey" PRIMARY KEY ("id")
@@ -347,6 +387,7 @@ CREATE TABLE "EmailSuppression" (
 CREATE TABLE "LeadReply" (
     "id" TEXT NOT NULL,
     "workspaceId" TEXT NOT NULL,
+    "brandId" TEXT NOT NULL,
     "leadId" TEXT NOT NULL,
     "fromEmail" TEXT NOT NULL,
     "subject" TEXT,
@@ -407,7 +448,9 @@ CREATE TABLE "OutreachBatch" (
     "workspaceId" TEXT NOT NULL,
     "ownerId" TEXT NOT NULL,
     "createdById" TEXT NOT NULL,
+    "brandId" TEXT NOT NULL,
     "senderAccountId" TEXT,
+    "senderBrandId" TEXT,
     "scheduledAt" TIMESTAMP(3),
     "approvalVersion" INTEGER NOT NULL DEFAULT 0,
     "approvedAt" TIMESTAMP(3),
@@ -451,6 +494,7 @@ CREATE TABLE "BatchApproval" (
 -- CreateTable
 CREATE TABLE "BatchRecipient" (
     "id" TEXT NOT NULL,
+    "brandId" TEXT NOT NULL,
     "batchId" TEXT NOT NULL,
     "leadId" TEXT NOT NULL,
     "leadEmail" TEXT NOT NULL,
@@ -466,6 +510,7 @@ CREATE TABLE "BatchRecipient" (
 -- CreateTable
 CREATE TABLE "BatchRecipientStep" (
     "id" TEXT NOT NULL,
+    "brandId" TEXT NOT NULL,
     "recipientId" TEXT NOT NULL,
     "stepNumber" INTEGER NOT NULL,
     "state" "RecipientStepState" NOT NULL DEFAULT 'PENDING',
@@ -484,6 +529,7 @@ CREATE TABLE "SendWorkItem" (
     "id" TEXT NOT NULL,
     "workspaceId" TEXT NOT NULL,
     "ownerId" TEXT NOT NULL,
+    "brandId" TEXT NOT NULL,
     "leadId" TEXT NOT NULL,
     "senderAccountId" TEXT,
     "batchId" TEXT,
@@ -533,6 +579,7 @@ CREATE TABLE "Notification" (
     "title" TEXT NOT NULL,
     "message" TEXT NOT NULL,
     "href" TEXT,
+    "brandId" TEXT,
     "actorId" TEXT,
     "actorName" TEXT,
     "read" BOOLEAN NOT NULL DEFAULT false,
@@ -548,6 +595,7 @@ CREATE TABLE "LeadImportPreview" (
     "id" TEXT NOT NULL,
     "workspaceId" TEXT NOT NULL,
     "createdById" TEXT NOT NULL,
+    "brandId" TEXT NOT NULL,
     "targetOwnerId" TEXT NOT NULL,
     "fileName" TEXT NOT NULL,
     "worksheetName" TEXT NOT NULL,
@@ -576,6 +624,33 @@ CREATE INDEX "User_workspaceId_idx" ON "User"("workspaceId");
 CREATE UNIQUE INDEX "User_id_workspaceId_key" ON "User"("id", "workspaceId");
 
 -- CreateIndex
+CREATE INDEX "Brand_workspaceId_idx" ON "Brand"("workspaceId");
+
+-- CreateIndex
+CREATE INDEX "Brand_workspaceId_status_idx" ON "Brand"("workspaceId", "status");
+
+-- CreateIndex
+CREATE INDEX "Brand_workspaceId_name_idx" ON "Brand"("workspaceId", "name");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Brand_workspaceId_slug_key" ON "Brand"("workspaceId", "slug");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Brand_id_workspaceId_key" ON "Brand"("id", "workspaceId");
+
+-- CreateIndex
+CREATE INDEX "BrandMembership_userId_idx" ON "BrandMembership"("userId");
+
+-- CreateIndex
+CREATE INDEX "BrandMembership_brandId_idx" ON "BrandMembership"("brandId");
+
+-- CreateIndex
+CREATE INDEX "BrandMembership_workspaceId_userId_idx" ON "BrandMembership"("workspaceId", "userId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "BrandMembership_brandId_userId_key" ON "BrandMembership"("brandId", "userId");
+
+-- CreateIndex
 CREATE INDEX "SenderAccount_ownerId_idx" ON "SenderAccount"("ownerId");
 
 -- CreateIndex
@@ -585,16 +660,37 @@ CREATE INDEX "SenderAccount_workspaceId_idx" ON "SenderAccount"("workspaceId");
 CREATE INDEX "SenderAccount_workspaceId_isActive_idx" ON "SenderAccount"("workspaceId", "isActive");
 
 -- CreateIndex
+CREATE INDEX "SenderAccount_brandId_idx" ON "SenderAccount"("brandId");
+
+-- CreateIndex
+CREATE INDEX "SenderAccount_brandId_isActive_idx" ON "SenderAccount"("brandId", "isActive");
+
+-- CreateIndex
+CREATE INDEX "SenderAccount_brandId_ownerId_idx" ON "SenderAccount"("brandId", "ownerId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "SenderAccount_workspaceId_email_key" ON "SenderAccount"("workspaceId", "email");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "SenderAccount_id_workspaceId_key" ON "SenderAccount"("id", "workspaceId");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "SenderAccount_id_brandId_key" ON "SenderAccount"("id", "brandId");
+
+-- CreateIndex
 CREATE INDEX "EmailTemplate_ownerId_idx" ON "EmailTemplate"("ownerId");
 
 -- CreateIndex
 CREATE INDEX "EmailTemplate_workspaceId_idx" ON "EmailTemplate"("workspaceId");
+
+-- CreateIndex
+CREATE INDEX "EmailTemplate_brandId_idx" ON "EmailTemplate"("brandId");
+
+-- CreateIndex
+CREATE INDEX "EmailTemplate_brandId_ownerId_idx" ON "EmailTemplate"("brandId", "ownerId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "EmailTemplate_id_brandId_key" ON "EmailTemplate"("id", "brandId");
 
 -- CreateIndex
 CREATE INDEX "Lead_ownerId_idx" ON "Lead"("ownerId");
@@ -630,10 +726,28 @@ CREATE INDEX "Lead_workspaceId_ownerId_createdAt_idx" ON "Lead"("workspaceId", "
 CREATE INDEX "Lead_workspaceId_replyHandled_repliedAt_idx" ON "Lead"("workspaceId", "replyHandled", "repliedAt");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Lead_workspaceId_ownerId_normalizedEmail_key" ON "Lead"("workspaceId", "ownerId", "normalizedEmail");
+CREATE INDEX "Lead_brandId_idx" ON "Lead"("brandId");
+
+-- CreateIndex
+CREATE INDEX "Lead_brandId_ownerId_createdAt_idx" ON "Lead"("brandId", "ownerId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "Lead_brandId_normalizedEmail_idx" ON "Lead"("brandId", "normalizedEmail");
+
+-- CreateIndex
+CREATE INDEX "Lead_brandId_stage_idx" ON "Lead"("brandId", "stage");
+
+-- CreateIndex
+CREATE INDEX "Lead_brandId_replyHandled_repliedAt_idx" ON "Lead"("brandId", "replyHandled", "repliedAt");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Lead_workspaceId_brandId_ownerId_normalizedEmail_key" ON "Lead"("workspaceId", "brandId", "ownerId", "normalizedEmail");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "Lead_id_workspaceId_key" ON "Lead"("id", "workspaceId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Lead_id_brandId_key" ON "Lead"("id", "brandId");
 
 -- CreateIndex
 CREATE INDEX "Campaign_ownerId_idx" ON "Campaign"("ownerId");
@@ -654,10 +768,25 @@ CREATE INDEX "Campaign_senderAccountId_idx" ON "Campaign"("senderAccountId");
 CREATE INDEX "Campaign_templateId_idx" ON "Campaign"("templateId");
 
 -- CreateIndex
+CREATE INDEX "Campaign_brandId_idx" ON "Campaign"("brandId");
+
+-- CreateIndex
+CREATE INDEX "Campaign_brandId_status_idx" ON "Campaign"("brandId", "status");
+
+-- CreateIndex
+CREATE INDEX "Campaign_brandId_ownerId_createdAt_idx" ON "Campaign"("brandId", "ownerId", "createdAt");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Campaign_id_brandId_key" ON "Campaign"("id", "brandId");
+
+-- CreateIndex
 CREATE INDEX "CampaignLead_campaignId_idx" ON "CampaignLead"("campaignId");
 
 -- CreateIndex
 CREATE INDEX "CampaignLead_leadId_idx" ON "CampaignLead"("leadId");
+
+-- CreateIndex
+CREATE INDEX "CampaignLead_brandId_idx" ON "CampaignLead"("brandId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "CampaignLead_campaignId_leadId_key" ON "CampaignLead"("campaignId", "leadId");
@@ -717,6 +846,18 @@ CREATE INDEX "EmailLog_workspaceId_sentById_createdAt_idx" ON "EmailLog"("worksp
 CREATE INDEX "EmailLog_inReplyToEmailLogId_idx" ON "EmailLog"("inReplyToEmailLogId");
 
 -- CreateIndex
+CREATE INDEX "EmailLog_brandId_idx" ON "EmailLog"("brandId");
+
+-- CreateIndex
+CREATE INDEX "EmailLog_brandId_createdAt_idx" ON "EmailLog"("brandId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "EmailLog_brandId_sentById_createdAt_idx" ON "EmailLog"("brandId", "sentById", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "EmailLog_brandId_outcome_uncertainAt_idx" ON "EmailLog"("brandId", "outcome", "uncertainAt");
+
+-- CreateIndex
 CREATE INDEX "FollowUpSequence_campaignId_idx" ON "FollowUpSequence"("campaignId");
 
 -- CreateIndex
@@ -744,6 +885,12 @@ CREATE INDEX "FollowUp_sequenceId_idx" ON "FollowUp"("sequenceId");
 CREATE INDEX "FollowUp_userId_done_scheduledAt_idx" ON "FollowUp"("userId", "done", "scheduledAt");
 
 -- CreateIndex
+CREATE INDEX "FollowUp_brandId_idx" ON "FollowUp"("brandId");
+
+-- CreateIndex
+CREATE INDEX "FollowUp_brandId_done_scheduledAt_idx" ON "FollowUp"("brandId", "done", "scheduledAt");
+
+-- CreateIndex
 CREATE INDEX "ActivityLog_leadId_idx" ON "ActivityLog"("leadId");
 
 -- CreateIndex
@@ -757,6 +904,9 @@ CREATE INDEX "ActivityLog_createdAt_idx" ON "ActivityLog"("createdAt");
 
 -- CreateIndex
 CREATE INDEX "ActivityLog_workspaceId_createdAt_idx" ON "ActivityLog"("workspaceId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "ActivityLog_brandId_createdAt_idx" ON "ActivityLog"("brandId", "createdAt");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "RefreshToken_token_key" ON "RefreshToken"("token");
@@ -798,6 +948,9 @@ CREATE INDEX "EmailSuppression_workspaceId_idx" ON "EmailSuppression"("workspace
 CREATE INDEX "EmailSuppression_email_idx" ON "EmailSuppression"("email");
 
 -- CreateIndex
+CREATE INDEX "EmailSuppression_sourceBrandId_idx" ON "EmailSuppression"("sourceBrandId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "EmailSuppression_workspaceId_email_key" ON "EmailSuppression"("workspaceId", "email");
 
 -- CreateIndex
@@ -817,6 +970,12 @@ CREATE INDEX "LeadReply_source_idx" ON "LeadReply"("source");
 
 -- CreateIndex
 CREATE INDEX "LeadReply_leadId_idx" ON "LeadReply"("leadId");
+
+-- CreateIndex
+CREATE INDEX "LeadReply_brandId_idx" ON "LeadReply"("brandId");
+
+-- CreateIndex
+CREATE INDEX "LeadReply_brandId_handled_receivedAt_idx" ON "LeadReply"("brandId", "handled", "receivedAt");
 
 -- CreateIndex
 CREATE INDEX "WebhookLog_processed_idx" ON "WebhookLog"("processed");
@@ -849,6 +1008,18 @@ CREATE INDEX "OutreachBatch_ownerId_idx" ON "OutreachBatch"("ownerId");
 CREATE INDEX "OutreachBatch_workspaceId_scheduledAt_idx" ON "OutreachBatch"("workspaceId", "scheduledAt");
 
 -- CreateIndex
+CREATE INDEX "OutreachBatch_brandId_idx" ON "OutreachBatch"("brandId");
+
+-- CreateIndex
+CREATE INDEX "OutreachBatch_brandId_state_idx" ON "OutreachBatch"("brandId", "state");
+
+-- CreateIndex
+CREATE INDEX "OutreachBatch_senderAccountId_idx" ON "OutreachBatch"("senderAccountId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "OutreachBatch_id_brandId_key" ON "OutreachBatch"("id", "brandId");
+
+-- CreateIndex
 CREATE INDEX "BatchStep_batchId_idx" ON "BatchStep"("batchId");
 
 -- CreateIndex
@@ -870,7 +1041,13 @@ CREATE INDEX "BatchRecipient_batchId_idx" ON "BatchRecipient"("batchId");
 CREATE INDEX "BatchRecipient_leadId_idx" ON "BatchRecipient"("leadId");
 
 -- CreateIndex
+CREATE INDEX "BatchRecipient_brandId_idx" ON "BatchRecipient"("brandId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "BatchRecipient_batchId_leadId_key" ON "BatchRecipient"("batchId", "leadId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "BatchRecipient_id_brandId_key" ON "BatchRecipient"("id", "brandId");
 
 -- CreateIndex
 CREATE INDEX "BatchRecipientStep_recipientId_state_idx" ON "BatchRecipientStep"("recipientId", "state");
@@ -880,6 +1057,9 @@ CREATE INDEX "BatchRecipientStep_state_dueAt_idx" ON "BatchRecipientStep"("state
 
 -- CreateIndex
 CREATE INDEX "BatchRecipientStep_emailLogId_idx" ON "BatchRecipientStep"("emailLogId");
+
+-- CreateIndex
+CREATE INDEX "BatchRecipientStep_brandId_idx" ON "BatchRecipientStep"("brandId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "BatchRecipientStep_recipientId_stepNumber_key" ON "BatchRecipientStep"("recipientId", "stepNumber");
@@ -909,6 +1089,12 @@ CREATE INDEX "SendWorkItem_senderAccountId_idx" ON "SendWorkItem"("senderAccount
 CREATE INDEX "SendWorkItem_emailLogId_idx" ON "SendWorkItem"("emailLogId");
 
 -- CreateIndex
+CREATE INDEX "SendWorkItem_brandId_idx" ON "SendWorkItem"("brandId");
+
+-- CreateIndex
+CREATE INDEX "SendWorkItem_brandId_state_idx" ON "SendWorkItem"("brandId", "state");
+
+-- CreateIndex
 CREATE INDEX "SenderDayUsage_workspaceId_day_idx" ON "SenderDayUsage"("workspaceId", "day");
 
 -- CreateIndex
@@ -930,6 +1116,12 @@ CREATE INDEX "Notification_workspaceId_createdAt_idx" ON "Notification"("workspa
 CREATE INDEX "Notification_userId_createdAt_idx" ON "Notification"("userId", "createdAt");
 
 -- CreateIndex
+CREATE INDEX "Notification_userId_brandId_createdAt_idx" ON "Notification"("userId", "brandId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "Notification_brandId_idx" ON "Notification"("brandId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "Notification_userId_dedupeKey_key" ON "Notification"("userId", "dedupeKey");
 
 -- CreateIndex
@@ -938,11 +1130,26 @@ CREATE INDEX "LeadImportPreview_workspaceId_createdById_idx" ON "LeadImportPrevi
 -- CreateIndex
 CREATE INDEX "LeadImportPreview_expiresAt_idx" ON "LeadImportPreview"("expiresAt");
 
+-- CreateIndex
+CREATE INDEX "LeadImportPreview_brandId_idx" ON "LeadImportPreview"("brandId");
+
 -- AddForeignKey
 ALTER TABLE "User" ADD CONSTRAINT "User_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "User" ADD CONSTRAINT "User_defaultSenderAccountId_fkey" FOREIGN KEY ("defaultSenderAccountId") REFERENCES "SenderAccount"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Brand" ADD CONSTRAINT "Brand_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "BrandMembership" ADD CONSTRAINT "BrandMembership_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "BrandMembership" ADD CONSTRAINT "BrandMembership_brandId_workspaceId_fkey" FOREIGN KEY ("brandId", "workspaceId") REFERENCES "Brand"("id", "workspaceId") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "BrandMembership" ADD CONSTRAINT "BrandMembership_userId_workspaceId_fkey" FOREIGN KEY ("userId", "workspaceId") REFERENCES "User"("id", "workspaceId") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "SenderAccount" ADD CONSTRAINT "SenderAccount_ownerId_workspaceId_fkey" FOREIGN KEY ("ownerId", "workspaceId") REFERENCES "User"("id", "workspaceId") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -951,10 +1158,16 @@ ALTER TABLE "SenderAccount" ADD CONSTRAINT "SenderAccount_ownerId_workspaceId_fk
 ALTER TABLE "SenderAccount" ADD CONSTRAINT "SenderAccount_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "SenderAccount" ADD CONSTRAINT "SenderAccount_brandId_workspaceId_fkey" FOREIGN KEY ("brandId", "workspaceId") REFERENCES "Brand"("id", "workspaceId") ON DELETE NO ACTION ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "EmailTemplate" ADD CONSTRAINT "EmailTemplate_ownerId_workspaceId_fkey" FOREIGN KEY ("ownerId", "workspaceId") REFERENCES "User"("id", "workspaceId") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "EmailTemplate" ADD CONSTRAINT "EmailTemplate_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "EmailTemplate" ADD CONSTRAINT "EmailTemplate_brandId_workspaceId_fkey" FOREIGN KEY ("brandId", "workspaceId") REFERENCES "Brand"("id", "workspaceId") ON DELETE NO ACTION ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Lead" ADD CONSTRAINT "Lead_ownerId_workspaceId_fkey" FOREIGN KEY ("ownerId", "workspaceId") REFERENCES "User"("id", "workspaceId") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -963,10 +1176,13 @@ ALTER TABLE "Lead" ADD CONSTRAINT "Lead_ownerId_workspaceId_fkey" FOREIGN KEY ("
 ALTER TABLE "Lead" ADD CONSTRAINT "Lead_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "Campaign" ADD CONSTRAINT "Campaign_senderAccountId_fkey" FOREIGN KEY ("senderAccountId") REFERENCES "SenderAccount"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "Lead" ADD CONSTRAINT "Lead_brandId_workspaceId_fkey" FOREIGN KEY ("brandId", "workspaceId") REFERENCES "Brand"("id", "workspaceId") ON DELETE NO ACTION ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "Campaign" ADD CONSTRAINT "Campaign_templateId_fkey" FOREIGN KEY ("templateId") REFERENCES "EmailTemplate"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "Campaign" ADD CONSTRAINT "Campaign_senderAccountId_senderBrandId_fkey" FOREIGN KEY ("senderAccountId", "senderBrandId") REFERENCES "SenderAccount"("id", "brandId") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Campaign" ADD CONSTRAINT "Campaign_templateId_templateBrandId_fkey" FOREIGN KEY ("templateId", "templateBrandId") REFERENCES "EmailTemplate"("id", "brandId") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Campaign" ADD CONSTRAINT "Campaign_ownerId_workspaceId_fkey" FOREIGN KEY ("ownerId", "workspaceId") REFERENCES "User"("id", "workspaceId") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -975,13 +1191,28 @@ ALTER TABLE "Campaign" ADD CONSTRAINT "Campaign_ownerId_workspaceId_fkey" FOREIG
 ALTER TABLE "Campaign" ADD CONSTRAINT "Campaign_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "CampaignLead" ADD CONSTRAINT "CampaignLead_campaignId_fkey" FOREIGN KEY ("campaignId") REFERENCES "Campaign"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "Campaign" ADD CONSTRAINT "Campaign_brandId_workspaceId_fkey" FOREIGN KEY ("brandId", "workspaceId") REFERENCES "Brand"("id", "workspaceId") ON DELETE NO ACTION ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "CampaignLead" ADD CONSTRAINT "CampaignLead_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES "Lead"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "Campaign" ADD CONSTRAINT "Campaign_senderBrandId_fkey" FOREIGN KEY ("senderBrandId") REFERENCES "Brand"("id") ON DELETE NO ACTION ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "EmailLog" ADD CONSTRAINT "EmailLog_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES "Lead"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "Campaign" ADD CONSTRAINT "Campaign_templateBrandId_fkey" FOREIGN KEY ("templateBrandId") REFERENCES "Brand"("id") ON DELETE NO ACTION ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "CampaignLead" ADD CONSTRAINT "CampaignLead_brandId_fkey" FOREIGN KEY ("brandId") REFERENCES "Brand"("id") ON DELETE NO ACTION ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "CampaignLead" ADD CONSTRAINT "CampaignLead_campaignId_brandId_fkey" FOREIGN KEY ("campaignId", "brandId") REFERENCES "Campaign"("id", "brandId") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "CampaignLead" ADD CONSTRAINT "CampaignLead_leadId_brandId_fkey" FOREIGN KEY ("leadId", "brandId") REFERENCES "Lead"("id", "brandId") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "EmailLog" ADD CONSTRAINT "EmailLog_brandId_fkey" FOREIGN KEY ("brandId") REFERENCES "Brand"("id") ON DELETE NO ACTION ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "EmailLog" ADD CONSTRAINT "EmailLog_leadId_brandId_fkey" FOREIGN KEY ("leadId", "brandId") REFERENCES "Lead"("id", "brandId") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "EmailLog" ADD CONSTRAINT "EmailLog_campaignId_fkey" FOREIGN KEY ("campaignId") REFERENCES "Campaign"("id") ON DELETE SET NULL ON UPDATE CASCADE;
@@ -1011,7 +1242,10 @@ ALTER TABLE "EmailLog" ADD CONSTRAINT "EmailLog_senderAccountId_fkey" FOREIGN KE
 ALTER TABLE "FollowUpSequence" ADD CONSTRAINT "FollowUpSequence_campaignId_fkey" FOREIGN KEY ("campaignId") REFERENCES "Campaign"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "FollowUp" ADD CONSTRAINT "FollowUp_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES "Lead"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "FollowUp" ADD CONSTRAINT "FollowUp_brandId_fkey" FOREIGN KEY ("brandId") REFERENCES "Brand"("id") ON DELETE NO ACTION ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "FollowUp" ADD CONSTRAINT "FollowUp_leadId_brandId_fkey" FOREIGN KEY ("leadId", "brandId") REFERENCES "Lead"("id", "brandId") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "FollowUp" ADD CONSTRAINT "FollowUp_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -1029,6 +1263,9 @@ ALTER TABLE "ActivityLog" ADD CONSTRAINT "ActivityLog_workspaceId_fkey" FOREIGN 
 ALTER TABLE "ActivityLog" ADD CONSTRAINT "ActivityLog_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES "Lead"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "ActivityLog" ADD CONSTRAINT "ActivityLog_brandId_fkey" FOREIGN KEY ("brandId") REFERENCES "Brand"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "RefreshToken" ADD CONSTRAINT "RefreshToken_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -1041,10 +1278,16 @@ ALTER TABLE "EmailDeadLetter" ADD CONSTRAINT "EmailDeadLetter_emailLogId_fkey" F
 ALTER TABLE "EmailSuppression" ADD CONSTRAINT "EmailSuppression_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "EmailSuppression" ADD CONSTRAINT "EmailSuppression_sourceBrandId_fkey" FOREIGN KEY ("sourceBrandId") REFERENCES "Brand"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "LeadReply" ADD CONSTRAINT "LeadReply_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "LeadReply" ADD CONSTRAINT "LeadReply_leadId_workspaceId_fkey" FOREIGN KEY ("leadId", "workspaceId") REFERENCES "Lead"("id", "workspaceId") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "LeadReply" ADD CONSTRAINT "LeadReply_brandId_workspaceId_fkey" FOREIGN KEY ("brandId", "workspaceId") REFERENCES "Brand"("id", "workspaceId") ON DELETE NO ACTION ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "LeadReply" ADD CONSTRAINT "LeadReply_leadId_brandId_fkey" FOREIGN KEY ("leadId", "brandId") REFERENCES "Lead"("id", "brandId") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "LeadReply" ADD CONSTRAINT "LeadReply_emailLogId_fkey" FOREIGN KEY ("emailLogId") REFERENCES "EmailLog"("id") ON DELETE SET NULL ON UPDATE CASCADE;
@@ -1062,7 +1305,13 @@ ALTER TABLE "OutreachBatch" ADD CONSTRAINT "OutreachBatch_ownerId_workspaceId_fk
 ALTER TABLE "OutreachBatch" ADD CONSTRAINT "OutreachBatch_createdById_workspaceId_fkey" FOREIGN KEY ("createdById", "workspaceId") REFERENCES "User"("id", "workspaceId") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "OutreachBatch" ADD CONSTRAINT "OutreachBatch_senderAccountId_fkey" FOREIGN KEY ("senderAccountId") REFERENCES "SenderAccount"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "OutreachBatch" ADD CONSTRAINT "OutreachBatch_brandId_workspaceId_fkey" FOREIGN KEY ("brandId", "workspaceId") REFERENCES "Brand"("id", "workspaceId") ON DELETE NO ACTION ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "OutreachBatch" ADD CONSTRAINT "OutreachBatch_senderBrandId_fkey" FOREIGN KEY ("senderBrandId") REFERENCES "Brand"("id") ON DELETE NO ACTION ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "OutreachBatch" ADD CONSTRAINT "OutreachBatch_senderAccountId_senderBrandId_fkey" FOREIGN KEY ("senderAccountId", "senderBrandId") REFERENCES "SenderAccount"("id", "brandId") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "BatchStep" ADD CONSTRAINT "BatchStep_batchId_fkey" FOREIGN KEY ("batchId") REFERENCES "OutreachBatch"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -1074,13 +1323,19 @@ ALTER TABLE "BatchApproval" ADD CONSTRAINT "BatchApproval_batchId_fkey" FOREIGN 
 ALTER TABLE "BatchApproval" ADD CONSTRAINT "BatchApproval_approvedById_fkey" FOREIGN KEY ("approvedById") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "BatchRecipient" ADD CONSTRAINT "BatchRecipient_batchId_fkey" FOREIGN KEY ("batchId") REFERENCES "OutreachBatch"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "BatchRecipient" ADD CONSTRAINT "BatchRecipient_brandId_fkey" FOREIGN KEY ("brandId") REFERENCES "Brand"("id") ON DELETE NO ACTION ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "BatchRecipient" ADD CONSTRAINT "BatchRecipient_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES "Lead"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "BatchRecipient" ADD CONSTRAINT "BatchRecipient_batchId_brandId_fkey" FOREIGN KEY ("batchId", "brandId") REFERENCES "OutreachBatch"("id", "brandId") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "BatchRecipientStep" ADD CONSTRAINT "BatchRecipientStep_recipientId_fkey" FOREIGN KEY ("recipientId") REFERENCES "BatchRecipient"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "BatchRecipient" ADD CONSTRAINT "BatchRecipient_leadId_brandId_fkey" FOREIGN KEY ("leadId", "brandId") REFERENCES "Lead"("id", "brandId") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "BatchRecipientStep" ADD CONSTRAINT "BatchRecipientStep_brandId_fkey" FOREIGN KEY ("brandId") REFERENCES "Brand"("id") ON DELETE NO ACTION ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "BatchRecipientStep" ADD CONSTRAINT "BatchRecipientStep_recipientId_brandId_fkey" FOREIGN KEY ("recipientId", "brandId") REFERENCES "BatchRecipient"("id", "brandId") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "BatchRecipientStep" ADD CONSTRAINT "BatchRecipientStep_emailLogId_fkey" FOREIGN KEY ("emailLogId") REFERENCES "EmailLog"("id") ON DELETE SET NULL ON UPDATE CASCADE;
@@ -1092,13 +1347,16 @@ ALTER TABLE "SendWorkItem" ADD CONSTRAINT "SendWorkItem_workspaceId_fkey" FOREIG
 ALTER TABLE "SendWorkItem" ADD CONSTRAINT "SendWorkItem_ownerId_workspaceId_fkey" FOREIGN KEY ("ownerId", "workspaceId") REFERENCES "User"("id", "workspaceId") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "SendWorkItem" ADD CONSTRAINT "SendWorkItem_leadId_workspaceId_fkey" FOREIGN KEY ("leadId", "workspaceId") REFERENCES "Lead"("id", "workspaceId") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "SendWorkItem" ADD CONSTRAINT "SendWorkItem_brandId_workspaceId_fkey" FOREIGN KEY ("brandId", "workspaceId") REFERENCES "Brand"("id", "workspaceId") ON DELETE NO ACTION ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "SendWorkItem" ADD CONSTRAINT "SendWorkItem_leadId_brandId_fkey" FOREIGN KEY ("leadId", "brandId") REFERENCES "Lead"("id", "brandId") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "SendWorkItem" ADD CONSTRAINT "SendWorkItem_senderAccountId_fkey" FOREIGN KEY ("senderAccountId") REFERENCES "SenderAccount"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "SendWorkItem" ADD CONSTRAINT "SendWorkItem_batchId_fkey" FOREIGN KEY ("batchId") REFERENCES "OutreachBatch"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "SendWorkItem" ADD CONSTRAINT "SendWorkItem_batchId_brandId_fkey" FOREIGN KEY ("batchId", "brandId") REFERENCES "OutreachBatch"("id", "brandId") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "SendWorkItem" ADD CONSTRAINT "SendWorkItem_emailLogId_fkey" FOREIGN KEY ("emailLogId") REFERENCES "EmailLog"("id") ON DELETE SET NULL ON UPDATE CASCADE;
@@ -1119,12 +1377,18 @@ ALTER TABLE "Notification" ADD CONSTRAINT "Notification_workspaceId_fkey" FOREIG
 ALTER TABLE "Notification" ADD CONSTRAINT "Notification_userId_workspaceId_fkey" FOREIGN KEY ("userId", "workspaceId") REFERENCES "User"("id", "workspaceId") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "Notification" ADD CONSTRAINT "Notification_brandId_fkey" FOREIGN KEY ("brandId") REFERENCES "Brand"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "LeadImportPreview" ADD CONSTRAINT "LeadImportPreview_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "LeadImportPreview" ADD CONSTRAINT "LeadImportPreview_createdById_workspaceId_fkey" FOREIGN KEY ("createdById", "workspaceId") REFERENCES "User"("id", "workspaceId") ON DELETE CASCADE ON UPDATE CASCADE;
 
--- ═══════════════════════════════════════════════════════════════════════════
+-- AddForeignKey
+ALTER TABLE "LeadImportPreview" ADD CONSTRAINT "LeadImportPreview_brandId_workspaceId_fkey" FOREIGN KEY ("brandId", "workspaceId") REFERENCES "Brand"("id", "workspaceId") ON DELETE NO ACTION ON UPDATE CASCADE;
+
+
 -- Part 2 — hand-written integrity constraints
 -- ═══════════════════════════════════════════════════════════════════════════
 --
@@ -1326,3 +1590,19 @@ ALTER TABLE "Workspace"
 
 ALTER TABLE "User"
   ADD CONSTRAINT "User_sessionVersion_nonnegative" CHECK ("sessionVersion" >= 0);
+
+-- Brand identity and nullable composite-pointer mirrors.
+ALTER TABLE "Brand"
+  ADD CONSTRAINT "Brand_name_trimmed_present" CHECK (length("name") > 0 AND "name" = btrim("name")),
+  ADD CONSTRAINT "Brand_slug_normalized" CHECK ("slug" ~ '^[a-z0-9]+(-[a-z0-9]+)*$');
+ALTER TABLE "Campaign"
+  ADD CONSTRAINT "Campaign_sender_brand_consistent" CHECK (
+    ("senderAccountId" IS NULL AND "senderBrandId" IS NULL) OR
+    ("senderAccountId" IS NOT NULL AND "senderBrandId" IS NOT NULL AND "senderBrandId" = "brandId")),
+  ADD CONSTRAINT "Campaign_template_brand_consistent" CHECK (
+    ("templateId" IS NULL AND "templateBrandId" IS NULL) OR
+    ("templateId" IS NOT NULL AND "templateBrandId" IS NOT NULL AND "templateBrandId" = "brandId"));
+ALTER TABLE "OutreachBatch"
+  ADD CONSTRAINT "OutreachBatch_sender_brand_consistent" CHECK (
+    ("senderAccountId" IS NULL AND "senderBrandId" IS NULL) OR
+    ("senderAccountId" IS NOT NULL AND "senderBrandId" IS NOT NULL AND "senderBrandId" = "brandId"));

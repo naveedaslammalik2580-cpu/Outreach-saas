@@ -3,6 +3,7 @@ import { apiRequest, type ApiResponse } from './api'
 import type { SenderAccount } from './senderAccounts'
 
 export interface WorkspaceMember {
+  brandIds?: string[]
   id: string
   email: string
   name: string
@@ -15,6 +16,7 @@ export interface WorkspaceMember {
 }
 
 export interface InviteMemberData {
+  brandIds?: string[]
   name: string
   email: string
   password: string

@@ -14,6 +14,7 @@ import { readSenderUsage, workspaceDay } from './quota'
 export type SenderRejection =
   | 'SENDER_NOT_FOUND'
   | 'SENDER_WRONG_WORKSPACE'
+  | 'SENDER_WRONG_BRAND'
   | 'SENDER_NOT_ASSIGNED'
   | 'SENDER_INACTIVE'
   | 'SENDER_THRESHOLD_REACHED'
@@ -22,7 +23,14 @@ export interface SenderCheck {
   ok: boolean
   reason?: SenderRejection
   message?: string
-  sender?: { id: string; name: string; email: string; ownerId: string; workspaceId: string }
+  sender?: {
+    id: string
+    name: string
+    email: string
+    ownerId: string
+    workspaceId: string
+    brandId: string
+  }
 }
 
 /**
@@ -36,12 +44,30 @@ export async function checkSenderEligibility(input: {
   senderAccountId: string
   ownerId: string
   workspaceId: string
+  /**
+   * The brand the message will be sent as.
+   *
+   * Optional only so that callers with no brand in hand (a retry replaying an
+   * old attempt) still work; every outreach path passes it, and when it is
+   * present a sender from a different brand is refused. The stored `brandId`
+   * is the authority — the email domain is never consulted, because two brands
+   * may legitimately share a domain and one brand may use several.
+   */
+  brandId?: string | null
   timezone: string
   at?: Date
 }): Promise<SenderCheck> {
   const sender = await prisma.senderAccount.findUnique({
     where: { id: input.senderAccountId },
-    select: { id: true, name: true, email: true, ownerId: true, workspaceId: true, isActive: true },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      ownerId: true,
+      workspaceId: true,
+      brandId: true,
+      isActive: true,
+    },
   })
 
   if (!sender) {
@@ -50,6 +76,15 @@ export async function checkSenderEligibility(input: {
   if (sender.workspaceId !== input.workspaceId) {
     // Reported as not-found so a sender in another tenant is not confirmed to exist.
     return { ok: false, reason: 'SENDER_NOT_FOUND', message: 'Sender account not found.' }
+  }
+  if (input.brandId && sender.brandId !== input.brandId) {
+    // Not-found, like the cross-workspace case: a sender belonging to a brand
+    // the caller is not working in should not be confirmed to exist.
+    return {
+      ok: false,
+      reason: 'SENDER_WRONG_BRAND',
+      message: 'That sender belongs to a different brand.',
+    }
   }
   if (sender.ownerId !== input.ownerId) {
     return {
@@ -114,9 +149,15 @@ export interface LeadCheck {
 export async function checkLeadSendable(input: {
   leadId: string
   workspaceId: string
+  /** When given, the lead must belong to this brand. */
+  brandId?: string | null
 }): Promise<LeadCheck> {
   const lead = await prisma.lead.findFirst({
-    where: { id: input.leadId, workspaceId: input.workspaceId },
+    where: {
+      id: input.leadId,
+      workspaceId: input.workspaceId,
+      ...(input.brandId ? { brandId: input.brandId } : {}),
+    },
     select: { id: true, email: true, normalizedEmail: true, unsubscribed: true, emailStatus: true },
   })
   if (!lead) return { ok: false, reason: 'LEAD_NOT_FOUND', message: 'Lead not found.' }
@@ -150,11 +191,22 @@ export async function checkLeadSendable(input: {
   return { ok: true }
 }
 
-/** Senders a member may choose from. */
-export async function listAssignedSenders(ownerId: string, workspaceId: string) {
+/** Senders a member may choose from, within one brand when one is named. */
+export async function listAssignedSenders(
+  ownerId: string,
+  workspaceId: string,
+  brandId?: string | null,
+) {
   return prisma.senderAccount.findMany({
-    where: { ownerId, workspaceId },
-    select: { id: true, name: true, email: true, isActive: true, warmupStatus: true },
+    where: { ownerId, workspaceId, ...(brandId ? { brandId } : {}) },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      isActive: true,
+      warmupStatus: true,
+      brandId: true,
+    },
     orderBy: { createdAt: 'asc' },
   })
 }
@@ -163,16 +215,27 @@ export async function listAssignedSenders(ownerId: string, workspaceId: string) 
 export async function resolveDefaultSender(
   ownerId: string,
   workspaceId: string,
+  brandId?: string | null,
 ): Promise<string | null> {
   const user = await prisma.user.findFirst({
     where: { id: ownerId, workspaceId },
     select: { defaultSenderAccountId: true },
   })
-  if (user?.defaultSenderAccountId) return user.defaultSenderAccountId
+  if (user?.defaultSenderAccountId) {
+    // A default carried over from another brand is not a default here: it would
+    // send this brand's outreach under another brand's name.
+    if (!brandId) return user.defaultSenderAccountId
+    const inBrand = await prisma.senderAccount.findFirst({
+      where: { id: user.defaultSenderAccountId, brandId },
+      select: { id: true },
+    })
+    if (inBrand) return inBrand.id
+  }
 
-  // Fall back to a single active assigned sender, if there is exactly one.
+  // Fall back to a single active assigned sender in this brand, if there is
+  // exactly one — an unambiguous choice is not really a choice.
   const assigned = await prisma.senderAccount.findMany({
-    where: { ownerId, workspaceId, isActive: true },
+    where: { ownerId, workspaceId, isActive: true, ...(brandId ? { brandId } : {}) },
     select: { id: true },
     take: 2,
   })

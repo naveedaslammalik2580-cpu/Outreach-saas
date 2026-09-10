@@ -1,8 +1,8 @@
 import { prisma } from '@/lib/db/client'
 import {
   createEmailRetry,
-  getPendingRetries,
-  getRetriesByEmailLog,
+  getPendingRetriesForWorker,
+  getRetriesByEmailLogForWorker,
   markRetrySuccess,
   markRetryFailed,
 } from '@/lib/db/retries'
@@ -39,7 +39,7 @@ export async function scheduleFailedEmailRetries(): Promise<ScheduleRetriesResul
   })
 
   for (const log of failedLogs) {
-    const existingRetries = await getRetriesByEmailLog(log.id)
+    const existingRetries = await getRetriesByEmailLogForWorker(log.id)
 
     const hasPending = existingRetries.some((r) => r.triedAt === null && !r.success)
     if (hasPending) {
@@ -82,7 +82,7 @@ export async function executePendingRetries(): Promise<ExecuteRetriesResult> {
     uncertain: 0,
   }
 
-  const pendingRetries = await getPendingRetries(50)
+  const pendingRetries = await getPendingRetriesForWorker(50)
   result.total = pendingRetries.length
 
   for (const retry of pendingRetries) {

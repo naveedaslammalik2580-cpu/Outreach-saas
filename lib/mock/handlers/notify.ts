@@ -11,6 +11,7 @@ import { WORKSPACE_ID } from '../data'
 import { getDb, getCurrentUser, nextId, nowIso } from '../store'
 
 interface NotifyInput {
+  brandId?: string
   /** Recipient. Admin-facing copies are addressed to each admin explicitly. */
   userId: string
   type: NotificationType
@@ -35,7 +36,8 @@ export function notify(input: NotifyInput): AppNotification | null {
 
   const notification: AppNotification = {
     id: nextId('ntf'),
-    workspaceId: WORKSPACE_ID,
+    brandId: input.brandId,
+    workspaceId: db.users.find(user => user.id === input.userId)?.workspaceId ?? WORKSPACE_ID,
     userId: input.userId,
     type: input.type,
     severity: NOTIFICATION_TYPE_META[input.type].severity,
@@ -69,7 +71,7 @@ export function notifyOwnerAndAdmins(
 
   notify(input)
 
-  for (const admin of db.users.filter((u) => u.role === 'ADMIN')) {
+  for (const admin of db.users.filter((u) => u.role === 'ADMIN' && u.workspaceId === owner?.workspaceId)) {
     if (admin.id === input.userId) continue
     notify({
       ...input,

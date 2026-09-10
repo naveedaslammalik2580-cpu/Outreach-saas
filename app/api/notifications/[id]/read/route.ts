@@ -1,3 +1,4 @@
+import { notificationScope } from '@/lib/server/brandAccess'
 import type { NextRequest, NextResponse } from 'next/server'
 import { successResponse, notFoundResponse } from '@/lib/api/response'
 import { withActor } from '@/lib/server/route'
@@ -14,7 +15,7 @@ export async function POST(
   { params }: { params: { id: string } },
 ): Promise<NextResponse> {
   return withActor(async (_req, actor) => {
-    const changed = await markRead(params.id, actor.userId)
+    const changed = await markRead(params.id, actor.userId, await notificationScope(actor, request.url))
     if (!changed) return notFoundResponse('Notification')
     return successResponse({ id: params.id, read: true })
   })(request)

@@ -6,7 +6,7 @@
  */
 import { routeMockRequest, type MockResult } from '@/lib/mock/handler'
 import { handleLeadImportUpload } from '@/lib/mock/handlers/leadImport'
-import { resetMockDb, getDb, signIn } from '@/lib/mock/store'
+import { resetMockDb, getDb, signIn, getCurrentUser } from '@/lib/mock/store'
 import {
   ADMIN_ID,
   USER_ID,
@@ -29,6 +29,16 @@ export const EMAILS = {
 } as const
 
 export function req(method: string, path: string, body?: unknown): MockResult {
+  if (method === 'POST' && body && typeof body === 'object' && !('brandId' in body) && ['/api/leads', '/api/campaigns', '/api/templates', '/api/sender-accounts', '/api/batches', '/api/leads/import/context'].includes(path)) {
+    // Existing scenarios now explicitly choose the same brand as their fixture
+    // owner/lead. Tests of missing or tampered brand input call the router directly.
+    const rec = body as Record<string, unknown>
+    const owner = rec['ownerId'] ?? rec['targetUserId'] ?? getCurrentUser()?.id
+    const requestedLeadIds = rec['leadIds']
+    const firstLead = Array.isArray(requestedLeadIds) ? getDb().leads.find(l => l.id === requestedLeadIds[0]) : undefined
+    const brandId = firstLead?.brandId ?? (owner === SECOND_USER_ID ? 'brand_pentium' : owner === OTHER_ADMIN_ID ? 'brand_other' : 'brand_tetragenuis')
+    body = { brandId, ...body }
+  }
   return routeMockRequest(method, path, body)
 }
 
@@ -38,6 +48,10 @@ export function uploadWorkbook(
   path: string,
   body: unknown,
 ): Promise<MockResult | null> {
+  if (body instanceof FormData && !body.has('brandId')) {
+    const owner = body.get('targetUserId') || getCurrentUser()?.id
+    body.set('brandId', owner === SECOND_USER_ID ? 'brand_pentium' : owner === OTHER_ADMIN_ID ? 'brand_other' : 'brand_tetragenuis')
+  }
   return handleLeadImportUpload(method, path, body)
 }
 

@@ -21,7 +21,7 @@ test('capacity is reserved before the provider is called, and committed after', 
   await seedBasics(h.prisma)
   const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
 
-  const result = await dispatch.dispatchOutreach({
+  const result = await dispatch.dispatchOutreach({ brandId: 'brand1',
     workspaceId: 'ws1',
     ownerId: 'owner1',
     leadId: 'lead1',
@@ -46,7 +46,7 @@ test('a provider rejection releases the reservation and consumes no allowance', 
   h.provider.behaviour = 'reject'
   const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
 
-  const result = await dispatch.dispatchOutreach({
+  const result = await dispatch.dispatchOutreach({ brandId: 'brand1',
     workspaceId: 'ws1',
     ownerId: 'owner1',
     leadId: 'lead1',
@@ -70,7 +70,7 @@ test('an ambiguous provider outcome is recorded UNCERTAIN and keeps its reservat
   h.provider.behaviour = 'timeout'
   const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
 
-  const result = await dispatch.dispatchOutreach({
+  const result = await dispatch.dispatchOutreach({ brandId: 'brand1',
     workspaceId: 'ws1',
     ownerId: 'owner1',
     leadId: 'lead1',
@@ -101,7 +101,7 @@ test('replaying the same idempotency key does not send twice', async () => {
   await seedBasics(h.prisma)
   const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
 
-  const input = {
+  const input = { brandId: 'brand1',
     workspaceId: 'ws1',
     ownerId: 'owner1',
     leadId: 'lead1',
@@ -125,7 +125,7 @@ test('the idempotency key is handed to the provider', async () => {
   await seedBasics(h.prisma)
   const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
 
-  await dispatch.dispatchOutreach({
+  await dispatch.dispatchOutreach({ brandId: 'brand1',
     workspaceId: 'ws1',
     ownerId: 'owner1',
     leadId: 'lead1',
@@ -147,7 +147,7 @@ test('the tenth accepted send exhausts the allowance and the eleventh is refused
   const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
 
   for (let i = 0; i < THRESHOLD; i++) {
-    const r = await dispatch.dispatchOutreach({
+    const r = await dispatch.dispatchOutreach({ brandId: 'brand1',
       workspaceId: 'ws1',
       ownerId: 'owner1',
       leadId: 'lead1',
@@ -160,7 +160,7 @@ test('the tenth accepted send exhausts the allowance and the eleventh is refused
     assert.equal(r.ok, true, `send ${i + 1} of ${THRESHOLD} should succeed`)
   }
 
-  const eleventh = await dispatch.dispatchOutreach({
+  const eleventh = await dispatch.dispatchOutreach({ brandId: 'brand1',
     workspaceId: 'ws1',
     ownerId: 'owner1',
     leadId: 'lead1',
@@ -182,7 +182,7 @@ test('manual and automated sends draw on the same allowance', async () => {
   const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
 
   for (let i = 0; i < 5; i++) {
-    await dispatch.dispatchOutreach({
+    await dispatch.dispatchOutreach({ brandId: 'brand1',
       workspaceId: 'ws1',
       ownerId: 'owner1',
       leadId: 'lead1',
@@ -194,7 +194,7 @@ test('manual and automated sends draw on the same allowance', async () => {
     })
   }
   for (let i = 0; i < 5; i++) {
-    await dispatch.dispatchOutreach({
+    await dispatch.dispatchOutreach({ brandId: 'brand1',
       workspaceId: 'ws1',
       ownerId: 'owner1',
       leadId: 'lead1',
@@ -209,7 +209,7 @@ test('manual and automated sends draw on the same allowance', async () => {
   const usage = h.prisma.senderDayUsage.rows[0]!
   assert.equal(usage['accepted'], THRESHOLD, 'one shared counter, not two')
 
-  const next = await dispatch.dispatchOutreach({
+  const next = await dispatch.dispatchOutreach({ brandId: 'brand1',
     workspaceId: 'ws1',
     ownerId: 'owner1',
     leadId: 'lead1',
@@ -227,7 +227,7 @@ test('a later bounce does not refund an accepted send', async () => {
   await seedBasics(h.prisma)
   const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
 
-  await dispatch.dispatchOutreach({
+  await dispatch.dispatchOutreach({ brandId: 'brand1',
     workspaceId: 'ws1',
     ownerId: 'owner1',
     leadId: 'lead1',
@@ -302,7 +302,7 @@ test('a sender assigned to somebody else is refused', async () => {
   const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
 
   // snd2 belongs to the admin; the lead's owner is owner1.
-  const result = await dispatch.dispatchOutreach({
+  const result = await dispatch.dispatchOutreach({ brandId: 'brand1',
     workspaceId: 'ws1',
     ownerId: 'owner1',
     leadId: 'lead1',
@@ -324,7 +324,7 @@ test('an inactive sender is refused', async () => {
   await h.prisma.senderAccount.update({ where: { id: 'snd1' }, data: { isActive: false } })
   const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
 
-  const result = await dispatch.dispatchOutreach({
+  const result = await dispatch.dispatchOutreach({ brandId: 'brand1',
     workspaceId: 'ws1',
     ownerId: 'owner1',
     leadId: 'lead1',
@@ -401,7 +401,7 @@ test('an unsubscribed lead is never sent to', async () => {
   await h.prisma.lead.update({ where: { id: 'lead1' }, data: { unsubscribed: true } })
   const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
 
-  const result = await dispatch.dispatchOutreach({
+  const result = await dispatch.dispatchOutreach({ brandId: 'brand1',
     workspaceId: 'ws1',
     ownerId: 'owner1',
     leadId: 'lead1',
@@ -422,7 +422,7 @@ test('an admin sending for a member attributes the outreach to the member', asyn
   await seedBasics(h.prisma)
   const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
 
-  await dispatch.dispatchOutreach({
+  await dispatch.dispatchOutreach({ brandId: 'brand1',
     workspaceId: 'ws1',
     ownerId: 'owner1',
     actingUserId: 'admin1',
@@ -447,7 +447,7 @@ test('delivery disabled refuses before any provider contact', async () => {
   process.env['EMAIL_DELIVERY_ENABLED'] = 'false'
   const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
 
-  const result = await dispatch.dispatchOutreach({
+  const result = await dispatch.dispatchOutreach({ brandId: 'brand1',
     workspaceId: 'ws1',
     ownerId: 'owner1',
     leadId: 'lead1',

@@ -1,3 +1,4 @@
+import { notificationScope } from '@/lib/server/brandAccess'
 import type { NextRequest, NextResponse } from 'next/server'
 import { successResponse } from '@/lib/api/response'
 import { withActor } from '@/lib/server/route'
@@ -13,6 +14,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   return withActor(async (req, actor) => {
     const params = new URL(req.url).searchParams
     const result = await listNotifications({
+      scope: await notificationScope(actor, req.url),
       userId: actor.userId,
       workspaceId: actor.workspaceId,
       unreadOnly: params.get('unread') === 'true',

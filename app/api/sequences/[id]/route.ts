@@ -1,3 +1,5 @@
+import { resolveActor } from '@/lib/server/authz'
+import { requireBrandRecordAccess } from '@/lib/server/brandAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
@@ -11,8 +13,11 @@ export async function GET(
 ): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
-      const sequence = await getSequenceById(params.id, ctx.workspaceId)
-      if (!sequence) return notFoundResponse('Sequence')
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
+      const { actor } = resolved
+      const sequence = await getSequenceById(params.id, actor.workspaceId)
+      if (!sequence || !(await requireBrandRecordAccess(actor, sequence.campaign, 'Sequence')).ok) return notFoundResponse('Sequence')
       return successResponse(sequence)
     } catch {
       return errorResponse('Failed to fetch sequence', 500)
@@ -26,8 +31,11 @@ export async function PATCH(
 ): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
-      const existing = await getSequenceById(params.id, ctx.workspaceId)
-      if (!existing) return notFoundResponse('Sequence')
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
+      const { actor } = resolved
+      const existing = await getSequenceById(params.id, actor.workspaceId)
+      if (!existing || !(await requireBrandRecordAccess(actor, existing.campaign, 'Sequence', { requireActive: true })).ok) return notFoundResponse('Sequence')
 
       const body: unknown = await request.json()
       const parsed = updateSequenceSchema.safeParse(body)
@@ -35,7 +43,7 @@ export async function PATCH(
         return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid input')
       }
 
-      const sequence = await updateSequence(params.id, parsed.data)
+      const sequence = await updateSequence(params.id, parsed.data, actor)
       return successResponse(sequence)
     } catch {
       return errorResponse('Failed to update sequence', 500)
@@ -49,10 +57,13 @@ export async function DELETE(
 ): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
-      const existing = await getSequenceById(params.id, ctx.workspaceId)
-      if (!existing) return notFoundResponse('Sequence')
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
+      const { actor } = resolved
+      const existing = await getSequenceById(params.id, actor.workspaceId)
+      if (!existing || !(await requireBrandRecordAccess(actor, existing.campaign, 'Sequence', { requireActive: true })).ok) return notFoundResponse('Sequence')
 
-      await deleteSequence(params.id)
+      await deleteSequence(params.id, actor)
       return successResponse({ deleted: true })
     } catch {
       return errorResponse('Failed to delete sequence', 500)

@@ -209,6 +209,8 @@ export interface RecipientStep {
 }
 
 export interface BatchRecipient {
+  brandId?: string
+  brand?: { id: string; name: string }
   id: string
   batchId: string
   leadId: string
@@ -224,6 +226,8 @@ export interface BatchRecipient {
 }
 
 export interface AutomationBatch {
+  brandId?: string
+  brand?: { id: string; name: string }
   id: string
   name: string
   state: BatchState
@@ -395,6 +399,8 @@ export const NOTIFICATION_TYPE_META: Record<
 }
 
 export interface AppNotification {
+  brandId?: string
+  brand?: { id: string; name: string }
   id: string
   workspaceId: string
   /** The user this notification belongs to. Admin rows are workspace-wide. */

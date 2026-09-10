@@ -33,14 +33,21 @@ export function isValidEmailSyntax(email: string): boolean {
   return email.length <= 254 && EMAIL_SYNTAX.test(email)
 }
 
-/** Normalized addresses this owner already holds. */
+/**
+ * Normalized addresses this owner already holds **in this brand**.
+ *
+ * The brand is part of the key, so the same address held by the same person
+ * under a different brand is not a duplicate — it is a second, genuinely
+ * separate business relationship.
+ */
 export async function ownerEmailSet(
   workspaceId: string,
+  brandId: string,
   ownerId: string,
   db: Prisma.TransactionClient | typeof prisma = prisma,
 ): Promise<Set<string>> {
   const rows = await db.lead.findMany({
-    where: { workspaceId, ownerId },
+    where: { workspaceId, brandId, ownerId },
     select: { normalizedEmail: true },
   })
   return new Set(rows.map((r) => r.normalizedEmail))
@@ -54,23 +61,26 @@ export async function ownerEmailSet(
  */
 export async function otherOwnersEmailSet(
   workspaceId: string,
+  brandId: string,
   ownerId: string,
+  db: Prisma.TransactionClient | typeof prisma = prisma,
 ): Promise<Set<string>> {
-  const rows = await prisma.lead.findMany({
-    where: { workspaceId, ownerId: { not: ownerId } },
+  const rows = await db.lead.findMany({
+    where: { workspaceId, brandId, ownerId: { not: ownerId } },
     select: { normalizedEmail: true },
   })
   return new Set(rows.map((r) => r.normalizedEmail))
 }
 
-/** Whether this owner already holds the address. */
+/** Whether this owner already holds the address in this brand. */
 export async function ownerHasLead(
   workspaceId: string,
+  brandId: string,
   ownerId: string,
   email: string,
 ): Promise<boolean> {
   const found = await prisma.lead.findFirst({
-    where: { workspaceId, ownerId, normalizedEmail: normalizeLeadEmail(email) },
+    where: { workspaceId, brandId, ownerId, normalizedEmail: normalizeLeadEmail(email) },
     select: { id: true },
   })
   return found !== null
@@ -99,7 +109,7 @@ export async function reassignLeadOwner(input: {
     await prisma.$transaction(async (tx) => {
       const lead = await tx.lead.findFirst({
         where: { id: input.leadId, workspaceId: input.workspaceId },
-        select: { id: true, ownerId: true, normalizedEmail: true },
+        select: { id: true, ownerId: true, brandId: true, normalizedEmail: true },
       })
       if (!lead) throw new ReassignError(404, 'Lead not found')
       if (lead.ownerId === input.newOwnerId) return
@@ -110,9 +120,34 @@ export async function reassignLeadOwner(input: {
       })
       if (!owner) throw new ReassignError(404, 'Member not found')
 
+      // The new owner must also be able to work in the lead's brand, or a
+      // reassignment would hand them a record they cannot legitimately see.
+      const newOwner = await tx.user.findFirst({
+        where: { id: input.newOwnerId, workspaceId: input.workspaceId },
+        select: { role: true },
+      })
+      if (newOwner && newOwner.role !== 'ADMIN') {
+        const access = await tx.brandMembership.findFirst({
+          where: {
+            userId: input.newOwnerId,
+            brandId: lead.brandId,
+            workspaceId: input.workspaceId,
+          },
+          select: { id: true },
+        })
+        if (!access) {
+          throw new ReassignError(
+            409,
+            `${owner.name} is not assigned to this lead's brand. Assign them to it first.`,
+          )
+        }
+      }
+
       const clash = await tx.lead.findFirst({
         where: {
           workspaceId: input.workspaceId,
+          // Scoped to the brand, matching the unique index exactly.
+          brandId: lead.brandId,
           ownerId: input.newOwnerId,
           normalizedEmail: lead.normalizedEmail,
         },

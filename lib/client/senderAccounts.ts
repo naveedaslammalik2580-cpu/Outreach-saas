@@ -2,6 +2,8 @@ import { API_ROUTES } from '@/lib/api/routes'
 import { apiRequest, type ApiResponse, type PaginatedResult } from './api'
 
 export interface SenderAccount {
+  brandId?: string
+  brand?: { id: string; name: string }
   id: string
   email: string
   name: string

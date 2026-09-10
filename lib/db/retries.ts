@@ -25,7 +25,16 @@ export async function getRetryById(id: string): Promise<EmailRetry | null> {
   }
 }
 
-export async function getPendingRetries(limit = 50): Promise<EmailRetry[]> {
+/**
+ * Every due retry, across every workspace.
+ *
+ * Deliberately unscoped, and named so that is impossible to miss at a call
+ * site. The retry engine is a platform worker, not somebody acting on behalf
+ * of a user: it has no actor, no workspace and no brand, so there is nothing
+ * to scope it to. Only `lib/retry/engine.ts` may use this. Anything reached
+ * from an HTTP handler must use `getPendingRetries`, which requires a scope.
+ */
+export async function getPendingRetriesForWorker(limit = 50): Promise<EmailRetry[]> {
   try {
     return await prisma.emailRetry.findMany({
       where: {
@@ -37,15 +46,76 @@ export async function getPendingRetries(limit = 50): Promise<EmailRetry[]> {
       take: limit,
     })
   } catch (error) {
+    console.error('[retries:getPendingRetriesForWorker]', error)
+    return []
+  }
+}
+
+/** The retry history of one message, for the same worker. Unscoped; see above. */
+export async function getRetriesByEmailLogForWorker(emailLogId: string): Promise<EmailRetry[]> {
+  try {
+    return await prisma.emailRetry.findMany({
+      where: { emailLogId },
+      orderBy: { attemptNumber: 'asc' },
+    })
+  } catch (error) {
+    console.error('[retries:getRetriesByEmailLogForWorker]', error)
+    return []
+  }
+}
+
+/**
+ * Retries that are due.
+ *
+ * `scope` is required rather than optional. Without it this query read every
+ * workspace's retries, because EmailRetry carries no tenant column of its own —
+ * it is placed by the EmailLog it belongs to, and that is where the workspace
+ * and brand live. Callers pass the workspace and the brand ids the actor may
+ * see; an empty brand list matches nothing.
+ */
+export async function getPendingRetries(
+  scope: { workspaceId: string; brandIds: string[] },
+  limit = 50,
+): Promise<EmailRetry[]> {
+  try {
+    return await prisma.emailRetry.findMany({
+      where: {
+        success: false,
+        triedAt: null,
+        scheduledAt: { lte: new Date() },
+        emailLog: {
+          workspaceId: scope.workspaceId,
+          brandId: { in: scope.brandIds },
+        },
+      },
+      orderBy: { scheduledAt: 'asc' },
+      take: limit,
+    })
+  } catch (error) {
     console.error('[retries:getPendingRetries]', error)
     return []
   }
 }
 
-export async function getRetriesByEmailLog(emailLogId: string): Promise<EmailRetry[]> {
+/**
+ * The retry history of one message.
+ *
+ * Scoped the same way: an `emailLogId` from another tenant or another brand
+ * returns an empty list rather than that message's attempts.
+ */
+export async function getRetriesByEmailLog(
+  emailLogId: string,
+  scope: { workspaceId: string; brandIds: string[] },
+): Promise<EmailRetry[]> {
   try {
     return await prisma.emailRetry.findMany({
-      where: { emailLogId },
+      where: {
+        emailLogId,
+        emailLog: {
+          workspaceId: scope.workspaceId,
+          brandId: { in: scope.brandIds },
+        },
+      },
       orderBy: { attemptNumber: 'asc' },
     })
   } catch (error) {

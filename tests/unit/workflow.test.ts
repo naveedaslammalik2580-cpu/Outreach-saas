@@ -218,8 +218,11 @@ test('a member with no default sender cannot approve', () => {
 
 test('an inactive sender blocks approval', () => {
   reset('admin')
-  req('PATCH', '/api/sender-accounts/snd_0003', { isActive: false })
-  req('PATCH', `/api/workspace/members/${IDS.second}/sender`, { senderAccountId: 'snd_0003' })
+  const sender = data(req('POST', '/api/sender-accounts', {
+    email: 'inactive@sender.invalid', name: 'Inactive', brandId: 'brand_pentium',
+  }))
+  req('PATCH', `/api/sender-accounts/${sender.id}`, { isActive: false })
+  req('PATCH', `/api/workspace/members/${IDS.second}/sender`, { senderAccountId: sender.id })
 
   const leadIds = leadsOf(IDS.second).slice(0, 2).map((l) => l.id)
   const id = data(req('POST', '/api/batches', { name: 'Inactive', ownerId: IDS.second, leadIds })).id

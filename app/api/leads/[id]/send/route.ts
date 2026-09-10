@@ -4,7 +4,7 @@ import { EmailSource } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
 import { successResponse, errorResponse, notFoundResponse } from '@/lib/api/response'
 import { withActor, readJson, str, bool } from '@/lib/server/route'
-import { canAccessRecord } from '@/lib/server/authz'
+import { canAccessBrandRecord, listAccessibleBrandIds } from '@/lib/server/brandAccess'
 import { dispatchOutreach, manualIdempotencyKey } from '@/lib/server/dispatch'
 import { activeSequenceForLead, pauseBatch, loadBatch } from '@/lib/server/batches'
 import {
@@ -39,9 +39,15 @@ export async function POST(
   return withActor(async (req, actor) => {
     const lead = await prisma.lead.findFirst({
       where: { id: params.id, workspaceId: actor.workspaceId },
-      select: { id: true, ownerId: true, workspaceId: true },
+      select: { id: true, ownerId: true, workspaceId: true, brandId: true },
     })
-    if (!lead || !canAccessRecord(actor, lead)) return notFoundResponse('Lead')
+    if (!lead) return notFoundResponse('Lead')
+
+    // Both checks, in order and independently: the brand must be one the caller
+    // may work in, and — for a member — the lead must be theirs. A lead failing
+    // either reads as 404, so a colleague's pipeline cannot be probed.
+    const brandIds = await listAccessibleBrandIds(actor, { includeArchived: true })
+    if (!canAccessBrandRecord(actor, brandIds, lead)) return notFoundResponse('Lead')
 
     const body = await readJson(req)
     const senderAccountId = str(body, 'senderAccountId')
@@ -72,6 +78,9 @@ export async function POST(
 
     const result = await dispatchOutreach({
       workspaceId: actor.workspaceId,
+      // Taken from the lead, never from the request body: the identity a
+      // message goes out under follows the relationship, not the caller.
+      brandId: lead.brandId,
       // The outreach belongs to the lead's owner even when an admin sends it.
       ownerId: lead.ownerId,
       actingUserId: actor.userId === lead.ownerId ? null : actor.userId,

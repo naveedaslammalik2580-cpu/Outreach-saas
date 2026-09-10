@@ -21,6 +21,7 @@ const NAV_ITEMS = [
 ]
 
 const ADMIN_ITEMS = [
+  { href: '/brands', label: 'Brands', icon: 'B' },
   { href: '/team-performance', label: 'Team Performance', icon: '📊' },
   { href: '/emails', label: 'Email Logs', icon: '📬' },
   { href: '/settings', label: 'Settings', icon: '⚙' },

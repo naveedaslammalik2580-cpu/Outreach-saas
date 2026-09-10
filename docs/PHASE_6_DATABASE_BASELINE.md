@@ -1,5 +1,12 @@
 # Phase 6 — reconciled database baseline
 
+> **Updated by Phase 6B.** The baseline described here now also carries the
+> brand architecture. Brand-specific rules — the access model, what is scoped to
+> a brand and what deliberately is not, and the suppression decision — live in
+> [PHASE_6B_BRAND_ARCHITECTURE.md](PHASE_6B_BRAND_ARCHITECTURE.md). The counts,
+> the model list and the lead rule below are current as of 6B; anything that
+> reads as workspace-only should be read as workspace **and** brand.
+
 Prepared and statically reviewed. **Nothing in this phase touched a database.**
 No migration was applied, no DDL or DML was executed against Supabase, no seed
 was run, no provider was contacted and no email was sent. All five Phase 0
@@ -70,55 +77,77 @@ drops tables will eventually be run somewhere it should not have been.
 
 ## 3. Final schema
 
-**29 models, 14 enums.**
+**31 models, 15 enums.**
 
 <details>
 <summary>Models</summary>
 
 `ActivityLog`, `BatchApproval`, `BatchRecipient`, `BatchRecipientStep`,
-`BatchStep`, `Campaign`, `CampaignLead`, `EmailDeadLetter`, `EmailLog`,
-`EmailRetry`, `EmailSuppression`, `EmailTemplate`, `EmailUsage`, `FollowUp`,
-`FollowUpSequence`, `JobLock`, `Lead`, `LeadImportPreview`, `LeadReply`,
-`Notification`, `OutreachBatch`, `RateLimit`, `RefreshToken`, `SendWorkItem`,
-`SenderAccount`, `SenderDayUsage`, `User`, `WebhookLog`, `Workspace`
+`BatchStep`, **`Brand`**, **`BrandMembership`**, `Campaign`, `CampaignLead`,
+`EmailDeadLetter`, `EmailLog`, `EmailRetry`, `EmailSuppression`,
+`EmailTemplate`, `EmailUsage`, `FollowUp`, `FollowUpSequence`, `JobLock`,
+`Lead`, `LeadImportPreview`, `LeadReply`, `Notification`, `OutreachBatch`,
+`RateLimit`, `RefreshToken`, `SendWorkItem`, `SenderAccount`, `SenderDayUsage`,
+`User`, `WebhookLog`, `Workspace`
 </details>
 
 <details>
 <summary>Enums</summary>
 
-`BatchState`, `CampaignLeadStatus`, `CampaignStatus`, `EmailSource`,
-`EmailStatus`, `LeadQualification`, `Plan`, `RecipientStepState`,
-`ReplySource`, `Role`, `SendOutcome`, `Stage`, `WarmupStatus`, `WorkItemState`
+`BatchState`, **`BrandStatus`**, `CampaignLeadStatus`, `CampaignStatus`,
+`EmailSource`, `EmailStatus`, `LeadQualification`, `Plan`,
+`RecipientStepState`, `ReplySource`, `Role`, `SendOutcome`, `Stage`,
+`WarmupStatus`, `WorkItemState`
 </details>
 
-The generated baseline contains 29 tables, 14 enum types, 101 indexes, 24
-unique indexes, 62 foreign keys and 40 CHECK constraints.
+The generated baseline contains **31 tables, 15 enum types, 174 indexes**
+(141 non-unique plus 33 unique), **85 foreign keys** and **45 CHECK
+constraints**.
+
+Everything above the `Part 2` banner in `migration.sql` is reproducible: it is
+byte-identical to
+
+```
+prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script
+```
+
+run offline against a fabricated datasource URL. That equality was re-checked
+after every schema change in Phase 6B, and it is the check to repeat before
+Phase 7 applies anything.
 
 ### Relationship summary
 
 ```
-Workspace ─┬─ User ─┬─ SenderAccount ── SenderDayUsage
-           │        ├─ EmailTemplate
-           │        ├─ RefreshToken
+Workspace ─┬─ User ─┬─ RefreshToken
            │        └─ (default sender → SenderAccount, SetNull)
-           ├─ Lead ─┬─ EmailLog ─┬─ EmailRetry
-           │        │            ├─ EmailDeadLetter
-           │        │            └─ (self: inReplyTo, SetNull)
-           │        ├─ LeadReply ── (→ EmailLog, SetNull)
-           │        ├─ FollowUp ── (→ FollowUpSequence, SetNull)
-           │        ├─ CampaignLead
-           │        ├─ BatchRecipient ── BatchRecipientStep
-           │        └─ SendWorkItem
-           ├─ Campaign ─┬─ FollowUpSequence
-           │            └─ (→ SenderAccount / EmailTemplate, SetNull)
-           ├─ OutreachBatch ─┬─ BatchStep
-           │                 ├─ BatchApproval
-           │                 ├─ BatchRecipient
-           │                 └─ SendWorkItem
-           ├─ Notification
-           ├─ LeadImportPreview
-           ├─ EmailSuppression
-           └─ ActivityLog ── (→ Lead, SetNull)
+           │
+           ├─ Brand ─┬─ BrandMembership ── (→ User, composite on workspace)
+           │         │
+           │         ├─ SenderAccount ── SenderDayUsage
+           │         ├─ EmailTemplate
+           │         │
+           │         ├─ Lead ─┬─ EmailLog ─┬─ EmailRetry
+           │         │        │            ├─ EmailDeadLetter
+           │         │        │            └─ (self: inReplyTo, SetNull)
+           │         │        ├─ LeadReply ── (→ EmailLog, SetNull)
+           │         │        ├─ FollowUp ── (→ FollowUpSequence, SetNull)
+           │         │        ├─ CampaignLead
+           │         │        ├─ BatchRecipient ── BatchRecipientStep
+           │         │        └─ SendWorkItem
+           │         │
+           │         ├─ Campaign ─┬─ FollowUpSequence
+           │         │            └─ (→ SenderAccount / EmailTemplate,
+           │         │                 SetNull, brand-carrying)
+           │         ├─ OutreachBatch ─┬─ BatchStep
+           │         │                 ├─ BatchApproval
+           │         │                 ├─ BatchRecipient
+           │         │                 └─ SendWorkItem
+           │         └─ LeadImportPreview
+           │
+           ├─ Notification        (brandId nullable — some notices are
+           ├─ ActivityLog          workspace-level and belong to no brand)
+           └─ EmailSuppression    (workspace-wide by design; sourceBrandId
+                                   records origin and never narrows it)
 
 Tenant-independent: EmailUsage, JobLock, RateLimit, WebhookLog
 ```
@@ -204,13 +233,31 @@ extension, any platform function, or the `public` schema itself.
 ### The lead rule
 
 ```
-@@unique([workspaceId, ownerId, normalizedEmail])
+@@unique([workspaceId, brandId, ownerId, normalizedEmail])
 ```
+
+> Phase 6B added `brandId` to this key. The two clauses below still hold; the
+> brand adds a third, orthogonal axis.
 
 Two members of one workspace **may** each own the same address — they are
 separate relationships with separate conversations, and replies are resolved
 through `EmailLog`, not by matching the recipient address. One member **may
-not** own it twice.
+not** own it twice **in the same brand**.
+
+The same address **may** also exist under two different brands, whether owned
+by the same person or not: approaching a company on behalf of Tetragenuis and
+on behalf of TETRCPA are genuinely different relationships, with different
+senders, different history and different replies. Collapsing them would make
+one brand's outreach invisible to the other.
+
+The three axes, stated once:
+
+| Same address, different… | Allowed? | Why |
+| --- | --- | --- |
+| workspace | yes | different tenants entirely |
+| brand | yes | different business identity, different relationship |
+| owner (same brand) | yes | two members each working their own relationship |
+| nothing (same brand, same owner) | **no** | that is a duplicate record |
 
 `normalizedEmail` is `NOT NULL` with **no default**. An empty-string default
 would collide across rows under that index, which is why the column is required

@@ -1,7 +1,8 @@
 import type { NextRequest, NextResponse } from 'next/server'
 import { successResponse, notFoundResponse } from '@/lib/api/response'
 import { withActor, readJson, str, serviceError } from '@/lib/server/route'
-import { canAccessRecord, assertSameWorkspace } from '@/lib/server/authz'
+import { assertSameWorkspace } from '@/lib/server/authz'
+import { requireBrandRecordAccess } from '@/lib/server/brandAccess'
 import { loadBatch, enqueueDueWork } from '@/lib/server/batches'
 import { serializeBatch } from '@/lib/server/batchSerializer'
 import { prisma } from '@/lib/db/client'
@@ -15,7 +16,7 @@ export async function GET(
     const batch = await loadBatch(params.id, actor.workspaceId)
     // A batch that exists but belongs to somebody else reads as 404, so a
     // member cannot probe for other people's batches.
-    if (!batch || !canAccessRecord(actor, batch)) return notFoundResponse('Batch')
+    if (!batch || !(await requireBrandRecordAccess(actor, batch, 'Batch')).ok) return notFoundResponse('Batch')
     return successResponse(await serializeBatch(batch))
   })(request)
 }
@@ -27,7 +28,7 @@ export async function PATCH(
 ): Promise<NextResponse> {
   return withActor(async (req, actor) => {
     const batch = await loadBatch(params.id, actor.workspaceId)
-    if (!batch || !canAccessRecord(actor, batch)) return notFoundResponse('Batch')
+    if (!batch || !(await requireBrandRecordAccess(actor, batch, 'Batch')).ok) return notFoundResponse('Batch')
 
     if (batch.state === BatchState.COMPLETED || batch.state === BatchState.CANCELLED) {
       return serviceError({ status: 409, error: 'This batch has already finished.' })

@@ -2,6 +2,8 @@ import { API_ROUTES } from '@/lib/api/routes'
 import { apiRequest, type ApiResponse, type PaginatedResult } from './api'
 
 export interface Template {
+  brandId?: string
+  brand?: { id: string; name: string }
   id: string
   name: string
   subject: string

@@ -142,6 +142,15 @@ async function processItem(id: string, result: WorkerResult): Promise<void> {
       result.skipped += 1
       return
     }
+    // The brand is re-checked against the batch, not trusted from the queued
+    // row. An item queued before a brand-affecting edit must not go out under
+    // an identity nobody approved — `batchNeedsReapproval` already covers a
+    // changed snapshot, and this covers the row itself being stale.
+    if (batch.brandId !== item.brandId) {
+      await finish(WorkItemState.CANCELLED, 'Brand changed after this work was queued')
+      result.skipped += 1
+      return
+    }
     if (batch.scheduledAt && batch.scheduledAt.getTime() > Date.now()) {
       await prisma.sendWorkItem.update({
         where: { id },
@@ -158,7 +167,11 @@ async function processItem(id: string, result: WorkerResult): Promise<void> {
   }
 
   // ── suppression and lead state ─────────────────────────────────────────
-  const leadCheck = await checkLeadSendable({ leadId: item.leadId, workspaceId: item.workspaceId })
+  const leadCheck = await checkLeadSendable({
+    leadId: item.leadId,
+    workspaceId: item.workspaceId,
+    brandId: item.brandId,
+  })
   if (!leadCheck.ok) {
     await finish(WorkItemState.CANCELLED, leadCheck.reason)
     await markStepStopped(item, leadCheck.reason ?? 'LEAD_INVALID')
@@ -181,6 +194,7 @@ async function processItem(id: string, result: WorkerResult): Promise<void> {
     senderAccountId: item.senderAccountId,
     ownerId: item.ownerId,
     workspaceId: item.workspaceId,
+    brandId: item.brandId,
     timezone: workspace?.timezone ?? 'UTC',
   })
 
@@ -204,6 +218,7 @@ async function processItem(id: string, result: WorkerResult): Promise<void> {
   // ── send ───────────────────────────────────────────────────────────────
   const dispatched = await dispatchOutreach({
     workspaceId: item.workspaceId,
+    brandId: item.brandId,
     ownerId: item.ownerId,
     leadId: item.leadId,
     senderAccountId: item.senderAccountId,
@@ -313,7 +328,7 @@ async function markStepStopped(
 }
 
 async function markStepFailed(
-  item: { batchId: string | null; batchStepNumber: number | null; leadId: string; workspaceId: string; ownerId: string },
+  item: { batchId: string | null; batchStepNumber: number | null; leadId: string; workspaceId: string; ownerId: string; brandId: string },
   error: string,
 ): Promise<void> {
   if (!item.batchId || !item.batchStepNumber) return
@@ -328,6 +343,7 @@ async function markStepFailed(
   })
 
   await notifyOwnerAndAdmins({
+    brandId: item.brandId,
     workspaceId: item.workspaceId,
     ownerId: item.ownerId,
     type: 'FOLLOW_UP_FAILED',
@@ -347,7 +363,7 @@ async function markStepFailed(
  * rather than on every polling pass.
  */
 async function pauseForThreshold(
-  item: { batchId: string | null; workspaceId: string; ownerId: string; senderAccountId: string | null },
+  item: { batchId: string | null; workspaceId: string; ownerId: string; senderAccountId: string | null; brandId: string },
   senderName: string,
 ): Promise<void> {
   if (!item.batchId) return
@@ -370,6 +386,7 @@ async function pauseForThreshold(
 
   const day = new Date().toISOString().slice(0, 10)
   await notifyUser({
+    brandId: item.brandId,
     workspaceId: item.workspaceId,
     userId: item.ownerId,
     type: 'SENDER_THRESHOLD_REACHED',
@@ -380,6 +397,7 @@ async function pauseForThreshold(
     dedupeKey: `threshold:${item.senderAccountId}:${day}`,
   })
   await notifyOwnerAndAdmins({
+    brandId: item.brandId,
     workspaceId: item.workspaceId,
     ownerId: item.ownerId,
     type: 'SENDER_CHANGE_REQUIRED',

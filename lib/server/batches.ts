@@ -17,6 +17,7 @@ import { MAX_SEQUENCE_STEPS, dueAfter, sequenceSnapshot } from '@/lib/workflow/s
 import { sequenceIdempotencyKey } from './dispatch'
 import { notifyUser, notifyOwnerAndAdmins } from './notifications'
 import { checkSenderEligibility } from './senderPolicy'
+import { principalBrandAccessWithin } from './brandAccess'
 
 /** States from which a user may pause. */
 const PAUSABLE: BatchState[] = [BatchState.APPROVED, BatchState.SCHEDULED, BatchState.SENDING]
@@ -52,6 +53,7 @@ function currentSnapshot(batch: {
   steps: Array<{ stepNumber: number; delayDays: number; subject: string; body: string }>
   senderAccountId: string | null
   scheduledAt: Date | null
+  brandId?: string | null
 }): string {
   return sequenceSnapshot({
     steps: batch.steps.map((s) => ({
@@ -64,6 +66,7 @@ function currentSnapshot(batch: {
     })),
     senderAccountId: batch.senderAccountId,
     scheduledAt: batch.scheduledAt ? batch.scheduledAt.toISOString() : null,
+    brandId: batch.brandId ?? null,
   })
 }
 
@@ -78,6 +81,7 @@ export function batchNeedsReapproval(batch: {
   steps: Array<{ stepNumber: number; delayDays: number; subject: string; body: string }>
   senderAccountId: string | null
   scheduledAt: Date | null
+  brandId?: string | null
 }): boolean {
   if (!batch.approvedSnapshot) return false
   return currentSnapshot(batch) !== batch.approvedSnapshot
@@ -88,6 +92,7 @@ const batchInclude = {
   recipients: { include: { steps: { orderBy: { stepNumber: 'asc' } } } },
   senderAccount: { select: { id: true, name: true, email: true, isActive: true } },
   owner: { select: { id: true, name: true, defaultSenderAccountId: true } },
+  brand: { select: { id: true, name: true, slug: true, status: true } },
 } satisfies Prisma.OutreachBatchInclude
 
 export type BatchWithRelations = Prisma.OutreachBatchGetPayload<{ include: typeof batchInclude }>
@@ -106,6 +111,7 @@ export function loadBatch(id: string, workspaceId: string) {
  */
 export async function createBatch(input: {
   workspaceId: string
+  brandId: string
   ownerId: string
   createdById: string
   name: string
@@ -114,36 +120,70 @@ export async function createBatch(input: {
   if (!input.name.trim()) return fail(400, 'A batch name is required.')
   if (input.leadIds.length === 0) return fail(400, 'Select at least one lead.')
 
+  const brand = await prisma.brand.findFirst({
+    where: { id: input.brandId, workspaceId: input.workspaceId },
+    select: { id: true, name: true, status: true },
+  })
+  if (!brand) return fail(404, 'Brand not found')
+  if (brand.status !== 'ACTIVE') {
+    return fail(409, `“${brand.name}” is archived and cannot start new outreach.`)
+  }
+
+  // The brand is part of the lead filter, not checked afterwards: a lead from
+  // another brand is simply not found, and the count check below then refuses
+  // the whole call rather than quietly enrolling a smaller set.
   const leads = await prisma.lead.findMany({
-    where: { id: { in: input.leadIds }, workspaceId: input.workspaceId, ownerId: input.ownerId },
+    where: {
+      id: { in: input.leadIds },
+      workspaceId: input.workspaceId,
+      brandId: input.brandId,
+      ownerId: input.ownerId,
+    },
     select: { id: true, email: true, firstName: true, lastName: true, company: true },
   })
   if (leads.length !== new Set(input.leadIds).size) {
-    return fail(400, 'Every selected lead must belong to the target user.')
+    return fail(400, `Every selected lead must belong to ${brand.name} and to the target user.`)
   }
 
+  // The owner's default sender is only usable if it belongs to this brand. A
+  // sender speaks for one business identity; carrying one over from another
+  // brand would send the wrong company's name.
   const defaultSender = await prisma.user.findUnique({
     where: { id: input.ownerId },
     select: { defaultSenderAccountId: true },
   })
+  const senderId = defaultSender?.defaultSenderAccountId ?? null
+  const brandSender = senderId
+    ? await prisma.senderAccount.findFirst({
+        where: { id: senderId, brandId: input.brandId },
+        select: { id: true },
+      })
+    : null
 
   const batch = await prisma.outreachBatch.create({
     data: {
       name: input.name.trim(),
       state: BatchState.READY_FOR_REVIEW,
       workspaceId: input.workspaceId,
+      brandId: input.brandId,
       ownerId: input.ownerId,
       createdById: input.createdById,
-      senderAccountId: defaultSender?.defaultSenderAccountId ?? null,
+      senderAccountId: brandSender?.id ?? null,
+      senderBrandId: brandSender ? input.brandId : null,
       // Every batch starts as a single initial email; follow-ups are added in review.
       steps: { create: [{ stepNumber: 1, delayDays: 0, subject: '', body: '' }] },
       recipients: {
         create: leads.map((lead) => ({
+          brandId: input.brandId,
           leadId: lead.id,
           leadEmail: lead.email,
           leadName: `${lead.firstName} ${lead.lastName}`.trim(),
           leadCompany: lead.company,
-          steps: { create: [{ stepNumber: 1, state: RecipientStepState.PENDING }] },
+          steps: {
+            create: [
+              { stepNumber: 1, state: RecipientStepState.PENDING, brandId: input.brandId },
+            ],
+          },
         })),
       },
     },
@@ -151,6 +191,7 @@ export async function createBatch(input: {
   })
 
   await notifyOwnerAndAdmins({
+    brandId: input.brandId,
     workspaceId: input.workspaceId,
     ownerId: input.ownerId,
     type: 'BATCH_READY_FOR_REVIEW',
@@ -181,12 +222,19 @@ export async function addRecipients(
     )
   }
 
+  // Brand-filtered as well as owner-filtered: appending a lead from a different
+  // brand would put a second business identity inside one approved sequence.
   const leads = await prisma.lead.findMany({
-    where: { id: { in: leadIds }, workspaceId: batch.workspaceId, ownerId: batch.ownerId },
+    where: {
+      id: { in: leadIds },
+      workspaceId: batch.workspaceId,
+      brandId: batch.brandId,
+      ownerId: batch.ownerId,
+    },
     select: { id: true, email: true, firstName: true, lastName: true, company: true },
   })
   if (leads.length !== new Set(leadIds).size) {
-    return fail(400, 'Every selected lead must belong to the batch owner.')
+    return fail(400, "Every selected lead must belong to the batch's brand and owner.")
   }
 
   const already = new Set(batch.recipients.map((r) => r.leadId))
@@ -198,6 +246,7 @@ export async function addRecipients(
         prisma.batchRecipient.create({
           data: {
             batchId: batch.id,
+            brandId: batch.brandId,
             leadId: lead.id,
             leadEmail: lead.email,
             leadName: `${lead.firstName} ${lead.lastName}`.trim(),
@@ -206,6 +255,7 @@ export async function addRecipients(
               create: batch.steps.map((s) => ({
                 stepNumber: s.stepNumber,
                 state: RecipientStepState.PENDING,
+                brandId: batch.brandId,
               })),
             },
           },
@@ -252,6 +302,11 @@ export async function replaceSteps(
   const incomplete = normalised.find((s) => !s.subject || !s.body)
   if (incomplete) return fail(422, `Step ${incomplete.stepNumber} needs a subject and a body.`)
 
+  const templateIds = [...new Set(normalised.flatMap(step => step.templateId ? [step.templateId] : []))]
+  if (templateIds.length && await prisma.emailTemplate.count({ where: {
+    id: { in: templateIds }, workspaceId: batch.workspaceId, brandId: batch.brandId, ownerId: batch.ownerId,
+  } }) !== templateIds.length) return fail(404, 'Template not found')
+
   await prisma.$transaction(async (tx) => {
     await tx.batchStep.deleteMany({ where: { batchId: batch.id } })
     await tx.batchStep.createMany({
@@ -274,7 +329,11 @@ export async function replaceSteps(
           where: {
             recipientId_stepNumber: { recipientId: recipient.id, stepNumber: step.stepNumber },
           },
-          create: { recipientId: recipient.id, stepNumber: step.stepNumber },
+          create: {
+            recipientId: recipient.id,
+            stepNumber: step.stepNumber,
+            brandId: batch.brandId,
+          },
           update: {},
         })
       }
@@ -299,6 +358,9 @@ export async function replaceSteps(
 
 /** Why the batch cannot be approved, or null when it is ready. */
 export async function approvalBlocker(batch: BatchWithRelations): Promise<string | null> {
+  if (!await prisma.$transaction(tx => principalBrandAccessWithin(tx, batch.ownerId, batch.workspaceId, batch.brandId))) {
+    return 'The owner no longer has access to an active brand.'
+  }
   const first = batch.steps.find((s) => s.stepNumber === 1)
   if (!first || !first.subject.trim() || !first.body.trim()) {
     return 'Add a subject and body before approving.'
@@ -319,6 +381,7 @@ export async function approvalBlocker(batch: BatchWithRelations): Promise<string
     senderAccountId: senderId,
     ownerId: batch.ownerId,
     workspaceId: batch.workspaceId,
+    brandId: batch.brandId,
     timezone: workspace?.timezone ?? 'UTC',
   })
   // A sender at its daily threshold does not block approval — the batch simply
@@ -352,7 +415,7 @@ export async function approveBatch(
   if (senderId && senderId !== batch.senderAccountId) {
     await prisma.outreachBatch.update({
       where: { id: batch.id },
-      data: { senderAccountId: senderId },
+      data: { senderAccountId: senderId, senderBrandId: batch.brandId },
     })
     batch = (await loadBatch(batch.id, batch.workspaceId)) as BatchWithRelations
   }
@@ -364,6 +427,8 @@ export async function approveBatch(
   const version = batch.approvalVersion + 1
 
   await prisma.$transaction(async (tx) => {
+    if (!await principalBrandAccessWithin(tx, approvedById, batch.workspaceId, batch.brandId) ||
+        !await principalBrandAccessWithin(tx, batch.ownerId, batch.workspaceId, batch.brandId)) throw new Error('Brand unavailable')
     await tx.outreachBatch.update({
       where: { id: batch.id },
       data: {
@@ -403,6 +468,7 @@ export async function approveBatch(
   await enqueueDueWork(approved)
 
   await notifyOwnerAndAdmins({
+    brandId: batch.brandId,
     workspaceId: batch.workspaceId,
     ownerId: batch.ownerId,
     type: 'BATCH_APPROVED',
@@ -518,6 +584,7 @@ export async function changeSender(
     senderAccountId,
     ownerId: batch.ownerId,
     workspaceId: batch.workspaceId,
+    brandId: batch.brandId,
     timezone: workspace?.timezone ?? 'UTC',
   })
   if (!check.ok) {
@@ -529,6 +596,9 @@ export async function changeSender(
     where: { id: batch.id },
     data: {
       senderAccountId,
+      // Keep the mirror in step with the pointer, or the composite key would
+      // reject the write.
+      senderBrandId: batch.brandId,
       ...(batch.state === BatchState.PAUSED_SENDER_CHANGE_REQUIRED
         ? { state: BatchState.SCHEDULED, pausedReason: null }
         : {}),
@@ -544,6 +614,7 @@ export async function changeSender(
   })
 
   await notifyUser({
+    brandId: batch.brandId,
     workspaceId: batch.workspaceId,
     userId: batch.ownerId,
     type: 'SENDER_CHANGED',
@@ -599,6 +670,7 @@ export async function enqueueDueWork(batch: BatchWithRelations, at = new Date())
         await prisma.sendWorkItem.create({
           data: {
             workspaceId: batch.workspaceId,
+            brandId: batch.brandId,
             ownerId: batch.ownerId,
             leadId: recipient.leadId,
             senderAccountId: batch.senderAccountId,
@@ -714,7 +786,7 @@ export async function settleBatchCompletion(batchId: string): Promise<void> {
 
   const batch = await prisma.outreachBatch.findUnique({
     where: { id: batchId },
-    select: { id: true, name: true, state: true, workspaceId: true, ownerId: true },
+    select: { id: true, name: true, state: true, workspaceId: true, ownerId: true, brandId: true },
   })
   if (!batch || TERMINAL.includes(batch.state)) return
 
@@ -724,6 +796,7 @@ export async function settleBatchCompletion(batchId: string): Promise<void> {
   })
 
   await notifyOwnerAndAdmins({
+    brandId: batch.brandId,
     workspaceId: batch.workspaceId,
     ownerId: batch.ownerId,
     type: 'SEQUENCE_COMPLETED',

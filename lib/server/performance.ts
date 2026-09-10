@@ -26,6 +26,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
 
 export interface PerformanceFilters {
+  brandIds?: string[]
   from?: Date | null
   to?: Date | null
   campaignId?: string | null
@@ -67,6 +68,7 @@ function emailWhere(
 ): Prisma.EmailLogWhereInput {
   return {
     workspaceId,
+    ...(filters.brandIds ? { brandId: { in: filters.brandIds } } : {}),
     sentById: userId,
     // Account mail is not outreach and must not appear in outreach metrics.
     source: { not: EmailSource.TRANSACTIONAL },
@@ -88,6 +90,7 @@ export async function performanceForUser(
   user: { id: string; name: string; email: string; role: string },
   filters: PerformanceFilters = {},
 ): Promise<UserPerformanceRow> {
+  const brandScope = filters.brandIds ? { brandId: { in: filters.brandIds } } : {}
   const where = emailWhere(workspaceId, user.id, filters)
   const acceptedWhere: Prisma.EmailLogWhereInput = { ...where, outcome: SendOutcome.ACCEPTED }
 
@@ -105,7 +108,7 @@ export async function performanceForUser(
     activeCampaigns,
     manualReplyRecords,
   ] = await Promise.all([
-    prisma.lead.count({ where: { workspaceId, ownerId: user.id } }),
+    prisma.lead.count({ where: { ...brandScope, workspaceId, ownerId: user.id } }),
     prisma.emailLog.count({ where }),
     prisma.emailLog.count({ where: acceptedWhere }),
     // Distinct leads is what makes "contacted" a people count, not a send count.
@@ -121,17 +124,18 @@ export async function performanceForUser(
       where: { ...acceptedWhere, repliedAt: { not: null } },
       select: { leadId: true },
     }),
-    prisma.followUp.count({ where: { userId: user.id, done: false } }),
+    prisma.followUp.count({ where: { ...brandScope, userId: user.id, done: false } }),
     prisma.outreachBatch.count({
       where: {
+        ...brandScope,
         workspaceId,
         ownerId: user.id,
         state: { in: ['APPROVED', 'SCHEDULED', 'SENDING'] },
       },
     }),
-    prisma.campaign.count({ where: { workspaceId, ownerId: user.id, status: 'ACTIVE' } }),
+    prisma.campaign.count({ where: { ...brandScope, workspaceId, ownerId: user.id, status: 'ACTIVE' } }),
     prisma.leadReply.count({
-      where: { workspaceId, source: 'MANUAL', lead: { ownerId: user.id } },
+      where: { ...brandScope, workspaceId, source: 'MANUAL', lead: { ownerId: user.id } },
     }),
   ])
 

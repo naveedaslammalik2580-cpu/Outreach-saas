@@ -1,3 +1,4 @@
+import { mockBrandRecordVisible } from '../brandScope'
 /**
  * Response helpers, request parsing and the single implementation of the
  * ownership/role rules used by every mock handler.
@@ -100,6 +101,7 @@ export function currentUserId(): string | null {
 export function visibleTo<T>(rows: T[], ownerOf: (row: T) => string | undefined): T[] {
   const me = getCurrentUser()
   if (!me) return []
+  rows = rows.filter(mockBrandRecordVisible)
   if (!isAdmin()) return rows.filter((row) => ownerOf(row) === me.id)
   // An admin is scoped to their own workspace, never across workspaces.
   const colleagues = workspaceMemberIds(me.workspaceId)
@@ -136,7 +138,7 @@ export function findOwned<T>(
   if (!me) return { error: unauthorized() }
 
   const record = rows.find((row) => idOf(row) === id)
-  if (!record) return { error: notFound('Record') }
+  if (!record || !mockBrandRecordVisible(record)) return { error: notFound('Record') }
 
   const owner = ownerOf(record)
   const permitted = isAdmin()

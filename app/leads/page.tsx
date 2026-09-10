@@ -1,4 +1,5 @@
 'use client'
+import { useBrands } from '@/lib/context/brand-context'
 
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
@@ -56,6 +57,7 @@ function validateField(name: string, value: string): string {
 }
 
 export default function LeadsPage() {
+  const { activeBrand } = useBrands()
   const router = useRouter()
   const [search, setSearch] = useState('')
   const [stageFilter, setStageFilter] = useState('')
@@ -79,6 +81,7 @@ export default function LeadsPage() {
   }, [search])
 
   const openCreate = () => {
+    if (!activeBrand) { toast.error('Select an active brand before creating a lead'); return }
     setEditingId(null)
     setForm(emptyForm)
     setFieldErrors({})
@@ -253,7 +256,7 @@ export default function LeadsPage() {
         subtitle={`${data?.data?.pagination?.total ?? 0} total`}
         actions={
           <div className="flex gap-2">
-            <Button variant="ghost" onClick={() => setImportOpen(true)}>Import Excel</Button>
+            <Button variant="ghost" onClick={() => activeBrand ? setImportOpen(true) : toast.error('Select an active brand before importing')}>Import Excel</Button>
             <Button onClick={openCreate}>
               + New Lead
             </Button>

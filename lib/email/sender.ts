@@ -63,15 +63,19 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
   // workspace it belongs to — never the caller's own identity.
   const lead = await prisma.lead.findUnique({
     where: { id: options.leadId },
-    select: { id: true, ownerId: true, workspaceId: true },
+    select: { id: true, ownerId: true, workspaceId: true, brandId: true },
   })
   if (!lead) return { success: false, error: 'Lead not found', reason: 'LEAD_NOT_FOUND' }
 
   const result = await dispatchOutreach({
     workspaceId: lead.workspaceId,
+    // Like the owner and the workspace, the brand is read from the lead rather
+    // than accepted from the caller.
+    brandId: lead.brandId,
     ownerId: lead.ownerId,
     actingUserId: options.sentById === lead.ownerId ? null : options.sentById,
     leadId: lead.id,
+    campaignId: options.campaignId,
     senderAccountId: options.senderAccountId,
     subject: options.subject,
     body: options.body,

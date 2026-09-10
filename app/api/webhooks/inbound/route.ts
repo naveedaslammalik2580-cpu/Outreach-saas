@@ -194,6 +194,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     let originating: {
       id: string
       leadId: string
+      brandId: string
       workspaceId: string | null
       lead: { id: string; workspaceId: string; firstName: string; lastName: string }
     } | null = null
@@ -204,6 +205,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         select: {
           id: true,
           leadId: true,
+          // The brand is read off the exact message being answered. A reply
+          // belongs to the identity that sent the original, never to whatever
+          // brand the address happens to appear under elsewhere.
+          brandId: true,
           workspaceId: true,
           lead: { select: { id: true, workspaceId: true, firstName: true, lastName: true } },
         },
@@ -251,6 +256,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (emailId) {
       await recordProviderReply({
         workspaceId: originating.lead.workspaceId,
+        brandId: originating.brandId,
         leadId: originating.lead.id,
         emailLogId: originating.id,
         providerMessageId: emailId,

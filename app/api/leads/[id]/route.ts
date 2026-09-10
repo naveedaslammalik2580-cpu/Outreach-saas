@@ -1,3 +1,5 @@
+import { resolveActor } from '@/lib/server/authz'
+import { requireBrandRecordAccess } from '@/lib/server/brandAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
@@ -14,12 +16,15 @@ export async function GET(
 ): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
       const lead = await getLeadById(params.id)
       if (!lead) return notFoundResponse('Lead')
-      if (lead.workspaceId !== ctx.workspaceId) return forbiddenResponse()
+      const access = await requireBrandRecordAccess(resolved.actor, lead, 'Lead')
+      if (!access.ok) return access.error
       const user = await getUserById(ctx.userId)
       if (!user) return errorResponse('User not found', 404)
-      if (user.role === Role.USER && lead.ownerId !== ctx.userId) return forbiddenResponse()
+      if (user.role === Role.USER && lead.ownerId !== ctx.userId) return notFoundResponse('Lead')
       return successResponse(lead)
     } catch {
       return errorResponse('Failed to fetch lead', 500)
@@ -33,12 +38,15 @@ export async function PATCH(
 ): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
       const existing = await getLeadById(params.id)
       if (!existing) return notFoundResponse('Lead')
-      if (existing.workspaceId !== ctx.workspaceId) return forbiddenResponse()
+      const access = await requireBrandRecordAccess(resolved.actor, existing, 'Lead')
+      if (!access.ok) return access.error
       const user = await getUserById(ctx.userId)
       if (!user) return errorResponse('User not found', 404)
-      if (user.role === Role.USER && existing.ownerId !== ctx.userId) return forbiddenResponse()
+      if (user.role === Role.USER && existing.ownerId !== ctx.userId) return notFoundResponse('Lead')
 
       const rawBody = (await request.json()) as Record<string, unknown>
 
@@ -76,12 +84,15 @@ export async function DELETE(
 ): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
       const existing = await getLeadById(params.id)
       if (!existing) return notFoundResponse('Lead')
-      if (existing.workspaceId !== ctx.workspaceId) return forbiddenResponse()
+      const access = await requireBrandRecordAccess(resolved.actor, existing, 'Lead')
+      if (!access.ok) return access.error
       const user = await getUserById(ctx.userId)
       if (!user) return errorResponse('User not found', 404)
-      if (user.role === Role.USER && existing.ownerId !== ctx.userId) return forbiddenResponse()
+      if (user.role === Role.USER && existing.ownerId !== ctx.userId) return notFoundResponse('Lead')
 
       await deleteLead(params.id)
       return successResponse({ deleted: true })

@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
-import { getActivityByWorkspace, getActivityByUser, getUserById } from '@/lib/db'
-import { Role } from '@/lib/db/types'
+import { getActivityByWorkspace, getActivityByUser } from '@/lib/db'
 import { successResponse, errorResponse } from '@/lib/api/response'
+import { resolveActor } from '@/lib/server/authz'
+import { resolveBrandContext, scopedBrandIds } from '@/lib/server/brandAccess'
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
@@ -11,13 +12,14 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       const { searchParams } = new URL(request.url)
       const limit = Math.min(parseInt(searchParams.get('limit') ?? '50', 10), 200)
 
-      const user = await getUserById(ctx.userId)
-      if (!user) return errorResponse('User not found', 404)
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
+      const { actor } = resolved
+      const brandCtx = await resolveBrandContext(actor, request.url)
 
-      const activity =
-        user.role === Role.ADMIN
-          ? await getActivityByWorkspace(ctx.workspaceId, limit)
-          : await getActivityByUser(ctx.userId, limit)
+      const activity = actor.isAdmin
+        ? await getActivityByWorkspace(actor.workspaceId, scopedBrandIds(brandCtx), limit, !brandCtx.requestedBrandId)
+        : await getActivityByUser(actor.userId, actor.workspaceId, scopedBrandIds(brandCtx), limit)
 
       return successResponse(activity)
     } catch {

@@ -13,6 +13,7 @@ import { Table, type Column } from '@/components/ui/Table'
 import { Modal } from '@/components/ui/Modal'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { useBrands } from '@/lib/context/brand-context'
 import { useAuth } from '@/lib/context/auth-context'
 import { MemberSenderSelect } from '@/components/settings/MemberSenderSelect'
 import { listSenderAccounts } from '@/lib/client/senderAccounts'
@@ -41,10 +42,11 @@ interface AddMemberForm {
   name: string
   email: string
   password: string
+  brandIds: string[]
   role: 'USER' | 'ADMIN'
 }
 
-const emptyForm: AddMemberForm = { name: '', email: '', password: '', role: 'USER' }
+const emptyForm: AddMemberForm = { name: '', email: '', password: '', role: 'USER', brandIds: [] }
 
 function validateField(name: string, value: string): string {
   if (!value.trim()) return 'Required'
@@ -55,6 +57,7 @@ function validateField(name: string, value: string): string {
 
 export default function SettingsPage() {
   const router = useRouter()
+  const { brands } = useBrands()
   const { user, loading, isAdmin } = useAuth()
   const [activeTab, setActiveTab] = useState<Tab>('workspace')
   const [workspaceName, setWorkspaceName] = useState('')
@@ -128,6 +131,7 @@ export default function SettingsPage() {
     }
 
     setAddingMember(true)
+    if (form.role === 'USER' && !form.brandIds.length) { setAddingMember(false); toast.error('Select at least one active brand'); return }
     const { error } = await inviteMember(form)
     setAddingMember(false)
     if (error) { setFieldErrors({ _form: error }); return }
@@ -355,6 +359,12 @@ export default function SettingsPage() {
             </select>
           </div>
 
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-semibold">Brand assignments{form.role === 'USER' ? ' (required)' : ''}</legend>
+            {brands.filter(b => b.status === 'ACTIVE').map(brand => <label key={brand.id} className="flex gap-2 text-sm">
+              <input type="checkbox" checked={form.brandIds.includes(brand.id)} onChange={event => setForm(previous => ({ ...previous, brandIds: event.target.checked ? [...previous.brandIds, brand.id] : previous.brandIds.filter(id => id !== brand.id) }))} />{brand.name}
+            </label>)}
+          </fieldset>
           {fieldErrors._form && <p className="text-sm text-danger">{fieldErrors._form}</p>}
 
           <div className="flex gap-3 pt-2">

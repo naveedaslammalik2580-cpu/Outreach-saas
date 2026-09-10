@@ -3,6 +3,7 @@ import { RecipientStepState } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
 import { successResponse, forbiddenResponse } from '@/lib/api/response'
 import { withActor } from '@/lib/server/route'
+import { resolveBrandContext, scopedBrandIds } from '@/lib/server/brandAccess'
 
 /**
  * Automated sequence steps — the emails a batch will send.
@@ -19,8 +20,15 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     const ownerId = actor.isAdmin ? (requested ?? undefined) : actor.userId
 
+    // Both narrowings, as everywhere else: the brand decides which pipelines
+    // are visible at all, the owner decides whose steps within them.
+    // BatchRecipientStep carries its own brandId, so this does not depend on
+    // the join staying correct.
+    const brandCtx = await resolveBrandContext(actor, req.url)
+
     const steps = await prisma.batchRecipientStep.findMany({
       where: {
+        brandId: { in: scopedBrandIds(brandCtx) },
         recipient: {
           batch: { workspaceId: actor.workspaceId, ...(ownerId ? { ownerId } : {}) },
         },

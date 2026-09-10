@@ -3,6 +3,7 @@ import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
 import { getUnhandledReplyCount } from '@/lib/db'
 import { resolveActor } from '@/lib/server/authz'
+import { resolveBrandContext, scopedBrandIds } from '@/lib/server/brandAccess'
 import { successResponse, errorResponse } from '@/lib/api/response'
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
@@ -12,7 +13,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       if ('error' in resolved) return resolved.error
       const { actor } = resolved
       const ownerId = actor.isAdmin ? null : actor.userId
-      const count = await getUnhandledReplyCount(actor.workspaceId, ownerId)
+      const brandCtx = await resolveBrandContext(actor, request.url)
+      const count = await getUnhandledReplyCount(
+        actor.workspaceId,
+        scopedBrandIds(brandCtx),
+        ownerId,
+      )
 
       return successResponse({ count })
     } catch {

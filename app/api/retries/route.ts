@@ -1,23 +1,38 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
-import { getUserById } from '@/lib/db'
 import { getPendingRetries, getRetriesByEmailLog } from '@/lib/db/retries'
-import { Role } from '@/lib/db/types'
-import { successResponse, errorResponse, forbiddenResponse } from '@/lib/api/response'
+import { successResponse, errorResponse } from '@/lib/api/response'
+import { resolveActor } from '@/lib/server/authz'
+import {
+  requireWorkspaceAdmin,
+  resolveBrandContext,
+  scopedBrandIds,
+} from '@/lib/server/brandAccess'
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
-      const user = await getUserById(ctx.userId)
-      if (!user || user.role !== Role.ADMIN) return forbiddenResponse()
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
+      const denied = requireWorkspaceAdmin(resolved.actor)
+      if (denied) return denied
 
       const { searchParams } = new URL(request.url)
       const emailLogId = searchParams.get('emailLogId')
 
+      // EmailRetry has no tenant column; it is placed by the message it belongs
+      // to. Both reads are therefore scoped through EmailLog, by workspace and
+      // by the brands this admin may see.
+      const brandCtx = await resolveBrandContext(resolved.actor, request.url)
+      const scope = {
+        workspaceId: resolved.actor.workspaceId,
+        brandIds: scopedBrandIds(brandCtx),
+      }
+
       const retries = emailLogId
-        ? await getRetriesByEmailLog(emailLogId)
-        : await getPendingRetries()
+        ? await getRetriesByEmailLog(emailLogId, scope)
+        : await getPendingRetries(scope)
 
       return successResponse(retries)
     } catch {

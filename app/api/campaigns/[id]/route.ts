@@ -1,8 +1,10 @@
+import { resolveActor } from '@/lib/server/authz'
+import { requireBrandRecordAccess } from '@/lib/server/brandAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
 import { getCampaignById, updateCampaign, deleteCampaign } from '@/lib/db'
-import { successResponse, errorResponse, notFoundResponse, forbiddenResponse } from '@/lib/api/response'
+import { successResponse, errorResponse, notFoundResponse } from '@/lib/api/response'
 import { updateCampaignSchema } from '@/lib/api/validation'
 
 export async function GET(
@@ -11,9 +13,12 @@ export async function GET(
 ): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
       const campaign = await getCampaignById(params.id)
       if (!campaign) return notFoundResponse('Campaign')
-      if (campaign.workspaceId !== ctx.workspaceId) return forbiddenResponse()
+      const access = await requireBrandRecordAccess(resolved.actor, campaign, 'Campaign')
+      if (!access.ok) return access.error
       return successResponse(campaign)
     } catch {
       return errorResponse('Failed to fetch campaign', 500)
@@ -27,9 +32,12 @@ export async function PATCH(
 ): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
       const existing = await getCampaignById(params.id)
       if (!existing) return notFoundResponse('Campaign')
-      if (existing.workspaceId !== ctx.workspaceId) return forbiddenResponse()
+      const access = await requireBrandRecordAccess(resolved.actor, existing, 'Campaign')
+      if (!access.ok) return access.error
 
       const body: unknown = await request.json()
       const parsed = updateCampaignSchema.safeParse(body)
@@ -51,9 +59,12 @@ export async function DELETE(
 ): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
       const existing = await getCampaignById(params.id)
       if (!existing) return notFoundResponse('Campaign')
-      if (existing.workspaceId !== ctx.workspaceId) return forbiddenResponse()
+      const access = await requireBrandRecordAccess(resolved.actor, existing, 'Campaign')
+      if (!access.ok) return access.error
 
       await deleteCampaign(params.id)
       return successResponse({ deleted: true })

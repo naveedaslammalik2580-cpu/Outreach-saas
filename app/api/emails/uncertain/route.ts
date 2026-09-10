@@ -1,3 +1,4 @@
+import { resolveBrandContext, scopedBrandIds } from '@/lib/server/brandAccess'
 import type { NextRequest, NextResponse } from 'next/server'
 import { SendOutcome } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
@@ -23,7 +24,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const page = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1)
     const limit = Math.min(100, Math.max(1, Number.parseInt(params.get('limit') ?? '20', 10) || 20))
 
-    const where = { workspaceId: actor.workspaceId, outcome: SendOutcome.UNCERTAIN }
+    const brandIds = scopedBrandIds(await resolveBrandContext(actor, req.url))
+    const where = { workspaceId: actor.workspaceId, brandId: { in: brandIds }, outcome: SendOutcome.UNCERTAIN }
 
     const [rows, total] = await Promise.all([
       prisma.emailLog.findMany({

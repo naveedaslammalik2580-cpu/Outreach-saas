@@ -25,6 +25,9 @@ export type UpdateUserInput = {
 }
 
 export type CreateLeadInput = {
+  /** Required. A lead belongs to exactly one brand and there is no default:
+   *  guessing one would file a prospect under the wrong business identity. */
+  brandId: string
   firstName: string
   lastName: string
   email: string
@@ -55,6 +58,8 @@ export type UpdateLeadInput = {
 }
 
 export type CreateCampaignInput = {
+  /** Required, and fixed once the campaign has operational history. */
+  brandId: string
   name: string
   subject: string
   body: string
@@ -80,6 +85,9 @@ export type UpdateCampaignInput = {
 }
 
 export type CreateEmailLogInput = {
+  /** The brand the message was sent as, frozen with the rest of the
+   *  attribution at send time. */
+  brandId: string
   to: string
   subject: string
   body: string
@@ -91,6 +99,7 @@ export type CreateEmailLogInput = {
 }
 
 export type CreateFollowUpInput = {
+  brandId: string
   scheduledAt: Date
   note?: string
   leadId: string
@@ -114,6 +123,8 @@ export type UpdateSequenceInput = {
 }
 
 export type CreateSenderAccountInput = {
+  /** A sender speaks for one brand. Never inferred from the email domain. */
+  brandId: string
   email: string
   name: string
   dailyLimit?: number
@@ -129,6 +140,7 @@ export type UpdateSenderAccountInput = {
 }
 
 export type CreateTemplateInput = {
+  brandId: string
   name: string
   subject: string
   body: string
@@ -150,6 +162,9 @@ export type CreateActivityInput = {
   userId: string
   workspaceId: string
   leadId?: string
+  /** Optional: workspace-level activity — a member added, the plan changed —
+   *  belongs to no brand. */
+  brandId?: string | null
 }
 
 export type UserMetrics = {

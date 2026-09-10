@@ -2,6 +2,8 @@ import { API_ROUTES } from '@/lib/api/routes'
 import { apiRequest, type ApiResponse, type Pagination } from './api'
 
 export interface EmailLog {
+  brandId?: string
+  brand?: { id: string; name: string }
   id: string
   to: string
   subject: string

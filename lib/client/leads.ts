@@ -3,6 +3,8 @@ import { apiRequest, type ApiResponse, type PaginatedResult } from './api'
 import type { ImportRow, ImportSummary } from '@/lib/workflow/types'
 
 export interface Lead {
+  brandId?: string
+  brand?: { id: string; name: string }
   id: string
   firstName: string
   lastName: string

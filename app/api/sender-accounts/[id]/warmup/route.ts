@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
-import { getSenderAccountById, updateWarmupStatus, getUserById } from '@/lib/db'
-import { Role } from '@prisma/client'
-import { successResponse, errorResponse, notFoundResponse, forbiddenResponse } from '@/lib/api/response'
+import { getSenderAccountById, updateWarmupStatus } from '@/lib/db'
+import { successResponse, errorResponse, notFoundResponse } from '@/lib/api/response'
+import { resolveActor } from '@/lib/server/authz'
+import { requireBrandAccess, requireWorkspaceAdmin } from '@/lib/server/brandAccess'
 import { z } from 'zod'
 import { WarmupStatus } from '@/lib/db/types'
 
@@ -15,13 +16,22 @@ export async function PATCH(
 ): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
-      const user = await getUserById(ctx.userId)
-      if (!user) return errorResponse('User not found', 404)
-      if (user.role !== Role.ADMIN) return forbiddenResponse()
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
+      const denied = requireWorkspaceAdmin(resolved.actor)
+      if (denied) return denied
 
       const existing = await getSenderAccountById(params.id)
-      if (!existing) return notFoundResponse('Sender account')
-      if (existing.workspaceId !== ctx.workspaceId) return forbiddenResponse()
+      if (!existing || existing.workspaceId !== ctx.workspaceId) {
+        return notFoundResponse('Sender account')
+      }
+      // Brand access as well as workspace. An admin holds every brand in their
+      // own workspace, so this changes nothing for them today; it is here so
+      // the rule is stated in one form everywhere, and so a sender outside the
+      // caller's reach answers 404 rather than 403 — the same convention every
+      // other record follows, and the one that does not confirm existence.
+      const access = await requireBrandAccess(resolved.actor, existing.brandId)
+      if (!access.ok) return access.error
 
       const body: unknown = await request.json()
       const parsed = warmupSchema.safeParse(body)

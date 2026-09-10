@@ -1,3 +1,4 @@
+import { mockBrandRecordVisible } from '../brandScope'
 /**
  * Notification routes.
  *
@@ -25,7 +26,7 @@ export function handleNotifications(
   if (!me) return unauthorized()
 
   /** Only ever the caller's own rows — admins have their own admin copies. */
-  const mine = () => db.notifications.filter((n) => n.userId === me.id)
+  const mine = () => db.notifications.filter((n) => n.userId === me.id && mockBrandRecordVisible(n))
 
   if (path === '/api/notifications' && method === 'GET') {
     let rows = mine()

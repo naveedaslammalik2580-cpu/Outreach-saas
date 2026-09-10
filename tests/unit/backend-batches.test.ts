@@ -18,6 +18,9 @@ function batchLike(overrides: Record<string, unknown> = {}) {
     name: 'Q3 outreach',
     state: 'SCHEDULED',
     workspaceId: 'ws1',
+    // Every batch belongs to exactly one brand. `seedBasics` creates brand1 and
+    // assigns owner1 to it, which is what the approval guard re-checks.
+    brandId: 'brand1',
     ownerId: 'owner1',
     createdById: 'owner1',
     senderAccountId: 'snd1',
@@ -73,6 +76,7 @@ test('editing approved copy invalidates the approval', async () => {
     steps: approved.steps.map((s) => ({ ...s, templateId: null })) as never,
     senderAccountId: approved.senderAccountId,
     scheduledAt: approved.scheduledAt.toISOString(),
+    brandId: approved.brandId,
   })
 
   assert.equal(
@@ -89,6 +93,28 @@ test('editing approved copy invalidates the approval', async () => {
   )
 })
 
+test('moving a batch to another brand invalidates the approval', async () => {
+  const h = createHarness()
+  const batches = h.load<typeof import('@/lib/server/batches')>('lib/server/batches.js')
+  const sequence = h.load<typeof import('@/lib/workflow/sequence')>('lib/workflow/sequence.js')
+
+  const approved = batchLike()
+  approved.approvedSnapshot = sequence.sequenceSnapshot({
+    steps: approved.steps.map((s) => ({ ...s, templateId: null })) as never,
+    senderAccountId: approved.senderAccountId,
+    scheduledAt: approved.scheduledAt.toISOString(),
+    brandId: approved.brandId,
+  })
+
+  // Reviewing "is this the right message?" and "is this the right company
+  // sending it?" are the same question, so a brand change is a content change.
+  assert.equal(
+    batches.batchNeedsReapproval({ ...approved, brandId: 'brand_other' } as never),
+    true,
+    'a different business identity requires renewed approval',
+  )
+})
+
 test('changing the sender or the schedule also invalidates approval', async () => {
   const h = createHarness()
   const batches = h.load<typeof import('@/lib/server/batches')>('lib/server/batches.js')
@@ -99,6 +125,7 @@ test('changing the sender or the schedule also invalidates approval', async () =
     steps: approved.steps as never,
     senderAccountId: approved.senderAccountId,
     scheduledAt: approved.scheduledAt.toISOString(),
+    brandId: approved.brandId,
   })
 
   assert.equal(
@@ -126,6 +153,7 @@ test('the delay of a later step is part of what was approved', async () => {
     steps: approved.steps as never,
     senderAccountId: approved.senderAccountId,
     scheduledAt: approved.scheduledAt.toISOString(),
+    brandId: approved.brandId,
   })
 
   const retimed = {
@@ -307,7 +335,7 @@ test('a recipient is complete only when every step is terminal', async () => {
 
 async function seedPreview(h: ReturnType<typeof createHarness>, rows: unknown[]) {
   await h.prisma.leadImportPreview.create({
-    data: {
+    data: { brandId: 'brand1',
       id: 'prev1',
       workspaceId: 'ws1',
       createdById: 'owner1',

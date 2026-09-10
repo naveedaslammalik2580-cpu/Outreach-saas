@@ -30,6 +30,8 @@ import {
   isEmailDeliveryEnabled,
 } from '@/lib/safety/controls'
 import { checkLeadSendable, checkSenderEligibility } from './senderPolicy'
+import { principalBrandAccessWithin } from './brandAccess'
+import { evaluateCampaignApproval } from './campaignApproval'
 import {
   commitSenderCapacity,
   releaseSenderCapacity,
@@ -40,6 +42,15 @@ import {
 
 export interface DispatchInput {
   workspaceId: string
+  /**
+   * The brand this message is sent as.
+   *
+   * Re-validated here against the lead and the sender rather than trusted from
+   * the caller: a work item may have been queued before a brand changed, and
+   * the message that actually goes out must carry the identity that was
+   * approved for it.
+   */
+  brandId: string
   /** The member whose outreach this is. Quota and sender eligibility use this. */
   ownerId: string
   /** Set when an admin sends on the owner's behalf. Never replaces ownerId. */
@@ -50,6 +61,7 @@ export interface DispatchInput {
   body: string
   source: EmailSource
   batchId?: string | null
+  campaignId?: string | null
   batchStepNumber?: number | null
   inReplyToEmailLogId?: string | null
   /**
@@ -81,10 +93,39 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     }
   }
 
+  const brandAllowed = await prisma.$transaction(async (tx) => {
+    if (!await principalBrandAccessWithin(tx, input.ownerId, input.workspaceId, input.brandId)) return false
+    if (input.actingUserId) {
+      const admin = await tx.user.findFirst({ where: { id: input.actingUserId, workspaceId: input.workspaceId, role: 'ADMIN' } })
+      if (!admin) return false
+    }
+    const lead = await tx.lead.findFirst({ where: {
+      id: input.leadId, workspaceId: input.workspaceId, brandId: input.brandId, ownerId: input.ownerId,
+    } })
+    if (!lead) return false
+    if (input.source === EmailSource.CAMPAIGN && !input.campaignId) return false
+    if (input.campaignId) {
+      const campaign = await tx.campaign.findFirst({ where: {
+        id: input.campaignId, workspaceId: input.workspaceId, brandId: input.brandId, ownerId: input.ownerId,
+      } })
+      if (!campaign || campaign.status !== 'ACTIVE' || !evaluateCampaignApproval(campaign).approved ||
+          campaign.senderAccountId !== input.senderAccountId || campaign.subject !== input.subject || campaign.body !== input.body) return false
+      if (!await tx.campaignLead.findFirst({ where: { campaignId: campaign.id, leadId: input.leadId, brandId: input.brandId } })) return false
+    }
+    if (input.batchId && !await tx.outreachBatch.findFirst({ where: {
+      id: input.batchId, workspaceId: input.workspaceId, brandId: input.brandId, ownerId: input.ownerId,
+    } })) return false
+    if (input.inReplyToEmailLogId && !await tx.emailLog.findFirst({ where: {
+      id: input.inReplyToEmailLogId, workspaceId: input.workspaceId, brandId: input.brandId, leadId: input.leadId,
+    } })) return false
+    return true
+  })
+  if (!brandAllowed) return { ok: false, outcome: SendOutcome.FAILED, reason: 'BRAND_ACCESS_DENIED' }
+
   // Replaying the same logical send returns the original result rather than
   // producing a second message.
   const existing = await prisma.emailLog.findUnique({
-    where: { idempotencyKey: input.idempotencyKey },
+    where: { idempotencyKey: input.idempotencyKey, workspaceId: input.workspaceId, brandId: input.brandId, leadId: input.leadId, ownerId: input.ownerId },
     select: { id: true, outcome: true, providerMessageId: true },
   })
   if (existing) {
@@ -105,7 +146,14 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   }
 
   // ── 1. eligibility, before anything with a side effect ──────────────────
-  const leadCheck = await checkLeadSendable({ leadId: input.leadId, workspaceId: input.workspaceId })
+  // The brand is part of the lead lookup, so a lead that has since moved brand
+  // — or a caller naming the wrong one — fails here rather than being mailed
+  // under an identity nobody approved.
+  const leadCheck = await checkLeadSendable({
+    leadId: input.leadId,
+    workspaceId: input.workspaceId,
+    brandId: input.brandId,
+  })
   if (!leadCheck.ok) {
     return { ok: false, outcome: SendOutcome.FAILED, reason: leadCheck.reason, error: leadCheck.message }
   }
@@ -114,6 +162,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     senderAccountId: input.senderAccountId,
     ownerId: input.ownerId,
     workspaceId: input.workspaceId,
+    brandId: input.brandId,
     timezone: workspace.timezone,
   })
   if (!senderCheck.ok || !senderCheck.sender) {
@@ -129,6 +178,17 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   const lead = await prisma.lead.findUnique({ where: { id: input.leadId } })
   if (!lead) {
     return { ok: false, outcome: SendOutcome.FAILED, reason: 'LEAD_NOT_FOUND' }
+  }
+  // Belt and braces alongside the composite key on EmailLog: the write would
+  // fail anyway, but a machine-readable refusal is better than a constraint
+  // violation surfacing as an unexplained 500.
+  if (lead.brandId !== input.brandId) {
+    return {
+      ok: false,
+      outcome: SendOutcome.FAILED,
+      reason: 'LEAD_WRONG_BRAND',
+      error: 'This lead belongs to a different brand than the one being sent as.',
+    }
   }
 
   // ── 2. reserve capacity before the provider is touched ──────────────────
@@ -300,6 +360,7 @@ function writeLog(
 ) {
   return prisma.emailLog.create({
     data: {
+      brandId: input.brandId,
       to: fields.to,
       subject: fields.subject,
       from: fields.from,
@@ -316,6 +377,7 @@ function writeLog(
       senderAccountId: fields.senderAccountId,
       source: input.source,
       batchId: input.batchId ?? null,
+      campaignId: input.campaignId ?? null,
       batchStepNumber: input.batchStepNumber ?? null,
       inReplyToEmailLogId: input.inReplyToEmailLogId ?? null,
       provider: fields.provider,
@@ -373,14 +435,24 @@ export function manualIdempotencyKey(leadId: string, actorId: string, nonce: str
  * idempotency APIs before any resend. They are surfaced here so the state is
  * visible rather than silently stuck.
  */
-export function listUncertainSends(workspaceId: string, limit = 50) {
+export function listUncertainSends(
+  workspaceId: string,
+  limit = 50,
+  brandIds?: string[] | null,
+) {
   return prisma.emailLog.findMany({
-    where: { workspaceId, outcome: SendOutcome.UNCERTAIN },
+    where: {
+      workspaceId,
+      outcome: SendOutcome.UNCERTAIN,
+      ...(brandIds ? { brandId: { in: brandIds } } : {}),
+    },
     select: {
       id: true,
       to: true,
       subject: true,
       leadId: true,
+      brandId: true,
+      brand: { select: { id: true, name: true } },
       senderAccountId: true,
       uncertainAt: true,
       idempotencyKey: true,

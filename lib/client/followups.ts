@@ -8,6 +8,8 @@ export interface FollowUpLead {
 }
 
 export interface FollowUp {
+  brandId?: string
+  brand?: { id: string; name: string }
   id: string
   scheduledAt: string
   note?: string | null

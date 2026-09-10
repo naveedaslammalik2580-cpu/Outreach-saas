@@ -15,8 +15,8 @@
 import type { ImportRow, ImportSummary } from '@/lib/workflow/types'
 import { assertRowLimit, parseWorkbook, WorkbookError } from '@/lib/xlsx/parseWorkbook'
 import { buildInitialMapping, buildRows, type ColumnMapping } from '@/lib/xlsx/buildRows'
-import { WORKSPACE_ID } from '../data'
 import { getCurrentUser, getDb, isAdmin, nextId, nowIso } from '../store'
+import { mockBrandAccess, mockMemberBrandAccess } from '../brandScope'
 import { notify, notifyOwnerAndAdmins } from './notify'
 import {
   asRecord,
@@ -29,19 +29,19 @@ import {
 } from './shared'
 
 /** Emails already owned by one user, normalized for comparison. */
-function ownedEmails(userId: string): Set<string> {
+function ownedEmails(userId: string, brandId: string): Set<string> {
   return new Set(
     getDb()
-      .leads.filter((l) => l.ownerId === userId)
+      .leads.filter((l) => l.ownerId === userId && l.brandId === brandId)
       .map((l) => l.email.trim().toLowerCase()),
   )
 }
 
 /** Emails owned by anyone *except* the target user, in this workspace. */
-function otherUsersEmails(userId: string): Set<string> {
+function otherUsersEmails(userId: string, brandId: string): Set<string> {
   return new Set(
     getDb()
-      .leads.filter((l) => l.ownerId !== userId)
+      .leads.filter((l) => l.ownerId !== userId && l.brandId === brandId)
       .map((l) => l.email.trim().toLowerCase()),
   )
 }
@@ -65,11 +65,18 @@ export function handleLeadImport(
     const target = resolveTargetUser(str(rec, 'targetUserId'), db.users.map((u) => u.id))
     if ('error' in target) return target.error
 
+    // Two checks, both required: the caller must be able to work in the brand,
+    // and so must the member the import is being arranged for. 404 for either,
+    // so an unassigned brand cannot be told apart from one that never existed.
+    const brandId = str(rec, 'brandId')
+    if (!brandId || !mockBrandAccess(brandId, true)) return fail('Brand not found', 404)
+    if (!mockMemberBrandAccess(target.userId, brandId)) return fail('Brand not found', 404)
+
     return ok({
       targetUserId: target.userId,
-      ownedEmails: [...ownedEmails(target.userId)],
+      ownedEmails: [...ownedEmails(target.userId, brandId)],
       // Admins arrange the import, so only they receive the cross-user hint.
-      otherUserEmails: isAdmin() ? [...otherUsersEmails(target.userId)] : [],
+      otherUserEmails: isAdmin() ? [...otherUsersEmails(target.userId, brandId)] : [],
     })
   }
 
@@ -95,7 +102,7 @@ export function handleLeadImport(
 
     const preview = db.importPreviews.find((x) => x.id === previewId)
     // Somebody else's preview is reported as missing, not forbidden.
-    if (!preview || preview.createdById !== me.id) return fail('Import preview not found.', 404)
+    if (!preview || preview.createdById !== me.id || !preview.brandId || !mockBrandAccess(preview.brandId, true) || !mockMemberBrandAccess(preview.targetOwnerId, preview.brandId)) return fail('Import preview not found.', 404)
 
     if (preview.confirmedAt) {
       return ok({
@@ -109,7 +116,7 @@ export function handleLeadImport(
       return fail('This import preview has expired. Upload the workbook again.', 410)
     }
 
-    const owned = ownedEmails(preview.targetOwnerId)
+    const owned = ownedEmails(preview.targetOwnerId, preview.brandId)
     const seen = new Set<string>()
     let imported = 0
     let skipped = 0
@@ -124,6 +131,7 @@ export function handleLeadImport(
       seen.add(email)
       const now = nowIso()
       db.leads.unshift({
+        brandId: preview.brandId,
         id: nextId('lead'),
         firstName: row.firstName || '',
         lastName: row.lastName || '',
@@ -140,7 +148,7 @@ export function handleLeadImport(
         subscribers: null,
         channelUrl: null,
         ownerId: preview.targetOwnerId,
-        workspaceId: WORKSPACE_ID,
+        workspaceId: me.workspaceId,
         createdAt: now,
         updatedAt: now,
       })
@@ -159,6 +167,7 @@ export function handleLeadImport(
 
     const ownerName = db.users.find((u) => u.id === preview.targetOwnerId)?.name ?? 'a member'
     db.activity.unshift({
+      brandId: preview.brandId,
       id: nextId('act'),
       action: 'LEAD_IMPORTED',
       description: `Imported ${imported} lead(s) from an Excel workbook for ${ownerName}`,
@@ -168,6 +177,7 @@ export function handleLeadImport(
     })
 
     notifyOwnerAndAdmins({
+      brandId: preview.brandId,
       userId: preview.targetOwnerId,
       type: 'IMPORT_COMPLETED',
       title: 'Import completed',
@@ -180,6 +190,7 @@ export function handleLeadImport(
     const rejected = summary.invalid + skipped
     if (rejected > 0) {
       notify({
+        brandId: preview.brandId,
         userId: preview.targetOwnerId,
         type: 'IMPORT_ROWS_REJECTED',
         title: `${rejected} row${rejected === 1 ? '' : 's'} were not imported`,
@@ -231,6 +242,15 @@ export async function handleLeadImportUpload(
     )
     if ('error' in target) return target.error
 
+    // The brand is stored on the preview and read back from there at
+    // confirmation, exactly as the real route does it, so a confirmation
+    // cannot redirect the import into a different brand.
+    const brandId = form.get('brandId')
+    if (typeof brandId !== 'string' || !mockBrandAccess(brandId, true)) {
+      return fail('Brand not found', 404)
+    }
+    if (!mockMemberBrandAccess(target.userId, brandId)) return fail('Brand not found', 404)
+
     let sheets
     try {
       sheets = await parseWorkbook(file)
@@ -274,11 +294,13 @@ export async function handleLeadImportUpload(
     const built = buildRows({
       sheet,
       mapping: effective,
-      existingOwnerEmails: ownedEmails(target.userId),
-      otherUserEmails: isAdmin() ? otherUsersEmails(target.userId) : new Set<string>(),
+      existingOwnerEmails: ownedEmails(target.userId, brandId),
+      otherUserEmails: isAdmin() ? otherUsersEmails(target.userId, brandId) : new Set<string>(),
     })
 
+    if (!mockBrandAccess(brandId, true)) return fail('Brand not found', 404)
     const preview = {
+      brandId,
       id: nextId('imp'),
       createdById: me.id,
       targetOwnerId: target.userId,

@@ -1,3 +1,4 @@
+import type { BrandSummary } from '@/lib/client/brands'
 /**
  * Deterministic demo data for mock mode.
  *
@@ -43,6 +44,8 @@ export interface MockUser extends WorkspaceMember {
 }
 
 export interface MockCampaignLead {
+  brandId?: string
+  brand?: { id: string; name: string }
   id: string
   campaignId: string
   leadId: string
@@ -51,6 +54,8 @@ export interface MockCampaignLead {
 }
 
 export interface MockLeadReply {
+  brandId?: string
+  brand?: { id: string; name: string }
   id: string
   leadId: string
   fromEmail: string
@@ -71,6 +76,8 @@ export interface MockLeadReply {
 }
 
 export interface MockActivityEntry {
+  brandId?: string
+  brand?: { id: string; name: string }
   id: string
   action: string
   description: string
@@ -80,6 +87,8 @@ export interface MockActivityEntry {
 }
 
 export interface MockDb {
+  brands: BrandSummary[]
+  brandMemberships: Array<{ brandId: string; userId: string; workspaceId: string }>
   workspace: WorkspaceInfo
   users: MockUser[]
   leads: Lead[]
@@ -100,6 +109,8 @@ export interface MockDb {
 
 /** A server-validated preview awaiting confirmation, mirroring the real table. */
 export interface MockImportPreview {
+  brandId?: string
+  brand?: { id: string; name: string }
   id: string
   createdById: string
   targetOwnerId: string
@@ -624,7 +635,18 @@ export function createSeedData(): MockDb {
     daysAgo,
     daysAhead,
   }
-  return {
+  const db: MockDb = {
+    brands: [
+      { id: 'brand_tetragenuis', workspaceId: WORKSPACE_ID, name: 'Tetragenuis', slug: 'tetragenuis', status: 'ACTIVE' },
+      { id: 'brand_pentium', workspaceId: WORKSPACE_ID, name: 'Pentium Solution', slug: 'pentium-solution', status: 'ACTIVE' },
+      { id: 'brand_tetrcpa', workspaceId: WORKSPACE_ID, name: 'TETRCPA', slug: 'tetrcpa', status: 'ACTIVE' },
+      { id: 'brand_other', workspaceId: OTHER_WORKSPACE_ID, name: 'Other Workspace', slug: 'other', status: 'ACTIVE' },
+    ],
+    brandMemberships: [
+      { workspaceId: WORKSPACE_ID, userId: USER_ID, brandId: 'brand_tetragenuis' },
+      { workspaceId: WORKSPACE_ID, userId: SECOND_USER_ID, brandId: 'brand_pentium' },
+      { workspaceId: WORKSPACE_ID, userId: SECOND_USER_ID, brandId: 'brand_tetrcpa' },
+    ],
     workspace: {
       id: WORKSPACE_ID,
       name: 'Northwind Outreach',
@@ -651,4 +673,51 @@ export function createSeedData(): MockDb {
     senderCounters: buildSenderCounters(workflowCtx),
     importPreviews: [],
   }
+
+  const ownerBrand = (owner?: string) => owner === OTHER_ADMIN_ID ? 'brand_other' : owner === SECOND_USER_ID ? 'brand_pentium' : 'brand_tetragenuis'
+  for (const row of [...db.leads, ...db.templates, ...db.senderAccounts, ...db.campaigns]) row.brandId = ownerBrand(row.ownerId)
+  for (const row of db.batches) row.brandId = ownerBrand(row.ownerId)
+  for (const row of [...db.emails, ...db.followUps, ...db.replies, ...db.campaignLeads]) row.brandId = db.leads.find(lead => lead.id === row.leadId)?.brandId
+  for (const row of db.batchRecipients) row.brandId = db.batches.find(batch => batch.id === row.batchId)?.brandId
+  for (const row of db.notifications) row.brandId = ownerBrand(row.userId)
+  for (const row of db.activity) row.brandId = ownerBrand(row.userId)
+  for (const user of db.users) user.brandIds = db.brandMemberships.filter(m => m.userId === user.id).map(m => m.brandId)
+  // Complete business identities without changing any default sender selection.
+  const prototypeLead = db.leads.find(lead => lead.ownerId === SECOND_USER_ID)
+  const prototypeSender = db.senderAccounts[0]
+  const prototypeTemplate = db.templates[0]
+  const prototypeCampaign = db.campaigns[0]
+  if (prototypeLead && prototypeSender && prototypeTemplate && prototypeCampaign) {
+    for (const brandId of ['brand_pentium', 'brand_tetrcpa']) {
+      const sender = { ...prototypeSender, id: `${brandId}_sender`, ownerId: SECOND_USER_ID, brandId,
+        email: `outreach@${brandId.replace('brand_', '')}.example`, dailySent: 0 }
+      const template = { ...prototypeTemplate, id: `${brandId}_template`, ownerId: SECOND_USER_ID, brandId, name: `${brandId} introduction` }
+      const campaign = { ...prototypeCampaign, id: `${brandId}_campaign`, ownerId: SECOND_USER_ID, brandId,
+        name: `${brandId} introduction`, senderAccountId: sender.id, templateId: template.id, status: 'DRAFT' as const,
+        sent: 0, opened: 0, replied: 0, bounced: 0, approvedAt: null, approvedSnapshot: null, approvedById: null }
+      db.senderAccounts.push(sender)
+      db.templates.push(template)
+      db.campaigns.push(campaign)
+    }
+    const lead = { ...prototypeLead, id: 'lead_tetrcpa', brandId: 'brand_tetrcpa', repliedAt: daysAgo(1), stage: 'REPLIED' as const, replyHandled: false }
+    db.leads.push(lead)
+    const original = db.emails[0]
+    if (original) {
+      // A one-off manual send: no campaign and no batch produced it, so both
+      // pointers are absent rather than null. `EmailLog` models them as
+      // optional strings, and a null would be a third state nothing reads.
+      const email = { ...original, id: 'email_tetrcpa', brandId: lead.brandId, leadId: lead.id,
+        ownerId: SECOND_USER_ID, sentById: SECOND_USER_ID, to: lead.email,
+        campaignId: undefined, batchId: undefined,
+        senderAccountId: 'brand_tetrcpa_sender', status: 'REPLIED' as const }
+      db.emails.push(email)
+      const reply = db.replies[0]
+      if (reply) db.replies.push({ ...reply, id: 'reply_tetrcpa', brandId: lead.brandId, leadId: lead.id,
+        emailLogId: email.id, providerMessageId: 'mock-tetrcpa-reply', fromEmail: lead.email })
+    }
+    const notice = db.notifications.find(n => n.userId === SECOND_USER_ID)
+    if (notice) db.notifications.push({ ...notice, id: 'notification_tetrcpa', brandId: lead.brandId,
+      title: 'TETRCPA reply', href: `/leads/${lead.id}`, dedupeKey: 'mock-tetrcpa-notice' })
+  }
+  return db
 }

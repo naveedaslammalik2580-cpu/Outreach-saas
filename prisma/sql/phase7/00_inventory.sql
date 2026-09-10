@@ -114,3 +114,17 @@ SELECT e.extname, n.nspname AS schema, e.extversion
 FROM pg_extension e
 JOIN pg_namespace n ON n.oid = e.extnamespace
 ORDER BY e.extname;
+
+\echo 'Phase 6B: Brand structures and migration evidence'
+SELECT to_regclass('public."Brand"') AS brand_table,
+       to_regclass('public."BrandMembership"') AS membership_table;
+-- If any environment has applied this baseline, STOP: it cannot be rewritten.
+-- Inspect migration history queries above before approving any later action.
+SELECT c.conrelid::regclass AS child, c.conname, pg_get_constraintdef(c.oid)
+FROM pg_constraint c WHERE c.conrelid IN
+ (to_regclass('public."Brand"'), to_regclass('public."BrandMembership"'))
+ORDER BY child, c.conname;
+-- Extension ownership is authoritative; a public name alone proves nothing.
+SELECT e.extname, pg_describe_object(d.classid,d.objid,d.objsubid) AS owned_object
+FROM pg_depend d JOIN pg_extension e ON e.oid=d.refobjid
+WHERE d.deptype='e' ORDER BY e.extname, owned_object;

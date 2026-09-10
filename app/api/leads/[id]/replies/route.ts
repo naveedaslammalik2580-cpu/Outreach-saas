@@ -1,3 +1,4 @@
+import { requireBrandRecordAccess } from '@/lib/server/brandAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import { resolveActor, ownershipScope } from '@/lib/server/authz'
@@ -16,10 +17,10 @@ export async function GET(
       const { actor } = resolved
       const lead = await prisma.lead.findFirst({
         where: { id: params.id, ...ownershipScope(actor) },
-        select: { id: true },
+        select: { id: true, brandId: true, workspaceId: true, ownerId: true },
       })
-      if (!lead) return notFoundResponse('Lead')
-      return successResponse(await getLeadReplies(lead.id, actor.workspaceId))
+      if (!lead || !(await requireBrandRecordAccess(actor, lead, 'Lead')).ok) return notFoundResponse('Lead')
+      return successResponse(await getLeadReplies(lead.id, actor.workspaceId, actor.isAdmin ? undefined : actor.userId))
     } catch {
       return errorResponse('Failed to fetch replies', 500)
     }

@@ -86,62 +86,11 @@ ALTER ROLE outreach_worker NOBYPASSRLS NOSUPERUSER NOCREATEROLE NOCREATEDB;
 -- application issues neither, so neither role has any legitimate reason to
 -- reach an application table.
 --
--- Revoking USAGE on the schema is the outer wall: without it, a table grant
--- restored by accident is still unusable. The per-table revokes are the inner
--- wall, in case USAGE is granted back.
---
--- `service_role` is NOT revoked here. It holds BYPASSRLS by Supabase's design,
--- so revoking its grants would be a half-measure that reads as protection
--- without being it. The real control on `service_role` is that its key is a
--- server-side secret and this application never sends it to a browser. That is
--- a deliberate, named exposure — see docs/PHASE_6_DATABASE_BASELINE.md.
-
-REVOKE ALL ON SCHEMA public FROM anon, authenticated;
-REVOKE ALL ON ALL TABLES    IN SCHEMA public FROM anon, authenticated;
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM anon, authenticated;
-
--- Stop the next table created in `public` from being granted to them
--- automatically. Default privileges are recorded per granting role, so this
--- must name the role that will create those tables — the migration owner.
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
-  REVOKE ALL ON TABLES FROM anon, authenticated;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
-  REVOKE ALL ON SEQUENCES FROM anon, authenticated;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
-  REVOKE ALL ON FUNCTIONS FROM anon, authenticated;
-
--- ═══ 3. The unsafe helper ═════════════════════════════════════════════════
---
--- `public.rls_auto_enable()` is dropped by 01_reset_application_objects.sql.
--- These statements are the fallback for a deployment that chose to keep it:
--- a function in `public` inherits `EXECUTE` for `PUBLIC` — which includes
--- `anon` — unless that is revoked, and a helper that toggles row-level
--- security is not something an unauthenticated caller should be able to run.
---
--- Harmless no-ops if the function is already gone.
-
-DO $$
-DECLARE fn record;
-BEGIN
-  FOR fn IN
-    SELECT p.oid::regprocedure AS sig
-    FROM pg_proc p
-    JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'public' AND p.proname = 'rls_auto_enable'
-  LOOP
-    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', fn.sig);
-    RAISE NOTICE 'Revoked EXECUTE on %', fn.sig;
-  END LOOP;
-END
-$$;
-
--- ═══ 4. Grants, RLS and policies, per table ═══════════════════════════════
---
--- Driven from explicit lists rather than `ALL TABLES IN SCHEMA public`, so a
--- table that is not an Outreach SaaS table cannot be swept up by accident, and
--- so a table added later without being classified fails loudly here rather
--- than inheriting whatever the wildcard would have given it.
+-- Brand authorization is enforced by the application and composite keys.
+-- Restrict grants and RLS changes to the named application tables below.
+-- Do not revoke public-schema usage, global default privileges, or execute
+-- privileges on unidentified functions: those can belong to the platform.
+-- Function ownership/permissions are reviewed separately in inventory/verify.
 
 GRANT USAGE ON SCHEMA public TO outreach_app, outreach_worker;
 
@@ -149,6 +98,7 @@ DO $$
 DECLARE
   -- Every application table. The runtime needs full DML on all of them.
   app_tables text[] := ARRAY[
+    'Brand', 'BrandMembership',
     'ActivityLog', 'BatchApproval', 'BatchRecipient', 'BatchRecipientStep',
     'BatchStep', 'Campaign', 'CampaignLead', 'EmailDeadLetter', 'EmailLog',
     'EmailRetry', 'EmailSuppression', 'EmailTemplate', 'EmailUsage', 'FollowUp',
@@ -169,6 +119,7 @@ DECLARE
 
   -- What it must read to decide whether a send is still allowed.
   worker_read text[] := ARRAY[
+    'Brand', 'BrandMembership',
     'Workspace', 'BatchRecipient', 'BatchStep', 'BatchApproval', 'EmailTemplate',
     'Campaign', 'CampaignLead', 'EmailSuppression', 'LeadReply', 'FollowUp',
     'FollowUpSequence'
@@ -188,8 +139,8 @@ BEGIN
     EXECUTE format(
       'GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO outreach_app', t);
 
-    -- Belt and braces alongside the schema-level revoke above.
-    EXECUTE format('REVOKE ALL ON public.%I FROM anon, authenticated', t);
+    -- Remove inherited/public access on these application objects only.
+    EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC, anon, authenticated, outreach_worker', t);
 
     -- RLS on, with a policy naming only the application roles. A role with no
     -- matching policy sees no rows, whatever its grants say.
