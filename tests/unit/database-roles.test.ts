@@ -42,7 +42,7 @@ test('owner roles are recognised through the pooler username format', () => {
 test('a runtime connecting as the owner is refused', () => {
   const problems = databaseRoleProblems({
     strict: true,
-    env: { DATABASE_URL: POOLED('postgres') } as NodeJS.ProcessEnv,
+    env: { DATABASE_URL: POOLED('postgres') },
   })
   assert.equal(problems.length, 1)
   assert.match(problems[0]!, /schema owner/)
@@ -56,13 +56,13 @@ test('a runtime connecting as the owner is refused', () => {
 test('the restricted runtime role passes', () => {
   const problems = databaseRoleProblems({
     strict: true,
-    env: { DATABASE_URL: POOLED('outreach_app') } as NodeJS.ProcessEnv,
+    env: { DATABASE_URL: POOLED('outreach_app') },
   })
   assert.deepEqual(problems, [])
 })
 
 test('a missing runtime URL is reported', () => {
-  const problems = databaseRoleProblems({ strict: true, env: {} as NodeJS.ProcessEnv })
+  const problems = databaseRoleProblems({ strict: true, env: {} })
   assert.equal(problems.length, 1)
   assert.match(problems[0]!, /DATABASE_URL is not set/)
 })
@@ -73,7 +73,7 @@ test('the worker is only checked once background jobs are enabled', () => {
   // Jobs off: no worker connection is needed, so the owner fallback is not yet
   // a finding.
   assert.deepEqual(
-    databaseRoleProblems({ strict: true, env: { ...base } as NodeJS.ProcessEnv }),
+    databaseRoleProblems({ strict: true, env: { ...base } }),
     [],
   )
 
@@ -82,7 +82,7 @@ test('the worker is only checked once background jobs are enabled', () => {
   assert.deepEqual(
     databaseRoleProblems({
       strict: true,
-      env: { ...base, BACKGROUND_JOBS_ENABLED: 'true' } as NodeJS.ProcessEnv,
+      env: { ...base, BACKGROUND_JOBS_ENABLED: 'true' },
     }),
     [],
   )
@@ -94,7 +94,7 @@ test('the worker is only checked once background jobs are enabled', () => {
       ...base,
       BACKGROUND_JOBS_ENABLED: 'true',
       WORKER_DATABASE_URL: POOLED('postgres'),
-    } as NodeJS.ProcessEnv,
+    },
   })
   assert.equal(problems.length, 1)
   assert.match(problems[0]!, /worker connection authenticates as the schema owner/)
@@ -106,7 +106,7 @@ test('a database URL exposed through NEXT_PUBLIC_* is refused', () => {
     env: {
       DATABASE_URL: POOLED('outreach_app'),
       NEXT_PUBLIC_DB: POOLED('outreach_app'),
-    } as NodeJS.ProcessEnv,
+    },
   })
   assert.equal(problems.length, 1)
   assert.match(problems[0]!, /NEXT_PUBLIC_DB/)
@@ -120,14 +120,14 @@ test('seeding is refused in production', () => {
       DATABASE_URL: POOLED('outreach_app'),
       ALLOW_DATABASE_SEED: 'true',
       NODE_ENV: 'production',
-    } as NodeJS.ProcessEnv,
+    },
   })
   assert.equal(problems.length, 1)
   assert.match(problems[0]!, /ALLOW_DATABASE_SEED is true in production/)
 })
 
 test('production throws, development warns', () => {
-  const ownerEnv = { DATABASE_URL: POOLED('postgres') } as NodeJS.ProcessEnv
+  const ownerEnv = { DATABASE_URL: POOLED('postgres') }
 
   assert.throws(
     () => assertSafeDatabaseRoles({ strict: true, env: ownerEnv }),

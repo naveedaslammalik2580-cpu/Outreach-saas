@@ -370,6 +370,12 @@ records cannot be deleted, and removing a user is refused while history exists.
 has been applied. Rewriting an applied migration is not permitted; this belongs
 in a separate, separately reviewed forward migration in Phase 8.
 
+> **Resolved in Phase 8A, in part.** `20260910090000_add_runtime_fk_indexes`
+> indexed five of the ten: `SendWorkItem`, `EmailLog.actingUserId`,
+> `SenderDayUsage.userId`, `OutreachBatch.createdById` and
+> `LeadReply.recordedByUserId`. The other five were traced and deliberately left
+> — see §2 of [PHASE_8_RUNTIME_AND_INTEGRATION.md](PHASE_8_RUNTIME_AND_INTEGRATION.md).
+
 ### Deferred: duplicate index on `EmailUsage`
 
 `EmailUsage` declares both `@@unique([provider, periodKey])` and
@@ -377,6 +383,10 @@ in a separate, separately reviewed forward migration in Phase 8.
 the plain one is redundant and costs an extra write per row. Pre-existing since
 before Phase 6. Same reasoning: a forward migration in Phase 8, not a rewrite of
 the applied baseline.
+
+> **Resolved in Phase 8A.** The catalog confirmed the two identical in every
+> respect that affects planning, differing only in uniqueness, so the
+> non-unique duplicate was dropped and the UNIQUE constraint retained.
 
 *(No index was removed on the grounds that an empty database reports it unused.)*
 
@@ -461,7 +471,8 @@ Nothing below was done, and none of it should be inferred from this phase.
    are all untested against it.
 4. **Hosted Supabase advisors.** Blocked by connector permissions this session.
 5. **Forward migration** for the 10 unindexed foreign keys and the `EmailUsage`
-   duplicate index.
+   duplicate index — **done in Phase 8A**: five indexed, five deliberately not,
+   duplicate removed.
 6. **Real-database concurrency.** Quota reservation, work-item claiming under
    contention, and the atomic member-plus-membership write are still unproven
    against real concurrent load — the unit fakes run transactions inline.

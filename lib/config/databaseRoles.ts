@@ -57,10 +57,20 @@ export function isOwnerConnection(url: string | undefined): boolean {
   return role !== null && OWNER_ROLES.has(role)
 }
 
+/**
+ * The subset of the environment these checks need.
+ *
+ * Deliberately `Record<string, string | undefined>` rather than
+ * `NodeJS.ProcessEnv`: `process.env` is assignable to it, and a caller — a test
+ * especially — can pass a plain object literal without a cast. Casting to
+ * `ProcessEnv` to satisfy a type this code never uses would be noise.
+ */
+export type EnvLike = Record<string, string | undefined>
+
 export interface RoleCheckOptions {
   /** Treat findings as fatal. True in production. */
   strict: boolean
-  env?: NodeJS.ProcessEnv
+  env?: EnvLike
 }
 
 /**
