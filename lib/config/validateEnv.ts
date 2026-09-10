@@ -1,5 +1,14 @@
+import { assertSafeDatabaseRoles } from './databaseRoles'
+
 export function validateEnv(): void {
   const prod = process.env.NODE_ENV === 'production'
+
+  // Which role each connection authenticates as is checked before the missing
+  // -variable list below, because connecting as the schema owner is worse than
+  // a missing variable: it starts successfully and silently disables every RLS
+  // policy. Fatal in production, a warning elsewhere. Names variables, never
+  // values.
+  assertSafeDatabaseRoles({ strict: prod })
 
   // Unconditionally required — absence breaks a core prod flow:
   //   DATABASE_URL       → Prisma refuses to connect

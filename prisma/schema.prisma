@@ -614,6 +614,14 @@ model EmailLog {
   @@index([workspaceId, sentById, createdAt])
   // Threading lookups, and the SetNull path when a message is removed.
   @@index([inReplyToEmailLogId])
+  /// Referential-action index for `EmailLog_actingUserId_fkey` (SET NULL).
+  ///
+  /// EmailLog is the largest table in the schema. `countUserHistory` in
+  /// lib/db/users.ts refuses to delete a member who still has history, but it
+  /// counts `sentById` and not `actingUserId` — so an admin who only ever sent
+  /// on other members' behalf is still deletable, and that SET NULL would scan
+  /// the whole table.
+  @@index([actingUserId])
   @@index([brandId])
   // Per-brand history and metrics over a date range.
   @@index([brandId, createdAt])
@@ -761,8 +769,16 @@ model EmailUsage {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  /// Enforces one usage row per provider per period, and is also the access
+  /// path for both consumers: `findUnique` and `upsert` in
+  /// lib/email/sendEmail.ts.
   @@unique([provider, periodKey])
-  @@index([provider, periodKey])
+  // A second, non-unique index on exactly these columns was removed in Phase 8.
+  // The catalog showed the two were identical in every respect that affects
+  // planning — same access method, same column order, same operator classes,
+  // no predicate, no included columns — differing only in uniqueness. A unique
+  // btree offers every access path a non-unique one does, so the duplicate only
+  // cost a second write on each insert and update.
 }
 
 /// A workspace-wide block on one address.
@@ -855,6 +871,11 @@ model LeadReply {
   @@index([brandId])
   // The replies queue, filtered to one brand.
   @@index([brandId, handled, receivedAt])
+  /// Referential-action index for `LeadReply_recordedByUserId_fkey` (SET NULL).
+  ///
+  /// Set only on manually recorded replies, so the column is mostly NULL, but
+  /// the table grows with every reply and the deletion guard does not count it.
+  @@index([recordedByUserId])
 }
 
 model WebhookLog {
@@ -1029,6 +1050,12 @@ model OutreachBatch {
   @@index([brandId])
   @@index([brandId, state])
   @@index([senderAccountId])
+  /// Referential-action index for `OutreachBatch_createdById_workspaceId_fkey`.
+  ///
+  /// `ownerId` is indexed and counted by the deletion guard; `createdById` is
+  /// neither. An admin who created batches on other members' behalf is
+  /// therefore still deletable, and that cascade would scan every batch.
+  @@index([createdById, workspaceId])
   /// Target of BatchRecipient's brand-carrying key.
   @@unique([id, brandId])
 }
@@ -1198,6 +1225,14 @@ model SendWorkItem {
   @@index([emailLogId])
   @@index([brandId])
   @@index([brandId, state])
+  /// Referential-action index for `SendWorkItem_leadId_brandId_fkey`.
+  ///
+  /// Deleting a lead cascades here, and `DELETE /api/leads/[id]` is an exposed
+  /// route, so this scan is reachable in normal use. SendWorkItem is the work
+  /// queue and grows without bound; without this the cascade reads every row.
+  /// The column list matches the foreign key exactly, and the leading column
+  /// also serves any lead-scoped lookup of queued work.
+  @@index([leadId, brandId])
 }
 
 /// Provider-accepted sends per workspace + user + sender + workspace-local day.
@@ -1227,6 +1262,12 @@ model SenderDayUsage {
   /// Unique sender/day counter. Concurrent reservations serialise on this key.
   @@unique([workspaceId, userId, senderAccountId, day])
   @@index([workspaceId, day])
+  /// Referential-action index for `SenderDayUsage_userId_workspaceId_fkey`.
+  ///
+  /// The unique key above starts with `workspaceId`, so it cannot serve a
+  /// user-first lookup. One row accumulates per user × sender × day, so the
+  /// table grows without bound, and the deletion guard does not count it.
+  @@index([userId, workspaceId])
   /// Sender quota lookup for one member on one day.
   @@index([workspaceId, userId, day])
   @@index([senderAccountId, day])
