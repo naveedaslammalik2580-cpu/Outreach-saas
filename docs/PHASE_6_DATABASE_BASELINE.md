@@ -568,11 +568,20 @@ for `PUBLIC`, which includes `anon`, unless that is revoked; a helper that
 toggles row-level security is not something an unauthenticated caller should be
 able to run.
 
-**It is dropped** by `01_reset_application_objects.sql` (both plausible
-signatures, `IF EXISTS`). RLS is instead enabled explicitly and reviewably in
-`02_supabase_security.sql`. If a deployment chooses to keep the function, that
-file carries a `REVOKE ALL ... FROM PUBLIC, anon, authenticated` block covering
-it, and `03_verify.sql` asserts no function in `public` is executable by a
+> **Corrected in Phase 7.** This section originally said the function would be
+> dropped. Phase 7 inventory of the live database found an event trigger,
+> `ensure_rls` (`ddl_command_end`), that *calls* it — so dropping the function
+> while leaving the trigger would break every subsequent `CREATE TABLE`,
+> including the baseline itself. The plan below is what the committed scripts
+> actually do.
+
+**It is kept, and its browser-facing EXECUTE is revoked.**
+`01_reset_application_objects.sql` deliberately leaves every function alone, and
+`02_supabase_security.sql` carries a `REVOKE ALL … FROM PUBLIC, anon,
+authenticated` block naming this one function and skipping anything an
+extension owns. RLS is *additionally* enabled explicitly and reviewably in that
+same file, so RLS coverage does not depend on the trigger firing.
+`03_verify.sql` asserts that no function in `public` is executable by a
 browser-facing role.
 
 ### Not touched
@@ -671,7 +680,7 @@ psql "$DIRECT_URL" -v ON_ERROR_STOP=1 -f prisma/sql/phase7/01_reset_application_
 psql "$DIRECT_URL" -f prisma/sql/phase7/00_inventory.sql
 
 # 4 — the baseline.
-npm run db:migrate:status     # expected: one migration found, not yet applied
+npm run db:migrate:status     # before Phase 7: one migration found, not yet applied
 npm run db:migrate:deploy
 
 # 5 — roles, grants, RLS.
@@ -727,7 +736,15 @@ restore plan, and this document would not be sufficient.
 
 ## 12. What Phase 6 did not establish
 
-Offline validation only. These are the gates, and none has been passed:
+Offline validation only. These were the gates as Phase 6 closed.
+
+> **Phase 7 update.** Gates 1 and 5 have since been passed against the live
+> project — the baseline was applied and the CHECK constraints were exercised by
+> rollback-only transactional tests. See
+> [PHASE_7_DATABASE_APPLICATION.md](PHASE_7_DATABASE_APPLICATION.md). Gates 2, 3
+> and 4 remain open: they need real concurrency, which Phase 7 did not attempt.
+> The list below is left as written, as the record of what Phase 6 itself
+> established.
 
 1. **Migration replay.** The baseline has never been applied. `migrate diff`
    generated it and it was reviewed statement by statement, but it has not been

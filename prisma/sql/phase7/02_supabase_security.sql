@@ -74,10 +74,33 @@ BEGIN
 END
 $$;
 
--- Stated explicitly so a later `ALTER ROLE` that adds LOGIN cannot quietly
--- carry one of these along with it.
-ALTER ROLE outreach_app    NOBYPASSRLS NOSUPERUSER NOCREATEROLE NOCREATEDB;
-ALTER ROLE outreach_worker NOBYPASSRLS NOSUPERUSER NOCREATEROLE NOCREATEDB;
+-- The dangerous attributes are ASSERTED, not re-applied.
+--
+-- An earlier version issued `ALTER ROLE … NOBYPASSRLS NOSUPERUSER …` here as
+-- belt and braces. On Supabase that fails: the migration role (`postgres`) is
+-- deliberately not a superuser, and PostgreSQL requires superuser to change
+-- the SUPERUSER or BYPASSRLS attribute of any role — even to remove one the
+-- role never had. The whole transaction aborted.
+--
+-- Checking is strictly better than setting anyway. `CREATE ROLE` above already
+-- establishes these attributes, and this proves the result rather than assuming
+-- an ALTER succeeded. If a future operator grants one of these by hand, this
+-- refuses to run instead of silently overwriting the evidence.
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN
+    SELECT rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb
+    FROM pg_roles WHERE rolname IN ('outreach_app', 'outreach_worker')
+  LOOP
+    IF r.rolsuper OR r.rolbypassrls OR r.rolcreaterole OR r.rolcreatedb THEN
+      RAISE EXCEPTION
+        'Role % holds a privileged attribute it must not have (super=%, bypassrls=%, createrole=%, createdb=%). Fix it from a superuser session before re-running.',
+        r.rolname, r.rolsuper, r.rolbypassrls, r.rolcreaterole, r.rolcreatedb;
+    END IF;
+  END LOOP;
+END
+$$;
 
 -- ═══ 2. Close the browser-facing path ═════════════════════════════════════
 --
@@ -190,6 +213,50 @@ BEGIN
   IF to_regclass('public._prisma_migrations') IS NOT NULL THEN
     EXECUTE 'REVOKE ALL ON public._prisma_migrations FROM anon, authenticated, outreach_app, outreach_worker';
   END IF;
+END
+$$;
+
+-- ═══ 3. The application-created event-trigger helper ══════════════════════
+--
+-- `public.rls_auto_enable()` is application-created, not platform-managed:
+-- Phase 7 inventory confirmed it is owned by no extension and appears in no
+-- Supabase-provisioned schema. It is SECURITY DEFINER and, as a function in
+-- `public`, inherited EXECUTE for PUBLIC — which includes `anon`.
+--
+-- It is deliberately **not dropped**. The event trigger `ensure_rls`
+-- (ddl_command_end) calls it, and dropping the function while leaving the
+-- trigger would break every subsequent CREATE TABLE in this database — the
+-- baseline migration included. An earlier draft of the Phase 6 notes proposed
+-- dropping it; that was written before the live event trigger was inventoried,
+-- and 01_reset_application_objects.sql correctly leaves all functions alone.
+--
+-- So the fallback applies: keep it, and take the execute privilege away from
+-- the browser-facing roles. In practice a function returning `event_trigger`
+-- cannot be invoked with SELECT anyway, so this closes a reported surface
+-- rather than a demonstrated exploit — but the grant has no purpose, and
+-- 03_verify.sql asserts its absence.
+--
+-- Scoped by name. No other function's privileges are touched, because an
+-- unidentified function in `public` may belong to the platform.
+
+DO $$
+DECLARE fn text;
+BEGIN
+  FOR fn IN
+    SELECT p.oid::regprocedure::text
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.proname = 'rls_auto_enable'
+      -- Never touch anything an extension owns.
+      AND NOT EXISTS (
+        SELECT 1 FROM pg_depend d
+        WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e'
+      )
+  LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', fn);
+    RAISE NOTICE 'Revoked browser-facing EXECUTE on %', fn;
+  END LOOP;
 END
 $$;
 
