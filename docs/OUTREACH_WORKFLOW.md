@@ -1,5 +1,17 @@
 # Outreach workflow
 
+> **Status — updated 2026-09-10.** This document describes the import → review →
+> approval → send mechanics, and those are still accurate. It was written before
+> the Brand layer existed, so it describes scoping in terms of *workspace and
+> owner* only.
+>
+> **Everything below is now additionally scoped by brand.** Wherever this
+> document says a record is visible workspace-wide, read it as *within the
+> brands the reader may access*. The authoritative access model is
+> [PHASE_6B_BRAND_ARCHITECTURE.md](PHASE_6B_BRAND_ARCHITECTURE.md); the two
+> places where the brand changes a rule outright are corrected inline below
+> (§2 and §8).
+
 How leads get from a spreadsheet into a reviewed, approved, scheduled batch —
 and what stops sending along the way.
 
@@ -219,14 +231,18 @@ duplicate inside the workbook, or duplicate already owned by the target user.
 A duplicate is keyed on:
 
 ```
-workspaceId + ownerId + normalizedEmail
+workspaceId + brandId + ownerId + normalizedEmail
 ```
 
-This supersedes the earlier workspace-wide rule.
+This supersedes both the earlier workspace-wide rule and the per-owner rule that
+preceded the Brand layer.
 
-- The same user cannot own the same address twice.
+- The same user cannot own the same address twice **in the same brand**.
 - **Different users in the same workspace may each own the same address.** This
   is allowed, not an error.
+- **The same user may own the same address under two different brands.** Also
+  allowed: approaching a company for Tetragenuis and for TETRCPA are different
+  business relationships, with different senders, history and replies.
 - Another user's lead is never deleted, merged, skipped or modified to resolve a
   conflict.
 - A regular user imports only for themselves.
@@ -366,17 +382,26 @@ Every reply references the exact email log and provider message id it answers.
 
 ## 8. USER vs ADMIN visibility
 
+**Brand scope applies on top of everything in this table.** An `ADMIN` sees
+every brand in their workspace; a `USER` sees only brands granted through
+`BrandMembership`. "All in workspace" below therefore means *all, within the
+brands the reader may access*. The two checks are independent: being assigned to
+a brand never reveals another member's records inside it.
+
 | | USER | ADMIN |
 | --- | --- | --- |
-| Leads | Own only | All in workspace |
-| Campaigns / batches | Own only | All, with owner labels and user filters |
-| Email history | Own only | All |
-| Replies | Own only | All, with responsible user |
-| Follow-ups | Own only | All |
-| Notifications | Own only | Workspace-wide |
+| Brands | Assigned only | All in workspace |
+| Leads | Own only, in assigned brands | All, in workspace brands |
+| Campaigns / batches | Own only, in assigned brands | All, with owner labels and user filters |
+| Email history | Own only, in assigned brands | All, in workspace brands |
+| Replies | Own only, in assigned brands | All, with responsible user and brand |
+| Follow-ups | Own only, in assigned brands | All, in workspace brands |
+| Notifications | Own only | Workspace-wide, brand-filtered |
 | Performance metrics | Own only | Every user, filterable |
 | Sender accounts | Assigned only | All, plus assignment controls |
-| Lead reassignment | No | Yes |
+| Lead reassignment | No | Yes, and the new owner must have access to the lead's brand |
+
+A member with **no** brand assignments sees no operational data at all.
 
 Access is not enforced by hidden UI alone. The mock API handlers apply the same
 rules:

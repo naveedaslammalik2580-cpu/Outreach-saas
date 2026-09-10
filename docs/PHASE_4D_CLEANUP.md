@@ -1,5 +1,13 @@
 # Phase 4D — dead-code cleanup and backend gap record
 
+> **Historical record.** Completed at commit `b29cae9`, before the Brand layer,
+> the database baseline and the Phase 8 audit existed. Kept as the record of
+> what was found and removed at that time. It is **not** current guidance —
+> several gaps listed here were closed in Phase 5 and later.
+>
+> Current status: [PHASE_8_RUNTIME_AND_INTEGRATION.md](PHASE_8_RUNTIME_AND_INTEGRATION.md).
+> Current architecture: [PHASE_6B_BRAND_ARCHITECTURE.md](PHASE_6B_BRAND_ARCHITECTURE.md).
+
 A cleanup pass before Phase 5. Scope was deliberately narrow: remove only code
 proven unreachable, and record everything that is merely *waiting* for the real
 backend rather than deleting it.

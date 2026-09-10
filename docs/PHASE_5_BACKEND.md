@@ -1,5 +1,14 @@
 # Phase 5 — backend for the approved outreach workflow
 
+> **Historical record.** Completed at commit `15453b6`, **before the Brand layer
+> existed**. Every scoping rule described here is workspace-and-owner only; all
+> of it is now additionally scoped by brand, and the lead uniqueness key gained
+> `brandId`. The dispatch, quota, approval and session-version designs described
+> here remain accurate.
+>
+> Current architecture: [PHASE_6B_BRAND_ARCHITECTURE.md](PHASE_6B_BRAND_ARCHITECTURE.md).
+> Current status: [PHASE_8_RUNTIME_AND_INTEGRATION.md](PHASE_8_RUNTIME_AND_INTEGRATION.md).
+
 Extends the existing Next.js + custom-JWT + Prisma backend so the production API
 supports the workflow the frontend already implements. No parallel backend, no
 replacement auth system, no SQL migration (Phase 6 owns that).

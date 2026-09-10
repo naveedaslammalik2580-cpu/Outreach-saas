@@ -1,170 +1,273 @@
 # Outreach Dashboard
 
-A professional email outreach management platform built with Next.js 14, PostgreSQL (Supabase), and dual email providers (Brevo + Resend).
+A multi-tenant email outreach platform: Next.js 14 (App Router), PostgreSQL via
+Supabase, Prisma, and two email providers (Brevo primary, Resend fallback).
+
+> **Project status — 2026-09-10.** Under staged repair. The database schema is
+> applied and structurally verified; the application has **never connected to
+> it**, the development seed has never run, and no browser or provider testing
+> has been done. See [Current status](#current-status) before deploying
+> anything. This is not production-ready.
+
+---
+
+## The core model: Workspace → Brand → Campaign
+
+Getting this hierarchy right is the whole architecture, and the three levels are
+routinely confused.
+
+| | What it is |
+| --- | --- |
+| **Workspace** | One tenant. The isolation boundary — nothing ever crosses it. |
+| **Brand** | A permanent business identity inside a workspace: *Tetragenuis*, *Pentium Solution*, *TETRCPA*. |
+| **Campaign** | One outreach initiative run **for** a brand — "Agency Partnership Outreach, September 2026". |
+| **Batch** | One enrolment of specific recipients into a campaign's sequence, reviewed and approved as a unit. |
+| **Sequence** | The initial email plus its follow-up steps, inside a batch. |
+
+A brand has many campaigns. **A campaign is not a brand.** Leads, senders,
+templates, campaigns, batches, message history, replies, follow-ups and queued
+work all resolve to exactly one brand.
+
+### Who can see what
+
+Two **independent** checks, and both always apply:
+
+```
+brand scope  →  WHICH brands      (role + BrandMembership)
+owner scope  →  WHOSE records     (within those brands)
+```
+
+| Role | Brands | Records inside them |
+| --- | --- | --- |
+| `ADMIN` | every brand in **their own** workspace | every record |
+| `USER` | only brands granted via `BrandMembership` | only records they own |
+
+Being assigned to a brand does **not** grant sight of a colleague's leads or
+replies inside it. Neither role can ever reach another workspace, and an
+inaccessible brand answers `404` rather than `403` so the difference cannot be
+used to enumerate a tenant.
+
+Full detail: **[docs/PHASE_6B_BRAND_ARCHITECTURE.md](docs/PHASE_6B_BRAND_ARCHITECTURE.md)**.
+
+---
 
 ## Features
 
-- **Multi-tenant workspaces** — each organisation gets its own isolated workspace with role-based access (Admin / User)
-- **Campaign management** — create, pause, and complete drip campaigns with status tracking (Draft → Active → Paused → Completed)
-- **Lead management** — import leads from Excel workbooks (`.xlsx`) and manage them through a
-  full sales pipeline (New → Contacted → Replied → Meeting → Closed). CSV is not supported.
-- **Approval-based outreach** — imported leads become a batch that a person reviews and approves
-  once; the approved sequence then sends on its own. One-off manual emails remain available as an
-  optional action.
-- **Email templates** — Handlebars-powered templates with variable substitution
-- **Follow-up sequences** — automated timed follow-ups per campaign lead
-- **Reply detection** — inbound webhook via Resend marks leads as REPLIED automatically
-- **Sender accounts** — manage multiple sending identities with warm-up status tracking
-- **Dual email providers** — Brevo as primary (free tier: 300/day), Resend as fallback with configurable daily/monthly caps
-- **Bounce & complaint handling** — webhook processors for both providers update email status in real time
-- **Analytics dashboard** — sent, opened, replied, bounced metrics with per-campaign breakdowns
-- **Activity logs** — full audit trail per workspace
-- **Admin panel** — cross-workspace user and email visibility with per-user filtering
-- **Auth** — JWT access + refresh tokens, email verification, forgot-password flow
-- **Rate limiting** — flexible per-IP and per-user request throttling
-- **Error monitoring** — Sentry integration (optional)
+- **Multi-tenant workspaces** with `ADMIN` / `USER` roles.
+- **Brand architecture** — brand-scoped leads, senders, templates, campaigns,
+  batches, history, replies, notifications, metrics and follow-ups; brands are
+  archived, never casually deleted.
+- **Approval-based outreach** — an imported set becomes a batch that a person
+  reviews and approves once; the approved sequence then sends on its own. An
+  approval fingerprint binds brand, sender, content, recipients and schedule, so
+  a material edit invalidates it. Approval is separate from sending.
+- **Lead management** — `.xlsx` import with server-side validation (CSV is not
+  supported), pipeline stages, and per-brand-per-owner duplicate rules.
+- **Shared dispatch service** — one path to a provider, with capacity reserved
+  *before* the call, idempotency keys, classified retries, and uncertain
+  outcomes recorded rather than blindly resent.
+- **Reply attribution** — replies resolve through the exact original `EmailLog`
+  via provider identifiers, never by matching a recipient address.
+- **Workspace-wide suppression** — a bounce, complaint or unsubscribe blocks
+  that address across **every** brand in the workspace.
+- **Sender accounts** with per-owner assignment, warm-up state, and a shared
+  daily threshold reset at workspace-local midnight.
+- **Auth** — JWT access + refresh with a server-controlled session version, so a
+  password reset revokes every earlier credential immediately.
+- **Safety controls** — five fail-closed capability flags (below).
+- **Mock mode** — the whole UI runs on in-memory fixtures with no database or
+  network. This is the safe way to look at the app today.
 
-## Tech Stack
+---
 
-| Layer | Technology |
-|---|---|
-| Framework | Next.js 14 (App Router) |
-| Language | TypeScript |
-| Database | PostgreSQL via Supabase |
-| ORM | Prisma 5 |
-| Styling | Tailwind CSS |
-| Auth | JWT (jose / jsonwebtoken) + bcryptjs |
-| Email — primary | Brevo (Sendinblue) |
-| Email — fallback | Resend |
-| Templating | Handlebars |
-| Scheduling | node-cron |
-| Validation | Zod |
-| Error tracking | Sentry |
+## Current status
 
-## Getting Started
+| Area | State |
+| --- | --- |
+| Frontend | Statically reviewed. **Not browser-tested.** |
+| Backend | Statically reviewed, unit-tested against in-memory fakes. |
+| Database schema | Applied and structurally verified — 31 tables, 15 enums, 2 migrations. |
+| Database integration | **Not tested.** The app has never connected to it. |
+| Seed | Written, guarded, **never executed**. |
+| Runtime DB role | **Not active.** The app would still connect as the schema owner. |
+| Providers / email | Never contacted. Delivery disabled. |
+| Workers / cron | Never started. |
+| Deployment | Never performed. |
+
+Authoritative detail: **[docs/PHASE_8_RUNTIME_AND_INTEGRATION.md](docs/PHASE_8_RUNTIME_AND_INTEGRATION.md)**.
+
+---
+
+## Safety controls
+
+Five flags gate everything that touches the outside world. They are
+**fail-closed**: missing, empty, or any value other than the exact lowercase
+string `true` means disabled.
+
+```
+EMAIL_DELIVERY_ENABLED=false        # provider calls and sending
+BACKGROUND_JOBS_ENABLED=false       # workers, cron, retries, dispatch
+DATABASE_OPERATIONS_ENABLED=false   # all Prisma operations
+ALLOW_EXTERNAL_DIAGNOSTICS=false    # outbound diagnostic calls
+ALLOW_DATABASE_SEED=false           # the development seed
+```
+
+Do not flip one to get past a guard.
+
+---
+
+## Getting started
 
 ### Prerequisites
 
-- Node.js ≥ 20
-- A Supabase project (PostgreSQL)
-- A [Brevo](https://www.brevo.com/) account (free tier is sufficient to start)
-- A [Resend](https://resend.com/) account (for transactional auth emails and as outreach fallback)
+Node.js ≥ 20. Nothing else is needed for mock mode.
 
-### 1. Clone & install
+### Install
 
 ```bash
-git clone <repo-url>
-cd outreach-dashboard
 npm install
 ```
 
-### 2. Configure environment variables
+### Run in mock mode — the safe default
 
-Copy `.env` and fill in every value:
+Mock mode serves the entire UI from in-memory fixtures: no database, no
+provider, no network. It includes three brands, an admin, and two members with
+different brand assignments, so the access rules are visible immediately.
 
 ```bash
-cp .env .env.local
+cp .env.example .env        # then set NEXT_PUBLIC_MOCK_MODE=true
+npm run dev
 ```
 
-| Variable | Description |
-|---|---|
-| `DATABASE_URL` | Supabase transaction-mode connection string (port 6543, pgbouncer) |
-| `DIRECT_URL` | Supabase session-mode connection string (port 5432, for migrations) |
-| `JWT_ACCESS_SECRET` | 64-byte hex secret for access tokens |
-| `JWT_REFRESH_SECRET` | 64-byte hex secret for refresh tokens |
-| `ENCRYPTION_KEY` | 32-byte hex key for AES-256-GCM encryption |
-| `RESEND_API_KEY` | Resend API key |
-| `RESEND_FROM_EMAIL` | Verified sender address for transactional emails |
-| `BREVO_API_KEY` | Brevo API key |
-| `BREVO_DAILY_LIMIT` | Max Brevo sends per day before switching to Resend (default: 300) |
-| `RESEND_MONTHLY_LIMIT` | Max Resend sends per month (default: 3000) |
-| `BREVO_WEBHOOK_SECRET` | Secret for validating Brevo bounce/complaint webhooks |
-| `RESEND_WEBHOOK_SECRET` | Secret for validating Resend outbound bounce webhooks |
-| `RESEND_INBOUND_WEBHOOK_SECRET` | Secret for validating Resend inbound reply webhooks |
-| `INBOUND_EMAIL_ADDRESS` | Reply-To address that Resend routes inbound replies to |
-| `NEXT_PUBLIC_SENTRY_DSN` | Sentry DSN (leave blank to disable) |
-| `NEXT_PUBLIC_APP_URL` | Public URL of the app (e.g. `https://yourdomain.com`) |
+Mock mode is **ignored entirely in production builds** — `next.config.js`
+replaces the mock modules with stubs that throw.
+
+### Run against a real database
+
+Only do this once you have read
+[docs/PHASE_8_RUNTIME_AND_INTEGRATION.md](docs/PHASE_8_RUNTIME_AND_INTEGRATION.md);
+the runtime database role is not yet provisioned.
+
+Copy `.env.example` to `.env` and fill it in. **Never copy the real `.env`
+anywhere, and never commit it.**
+
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | Runtime connection. Transaction mode (6543) needs `pgbouncer=true`. Should authenticate as the restricted `outreach_app` role, **not** the owner. |
+| `DIRECT_URL` | Session mode (5432), used for migrations. |
+| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | 64-byte hex secrets. |
+| `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Transactional auth email. |
+| `BREVO_API_KEY` | Primary outreach provider. |
+| `RESEND_WEBHOOK_SECRET`, `BREVO_WEBHOOK_SECRET`, `RESEND_INBOUND_WEBHOOK_SECRET` | Webhook signature verification. |
+| `INBOUND_EMAIL_ADDRESS` | Reply-To for inbound reply routing. |
+| `NEXT_PUBLIC_APP_URL` | Public URL used in email links. |
+| `NEXT_PUBLIC_SENTRY_DSN` | Optional. Blank disables Sentry. |
+
+`ENCRYPTION_KEY` is optional today: `lib/security/encryption.ts` exists but
+nothing calls it yet. It is validated for shape when present.
 
 Generate secrets:
 
 ```bash
-# JWT secrets (64 bytes)
 node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
-
-# Encryption key (32 bytes)
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-### 3. Run database migrations
+Startup refuses, in production, a runtime pointed at the schema owner, a worker
+on the owner connection, or any database URL exposed through `NEXT_PUBLIC_*`.
+
+### Database commands
+
+Migration authority is Prisma, and the two applied migrations are **immutable**.
 
 ```bash
-npm run db:migrate
+npm run db:migrate:status   # read-only
+npm run db:migrate:deploy   # apply pending migrations
+npm run db:seed             # development seed; needs both opt-in flags
 ```
 
-### 4. Start the dev server
+`db:push` and `db:migrate` (`migrate dev`) exist but **must not** be run against
+the Supabase project — they bypass or rewrite migration history. Every command
+above is gated by `DATABASE_OPERATIONS_ENABLED`.
+
+---
+
+## Testing
 
 ```bash
-npm run dev
+npm run typecheck
+npm run lint
+npm run test:unit      # clears stale compiled output first
 ```
 
-App runs at [http://localhost:3000](http://localhost:3000).
+What each layer does and does not prove:
+**[docs/TESTING.md](docs/TESTING.md)**.
 
-## Database Commands
+---
 
-```bash
-npm run db:migrate   # Run migrations (dev)
-npm run db:push      # Push schema without migration history (prototyping)
-npm run db:studio    # Open Prisma Studio GUI
+## Documentation
+
+**Current and authoritative**
+
+| Document | Covers |
+| --- | --- |
+| [PHASE_6B_BRAND_ARCHITECTURE.md](docs/PHASE_6B_BRAND_ARCHITECTURE.md) | Brand model, access rules, scoping, suppression decision. **The architecture reference.** |
+| [PHASE_8_RUNTIME_AND_INTEGRATION.md](docs/PHASE_8_RUNTIME_AND_INTEGRATION.md) | Current runtime state, the role blocker, remaining gates. **Read before deploying.** |
+| [PHASE_8_SYSTEM_AUDIT_AND_CLEANUP.md](docs/PHASE_8_SYSTEM_AUDIT_AND_CLEANUP.md) | Full system map, route matrix, dead-code register. |
+| [TESTING.md](docs/TESTING.md) | Test layers and verification gates. |
+| [OUTREACH_WORKFLOW.md](docs/OUTREACH_WORKFLOW.md) | Import → review → approval → send mechanics. |
+| [EMAIL_DELIVERABILITY.md](docs/EMAIL_DELIVERABILITY.md) | SPF, DKIM, DMARC, warm-up. |
+
+**Database operations**
+
+| Document | Covers |
+| --- | --- |
+| [PHASE_6_DATABASE_BASELINE.md](docs/PHASE_6_DATABASE_BASELINE.md) | Schema, constraints, indexes, retention, Supabase access design. |
+| [PHASE_7_DATABASE_APPLICATION.md](docs/PHASE_7_DATABASE_APPLICATION.md) | How the baseline was applied and verified. |
+
+**Historical** — kept as the record of how the system got here, not as current
+guidance: [PHASE_4D_CLEANUP.md](docs/PHASE_4D_CLEANUP.md),
+[PHASE_5_BACKEND.md](docs/PHASE_5_BACKEND.md).
+
+`AGENTS.md` holds the permanent operating rules for anyone — human or agent —
+working in this repository.
+
+---
+
+## Project structure
+
 ```
+app/
+├── api/               REST endpoints (see the route matrix in the audit doc)
+├── brands/            Brand management (admin)
+├── batches/           Approved outreach batches and the review wizard
+├── campaigns/  leads/  replies/  followups/  templates/
+├── sender-accounts/  notifications/  activity/  emails/
+├── dashboard/  team-performance/  settings/
+└── (public)           login, register, reset, verify, privacy, terms
 
-## Webhook Configuration
+components/            Shared React components (ui/, brands/, leads/, batches/…)
 
-Configure the following webhook URLs in your email provider dashboards:
-
-| Provider | Event | URL |
-|---|---|---|
-| Brevo | Bounces / Spam | `https://yourdomain.com/api/webhooks/email?provider=brevo` |
-| Resend | Bounces / Complaints | `https://yourdomain.com/api/webhooks/email?provider=resend` |
-| Resend | Inbound replies | `https://yourdomain.com/api/webhooks/inbound` |
-
-## Project Structure
-
-```
-app/                 Next.js App Router pages and API routes
-├── api/             REST API endpoints (campaigns, leads, emails, auth, webhooks…)
-├── campaigns/       Campaign management UI
-├── dashboard/       Analytics dashboard
-├── emails/          Email log viewer
-├── leads/           Lead management UI
-├── batches/         Automated outreach batches and the review wizard
-├── notifications/   Notification centre
-├── replies/         Reply triage, qualification and handled state
-├── sender-accounts/ Sender identity management
-├── settings/        Workspace and user settings
-├── team-performance/ Admin per-user performance
-└── templates/       Email template editor
-
-components/          Shared React components
 lib/
-├── api/             Route constants, response helpers, request validation
-├── auth/            JWT helpers, session management
-├── client/          Browser-side API utilities
-├── config/          App-wide configuration
-├── db/              Prisma client singleton
-├── email/           Email providers (Brevo, Resend, transactional)
-├── jobs/            Cron job definitions (send campaigns, follow-ups, retries)
-├── mock/            Development-only in-memory API (never present in production)
-├── retry/           Auto-retry logic for failed sends
-├── safety/          Fail-closed capability controls
-├── security/        Rate limiting, encryption helpers
-├── utils/           Shared utilities
-├── webhooks/        Webhook signature validation
-├── workflow/        Shared batch, sequence and notification contracts
-└── xlsx/            Bounded .xlsx reader, formula detection, row validation
+├── api/               Response helpers, request validation, route constants
+├── auth/              JWT, password policy, session version
+├── client/            Browser-side API wrappers and SWR hooks
+├── config/            Environment and database-role validation
+├── context/           Auth and brand React context
+├── db/                Prisma client and the data-access layer
+├── email/             Providers, rendering, suppression, transactional
+├── jobs/              Cron definitions and locking (never started)
+├── mock/              Development-only in-memory API + production stubs
+├── retry/  safety/  security/  server/  utils/  webhooks/  workflow/  xlsx/
+middleware/            Authentication wrapper
 
 prisma/
-├── schema.prisma    Database schema
-└── seed.ts          Database seed script
+├── schema.prisma      31 models, 15 enums
+├── migrations/        2 applied migrations — immutable
+├── sql/phase7/        Inventory, reset, security and verification SQL
+└── seed.ts            Guarded development seed (never executed)
+
+tests/unit/            Unit suite (in-memory fakes)
+tests/browser/         Playwright specs — manual, not run in CI
 ```
 
 ## License
