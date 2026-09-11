@@ -153,8 +153,11 @@ anywhere, and never commit it.**
 
 | Variable | Purpose |
 | --- | --- |
-| `DATABASE_URL` | Runtime connection. Transaction mode (6543) needs `pgbouncer=true`. Should authenticate as the restricted `outreach_app` role, **not** the owner. |
-| `DIRECT_URL` | Session mode (5432), used for migrations. |
+| `DATABASE_URL` | Runtime connection. Transaction mode (6543), needs `pgbouncer=true`. Authenticates as the restricted `outreach_app` role, **not** the owner. |
+| `MIGRATION_DATABASE_URL` | DDL connection. Session mode (5432), schema owner. Used by every `npm run db:*` script. |
+| `DIRECT_URL` | Session mode (5432). Prisma's own `directUrl`; set it to the same owner string as `MIGRATION_DATABASE_URL`. |
+| `WORKER_DATABASE_URL` | Worker connection, restricted `outreach_worker` role. Only needed once `BACKGROUND_JOBS_ENABLED` is true. |
+| `SEED_DATABASE_URL` | Seed connection. Falls back to `MIGRATION_DATABASE_URL`, then `DIRECT_URL`. |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | 64-byte hex secrets. |
 | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Transactional auth email. |
 | `BREVO_API_KEY` | Primary outreach provider. |
@@ -185,9 +188,14 @@ npm run db:migrate:deploy   # apply pending migrations
 npm run db:seed             # development seed; needs both opt-in flags
 ```
 
+Every `db:*` script is gated by `DATABASE_OPERATIONS_ENABLED` and runs through
+`scripts/with-migration-url.cjs`, which uses `MIGRATION_DATABASE_URL` when set —
+falling back to `DIRECT_URL` — and **refuses to run DDL as a restricted runtime
+role**. Prisma's schema still reads `DIRECT_URL` for `directUrl`; the wrapper
+supplies it, so both work.
+
 `db:push` and `db:migrate` (`migrate dev`) exist but **must not** be run against
-the Supabase project — they bypass or rewrite migration history. Every command
-above is gated by `DATABASE_OPERATIONS_ENABLED`.
+the Supabase project — they bypass or rewrite migration history.
 
 ---
 

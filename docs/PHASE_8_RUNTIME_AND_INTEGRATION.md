@@ -247,6 +247,24 @@ SEED_DATABASE_URL="<the existing postgres session-mode URL>"
 
 Percent-encode any special characters in a password.
 
+Every one of those four variables is now a **real consumer**, not a name
+reserved for later:
+
+| Variable | What actually reads it |
+| --- | --- |
+| `DATABASE_URL` | `prisma/schema.prisma` datasource; role-checked at startup by `lib/config/databaseRoles.ts` |
+| `MIGRATION_DATABASE_URL` | `scripts/with-migration-url.cjs`, which every `npm run db:*` script runs through. It supplies `DIRECT_URL` to the Prisma child process and **refuses to run DDL as `outreach_app` or `outreach_worker`** |
+| `WORKER_DATABASE_URL` | `databaseRoles.ts`, which refuses an owner worker connection once `BACKGROUND_JOBS_ENABLED` is true |
+| `SEED_DATABASE_URL` | `prisma/seed.ts`, which builds its client from it and logs only the chosen **variable name** |
+
+`DIRECT_URL` is retained because Prisma's `directUrl` reads it and that contract
+is fixed. Setting `MIGRATION_DATABASE_URL` overrides it for migration commands;
+leaving `MIGRATION_DATABASE_URL` unset keeps the old behaviour working.
+
+**Also delete two obsolete variables from `.env`** if present: `JWT_SECRET`
+(superseded by the access/refresh split) and `SENDGRID_API_KEY` (SendGrid was
+never integrated). Both have zero consumers.
+
 **4. Then re-run Phase 8A/8B.** The remaining work is: confirm each role
 authenticates, confirm the runtime is no longer the owner, verify policy
 behaviour under the real runtime role, run the guarded seed, and run the

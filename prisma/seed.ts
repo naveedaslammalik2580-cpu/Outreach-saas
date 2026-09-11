@@ -49,7 +49,60 @@ if (
   process.exit(1)
 }
 
-const prisma = new PrismaClient()
+/**
+ * The seed runs on its own connection, chosen explicitly.
+ *
+ * It writes fixtures across every table, so it needs more than the restricted
+ * runtime role has: `outreach_app` cannot be assumed to satisfy every write
+ * here, and pointing the seed at the runtime credential by accident is exactly
+ * the mistake worth preventing.
+ *
+ * Order of preference, first one set wins:
+ *
+ *   SEED_DATABASE_URL       an explicit, privileged seed connection
+ *   MIGRATION_DATABASE_URL  the schema owner, already used for DDL
+ *   DIRECT_URL              Prisma's session-mode migration connection
+ *   (Prisma default)        whatever the datasource resolves, i.e. DATABASE_URL
+ *
+ * Only the *name* of the chosen variable is ever logged — never its value.
+ */
+function resolveSeedConnection(): { url?: string; source: string } {
+  const candidates = [
+    ['SEED_DATABASE_URL', process.env.SEED_DATABASE_URL],
+    ['MIGRATION_DATABASE_URL', process.env.MIGRATION_DATABASE_URL],
+    ['DIRECT_URL', process.env.DIRECT_URL],
+  ] as const
+
+  for (const [name, value] of candidates) {
+    if (value) return { url: value, source: name }
+  }
+  return { source: 'DATABASE_URL (Prisma datasource default)' }
+}
+
+const seedConnection = resolveSeedConnection()
+
+/** The role a connection authenticates as. Never returns any other part. */
+function roleOf(url: string | undefined): string | null {
+  if (!url) return null
+  try {
+    const username = new URL(url).username
+    return username ? decodeURIComponent(username).split('.')[0] : null
+  } catch {
+    return null
+  }
+}
+
+const seedRole = roleOf(seedConnection.url)
+console.log(
+  `🔌 Seed connection: ${seedConnection.source}` +
+    (seedRole ? ` (role=${seedRole})` : ''),
+)
+
+// Built as a single options object so the union of "with datasource" and
+// "without" does not widen past what PrismaClient accepts.
+const prisma = seedConnection.url
+  ? new PrismaClient({ datasources: { db: { url: seedConnection.url } } })
+  : new PrismaClient()
 
 const now = new Date()
 const daysAgo = (n: number) => new Date(now.getTime() - n * 86_400_000)
