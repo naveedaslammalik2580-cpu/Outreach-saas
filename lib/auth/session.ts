@@ -17,8 +17,11 @@ export async function validateRefreshToken(
       await prisma.refreshToken.delete({ where: { token } })
       return null
     }
-    // createdAt is returned so the caller can compare it with the user's
-    // sessionsValidFrom and reject a token that predates a password reset.
+    // createdAt is returned for diagnostics only. It is NOT how a revoked
+    // credential is detected: the refresh route compares the token's `sv` claim
+    // against `User.sessionVersion`, because a timestamp cannot distinguish a
+    // credential minted in the same second as the reset meant to kill it. No
+    // caller reads this field for an authorization decision.
     return { userId: record.userId, createdAt: record.createdAt }
   } catch (error) {
     console.error('[session:validateRefreshToken]', error)

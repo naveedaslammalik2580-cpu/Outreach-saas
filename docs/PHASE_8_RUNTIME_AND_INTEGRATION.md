@@ -2,10 +2,12 @@
 
 **Phase 8A: COMPLETE. Phase 8B: COMPLETE. Phase 8C: not started.**
 
-Read **§0C first** — it is the current state. §0B is the Phase 8A verification
-that passed; §0 is the attempt that stopped at a placeholder host; §1–§12 are the
-first attempt, preserved because the migration, the index-selection reasoning and
-the catalog evidence in them are still accurate.
+Read **§0C and §0D first** — together they are the current state. §0D is the
+authentication closure check, which corrected a wrong statement in §0C about how
+credential revocation works. §0B is the Phase 8A verification that passed; §0 is
+the attempt that stopped at a placeholder host; §1–§12 are the first attempt,
+preserved because the migration, the index-selection reasoning and the catalog
+evidence in them are still accurate.
 
 The forward index migration is applied and verified, and as of §0B **all four
 connections authenticate as their intended roles: the runtime is no longer the
@@ -39,6 +41,7 @@ was done, what is still open, and exactly what has to happen to unblock it.
 | Attempt 3 date | 2026-09-12 — live verification complete (§0B) |
 | Phase 8B starting commit | `78eb725` — clean working tree |
 | Phase 8B date | 2026-09-12 — worker isolation, migration 3, real tests (§0C) |
+| Closure check | 2026-09-12 — session-version revocation boundary (§0D), from `ac3f06f` |
 | Target project | `pshgednlxgrrsbyqvagl` — PostgreSQL 17.6, `ap-southeast-2` |
 
 ---
@@ -1026,15 +1029,17 @@ not a timeout — and a serialisation or deadlock loss is counted as a legitimat
 loser rather than failing the test. Final state is always read back through an
 independent connection.
 
-On the session races: `RefreshToken` carries **no** version or revoked column.
-Revocation is `revokeAllSessions` in `lib/auth/session.ts` — advance
-`User.sessionVersion`, stamp `sessionsValidFrom`, delete the user's refresh rows,
-in one transaction — and validation compares a token's `createdAt` against
-`sessionsValidFrom`. Two earlier drafts of these tests asserted fields that do
-not exist; they were rewritten against the real mechanism. The invariant tested is
-therefore the correct one: **no token predating `sessionsValidFrom` may be
-treated as live**, whichever order the two operations land in, which is the
-defence that still holds if an INSERT commits just after the delete.
+On the session races — **corrected in §0D; the wording that stood here was
+wrong.** It described validation as comparing `RefreshToken.createdAt` against
+`sessionsValidFrom`, and the tests as written against that. Timestamp comparison
+is precisely the design this application rejected, because `iat` and a stamped
+revocation time are only accurate to the second and cannot separate a credential
+minted in the same second as the reset meant to kill it.
+
+The authority is the integer **`User.sessionVersion`**, carried on every access
+and refresh JWT as an `sv` claim. `sessionsValidFrom` is informational only.
+Production code was never wrong about this; the Phase 8B session-race tests were,
+and both they and this paragraph are fixed. See §0D for the full trace.
 
 **Cleanup.** Every row a suite creates carries a `P8B_<run>_` id prefix, and
 cleanup deletes only rows matching it, table by table in child-before-parent
@@ -1214,6 +1219,179 @@ would make it structural.
   advisors and deployment verification all remain outstanding.
 
 ---
+
+## 0D. Phase 8B authentication closure check — 2026-09-12
+
+Starting commit `ac3f06f`, clean tree. Triggered by a contradiction in the Phase
+8B report, which described the session-race tests as "rewritten against the real
+`sessionsValidFrom` mechanism". The authoritative design uses the integer
+`User.sessionVersion`, so that sentence described the wrong mechanism as the
+authority.
+
+**Result: the production implementation was never wrong. The report wording and
+two Phase 8B tests were.** No authentication code path was changed.
+
+### 0D.1 What was wrong, precisely
+
+| Artefact | Status |
+| --- | --- |
+| Production credential paths | **correct** — `sessionVersion` throughout, traced below |
+| Phase 8B report / §0C.6 wording | **wrong** — named `sessionsValidFrom` as the validation mechanism |
+| `tests/db/concurrency.test.ts` session races | **wrong** — their liveness predicate compared `RefreshToken.createdAt` against `sessionsValidFrom`, so they validated timestamp revocation, the rejected design |
+| `app/api/auth/refresh/route.ts` comment | **stale** — claimed `sessionsValidFrom` is re-read in the transaction; the code re-reads `sessionVersion` |
+| `lib/auth/session.ts` comment | **stale** — claimed callers compare `createdAt` with `sessionsValidFrom`; no caller reads `createdAt` at all |
+| `tests/db/integration.test.ts` session test | **misleading name** — "invalidates older sessions" while only asserting the column incremented |
+
+This was a real test defect, not only cosmetics: two tests would have continued
+to pass if production had been switched to timestamp authorization, which is the
+failure mode they were supposed to guard.
+
+### 0D.2 Every credential-issuing and credential-checking path traced
+
+| Path | File | Behaviour confirmed from code |
+| --- | --- | --- |
+| Access-token creation | `lib/auth/jwt.ts` → `generateAccessToken` | Signs `{userId, workspaceId, email, sv}`; `sv` is a required number in the payload type |
+| Refresh-token creation | `lib/auth/jwt.ts` → `generateRefreshToken` | Signs `{userId, sv}` |
+| Access verification | `verifyAccessToken` | Verifies signature, then **`if (!Number.isInteger(decoded?.sv)) return null`** — a missing or non-integer claim is refused outright, never treated as current |
+| Refresh verification | `verifyRefreshToken` | Same integer guard |
+| Login | `app/api/auth/login/route.ts` | Reads `passwordHash` and `sessionVersion` in the **same row read**, then stamps both tokens with that version — so a reset committing after the read leaves the new credential carrying the old generation, rejected on its first request |
+| Registration + auto sign-in | `app/api/auth/register/route.ts` | Stamps both tokens with the new user's `sessionVersion` (column default 0) |
+| Refresh rotation | `app/api/auth/refresh/route.ts` | Four checks: JWT signature + integer `sv`; the refresh row exists and is unexpired; the user exists; `jwtPayload.sv !== user.sessionVersion` → 401. Then, **inside one transaction**: a conditional `deleteMany` on the exact token (must consume exactly 1), a **re-read of `sessionVersion`** compared again to `jwtPayload.sv`, and only then a replacement pair stamped with the version confirmed in that transaction |
+| Authenticated API authorization | `middleware/auth.ts` → `withAuth` | Database-backed: reads `sessionVersion` for `payload.userId`, and `payload.sv !== account.sessionVersion` → 401 plus a cleared `access_token` cookie. This is the check every authenticated route passes through |
+| Password reset | `app/api/auth/reset-password/route.ts` | One transaction: conditional token consumption (`updateMany` on `resetToken` + unexpired, so two concurrent submissions cannot both win), `passwordHash` update, **`sessionVersion: { increment: 1 }`**, and `refreshToken.deleteMany` for the owner |
+| Logout | `app/api/auth/logout/route.ts` | Deletes the presented refresh row and clears the access, refresh and CSRF cookies |
+| Full revocation | `lib/auth/session.ts` → `revokeAllSessions` | One transaction: increment `sessionVersion`, stamp `sessionsValidFrom`, delete every refresh row for the user |
+| Edge middleware | `middleware.ts` | `jwtVerify` signature check only — no database, no `sv` comparison. Its `matcher` lists **page routes only** (`/`, `/login`, `/dashboard/:path*`, …) and **no `/api/*` path**, so it cannot be and is not the API authorization boundary |
+
+`iat` appears nowhere outside type declarations in `lib/auth/jwt.ts`. It is never
+read for an authorization decision. A repository-wide search for `sessionVersion`,
+`sessionsValidFrom`, `sv`, the token issuers and `iat` found no other credential
+path.
+
+### 0D.3 The exact role of `sessionVersion`
+
+**The single authority for credential validity.** A non-negative integer
+(`User_sessionVersion_nonnegative` CHECK, default 0) that only ever increases.
+Every access and refresh credential records the generation it was minted under;
+every authenticated request and every rotation honours a credential only while
+that recorded generation still equals the stored one.
+
+Two properties worth stating because they are what the design buys:
+
+- **Same-second revocation works.** A credential minted in the same clock second
+  as the reset meant to kill it is indistinguishable by `iat` or by any stamped
+  timestamp, and trivially distinguishable by version.
+- **A negative `sv` is unmatchable.** `Number.isInteger(-1)` is true, so the claim
+  parser admits it; it is refused because the stored column cannot be negative.
+  The claim guard and the CHECK constraint close that together — neither alone.
+
+### 0D.4 The exact remaining role of `sessionsValidFrom`
+
+**Informational only. Never an authorization input.** A nullable timestamp
+recording when a user's sessions were last revoked, useful to a human reading a
+row. It is written by `revokeAllSessions` and by the reset handler, and it appears
+in exactly one query predicate — the reset handler's `findFirst` that re-identifies
+the row it just updated — which is a **lookup key, not a validity test**.
+
+Verified by a test that sets `sessionsValidFrom` far in the **future** while the
+credential's `sv` matches the current generation, and asserts the request is still
+authorized. A timestamp-based check would reject that request; the version-based
+one must accept it, because no revocation has occurred.
+
+It is **retained in the schema** as the brief requires. Removing it would need a
+migration and would discard useful diagnostic data, and this pass applied none.
+The schema comment already documents the split
+(`prisma/schema.prisma`: "This integer is the authority. `sessionsValidFrom` below
+is retained only …"), as does `docs/PHASE_5_BACKEND.md`.
+
+### 0D.5 What the tests now prove, and where each boundary lies
+
+Three layers, with the boundary between them stated so no layer is credited with
+another's coverage.
+
+**1. Claim and rule level — `tests/unit/backend-revocation.test.ts` (unchanged).**
+Uses the real `lib/auth/jwt` for claim rejection (missing `sv`, non-integer `sv`,
+round-trip) and a local `authorized()` helper mirroring the comparison for the
+rule cases. **Boundary: the comparison cases do not run the real handler**, which
+is exactly the gap the next file closes. No assertion here was weakened.
+
+**2. Handler level — `tests/unit/session-version-boundary.test.ts` (new, 11
+tests).** Drives the **real `withAuth`** over a fake database with real signed
+tokens, asserting the HTTP status it returns.
+
+| Case | Expected | Result |
+| --- | --- | --- |
+| Credential at the current generation | 200 | pass |
+| No credential | 401 | pass |
+| Pre-reset access token after the generation advances | 401 | pass |
+| Token minted in the same second as the reset | 401 | pass |
+| Credential issued after the reset, at the new generation | 200 | pass |
+| Another user's credential after someone else's reset | 200 | pass |
+| Missing `sv` | 401 | pass |
+| Non-integer `sv` (`'not-a-number'`, `1.5`, `null`) | 401 | pass |
+| **Negative `sv`** | 401 | pass |
+| Token for a user that no longer exists | 401 | pass |
+| `sessionsValidFrom` set in the future, `sv` current | 200 | pass |
+
+The happy-path 200 is load-bearing: it proves the handler really executed and the
+lookup succeeded, so the 401s mean a refusal rather than a broken harness.
+**Boundary: a fake database and no real concurrency.**
+
+**3. Contended, real-database level — `tests/db/concurrency.test.ts` (repaired).**
+Real separate connections, barrier-released, no sleeps. The session races now use
+**real signed refresh tokens** and a liveness predicate assembled from the same
+three checks the refresh route performs — row exists, unexpired, and
+`decoded.sv === User.sessionVersion`.
+
+| Race | Invariant | Result |
+| --- | --- | --- |
+| Reset vs refresh rotation | the pre-reset credential is dead in either order, and any replacement minted under the superseded generation is dead too | pass |
+| Credential issued while a reset lands | a credential stamped with a superseded generation is never live; one stamped with the current generation legitimately is | pass |
+| Same-second reset | the credential is dead even though issue time and revocation stamp fall in the same second | pass |
+| Reset one user | another user's credential stays live | pass |
+
+**Boundary: no HTTP handler runs here.** Claim-level rejection and status codes
+are layer 2's job; this layer is about ordering under real contention.
+
+**4. Column level — `tests/db/integration.test.ts` (renamed and tightened).** The
+test formerly called "bumping sessionVersion is visible immediately and
+invalidates older sessions" asserted only that the column incremented, which is
+not invalidation. It is now "a reset advances sessionVersion, which is what
+invalidates older credentials", states its own scope, and asserts the matching
+rule against the real before/after values.
+
+### 0D.6 Changes made
+
+Production authentication logic: **none**. Only comments, tests and documentation.
+
+| File | Change |
+| --- | --- |
+| `tests/unit/session-version-boundary.test.ts` | **new** — 11 handler-boundary tests |
+| `tests/db/concurrency.test.ts` | session races repaired to test `sessionVersion` with real tokens; same-second and bystander cases added |
+| `tests/db/integration.test.ts` | session test renamed, scoped and tightened |
+| `app/api/auth/refresh/route.ts` | comment corrected: `sessionVersion`, not `sessionsValidFrom`, is re-read in the transaction |
+| `lib/auth/session.ts` | comment corrected: `createdAt` is diagnostic; no caller authorizes with it |
+| `docs/PHASE_8_RUNTIME_AND_INTEGRATION.md` | §0C.6 passage corrected; this section added |
+
+No assertion was weakened, skipped or removed, and the same-second case was not
+reintroduced as an exception anywhere — it is asserted as a refusal at two layers.
+
+### 0D.7 Safety confirmation for this pass
+
+- No migration created, edited or applied. No `db push`, `db pull`,
+  `migrate resolve`, `migrate dev` or `migrate reset`.
+- **No seed run and no reseed.** The Phase 8C fictional seed data was not
+  modified: row totals were re-counted read-only before and after and are
+  unchanged. Test fixtures remain `P8B_`-prefixed and are cleaned by prefix only.
+- No `.env` value read or printed. All operational flags remain `false`.
+- No provider contacted, no email sent, no worker or cron started, no browser
+  automation, no deployment, no push.
+- The deferred `LeadReply.emailLogId` composite-FK item was not touched.
+- Authentication was not redesigned; `sessionsValidFrom` was not removed from the
+  schema.
+
+---
+
 
 
 

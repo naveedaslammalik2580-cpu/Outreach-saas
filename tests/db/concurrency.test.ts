@@ -24,6 +24,7 @@ import assert from 'node:assert/strict'
 import type { PrismaClient } from '@prisma/client'
 
 import { reserveSenderCapacity, readSenderUsage, type QuotaKey } from '@/lib/server/quota'
+import { generateRefreshToken, verifyRefreshToken } from '@/lib/auth/jwt'
 
 import { connect, disconnect, id, barrier, sqlstate, cleanupRun, RUN_ID } from './helpers'
 import { createTenant, createLead, createSender, FIXTURE_TABLES, type Tenant } from './fixtures'
@@ -380,55 +381,111 @@ test('CONCURRENCY: the same webhook event delivered five times is recorded once'
 // ── Password reset versus session rotation ───────────────────────
 
 /**
- * How revocation actually works here, which these tests are written against:
- * `RefreshToken` carries no version or revoked flag. A reset does two things in
- * one transaction (`revokeAllSessions` in `lib/auth/session.ts`) — it advances
- * `User.sessionVersion`, stamps `User.sessionsValidFrom`, and deletes the user's
- * refresh rows. Validation then compares a token's `createdAt` against
- * `sessionsValidFrom`, which is the defence that still holds if a row survives
- * the delete because its INSERT committed just after it.
+ * What actually authorizes a credential, which these tests are written against.
  *
- * So the invariant under contention is: **no token that predates
- * `sessionsValidFrom` may be treated as live**, whichever order the two
- * operations land in.
+ * **The integer `User.sessionVersion` is the authority.** Every access and
+ * refresh JWT carries the generation it was minted under as an `sv` claim, and a
+ * credential is honoured only while `sv` still equals the stored
+ * `sessionVersion`. A password reset increments that column inside the same
+ * transaction that changes the password and deletes the user's refresh rows, so
+ * every earlier credential dies the instant it commits.
+ *
+ * **`sessionsValidFrom` is informational only and must never be the test.** It
+ * records when the last revocation happened, for humans. It cannot be the
+ * authority because `iat` and a stamped timestamp are only accurate to the
+ * second: a credential minted in the same second as the reset meant to kill it is
+ * indistinguishable by time, and trivially distinguishable by version. An earlier
+ * revision of these two tests compared `RefreshToken.createdAt` against
+ * `sessionsValidFrom`, which meant they validated timestamp revocation — the very
+ * design that was rejected. They now exercise the version mechanism, with real
+ * signed tokens.
+ *
+ * Boundary of this suite: it verifies the version comparison against the real
+ * database under real connection-level contention. It does **not** drive HTTP
+ * handlers — claim-level rejection (missing, non-integer or negative `sv`) and
+ * the `withAuth` status codes are covered by
+ * `tests/unit/session-version-boundary.test.ts`.
  */
 
-/** The real validation predicate, expressed as SQL. */
-async function liveTokenCount(client: PrismaClient, userId: string, tokenId: string) {
-  const rows = await client.$queryRawUnsafe<Array<{ c: bigint }>>(
-    `SELECT count(*) AS c
+/**
+ * The real refresh-credential liveness test, assembled from the same three
+ * checks the refresh route performs: the row still exists and is unexpired, and
+ * the `sv` the token was signed with still equals the stored `sessionVersion`.
+ */
+async function refreshCredentialIsLive(
+  client: PrismaClient,
+  userId: string,
+  token: string,
+): Promise<boolean> {
+  const decoded = verifyRefreshToken(token)
+  if (!decoded) return false
+
+  const rows = await client.$queryRawUnsafe<Array<{ sv: number }>>(
+    `SELECT u."sessionVersion" AS sv
        FROM public."RefreshToken" rt
        JOIN public."User" u ON u.id = rt."userId"
-      WHERE rt.id = $1
-        AND rt."userId" = $2
-        AND rt."expiresAt" > now()
-        AND (u."sessionsValidFrom" IS NULL OR rt."createdAt" >= u."sessionsValidFrom")`,
-    tokenId,
+      WHERE rt."token" = $1 AND rt."userId" = $2 AND rt."expiresAt" > now()`,
+    token,
     userId,
   )
-  return Number(rows[0]!.c)
+  if (rows.length === 0) return false
+
+  return decoded.sv === Number(rows[0]!.sv)
 }
 
-test('CONCURRENCY: a reset and a refresh rotation cannot both leave a live token', async () => {
-  const userId = tenant.otherMemberId
-  const tokenId = id('refresh_race')
-
-  const before = await owner.user.findUnique({
+/** Issues a refresh credential stamped with the generation read right now. */
+async function issueRefresh(
+  client: PrismaClient,
+  userId: string,
+  rowId: string,
+): Promise<{ token: string; sv: number }> {
+  const user = await client.user.findUniqueOrThrow({
     where: { id: userId },
     select: { sessionVersion: true },
   })
-  const baseVersion = before!.sessionVersion
-
-  // A token issued before the reset.
-  await owner.refreshToken.create({
+  const token = generateRefreshToken({ userId, sv: user.sessionVersion })
+  await client.refreshToken.create({
     data: {
-      id: tokenId,
-      token: `p8b-token-${tokenId}`,
+      id: rowId,
+      token,
       userId,
       expiresAt: new Date(Date.now() + 3_600_000),
     },
   })
-  assert.equal(await liveTokenCount(owner, userId, tokenId), 1, 'the fixture token is not live')
+  return { token, sv: user.sessionVersion }
+}
+
+/** A password reset, as `revokeAllSessions` performs it: one transaction. */
+function resetSessions(client: PrismaClient, userId: string) {
+  return client.$transaction([
+    client.user.update({
+      where: { id: userId },
+      data: {
+        sessionVersion: { increment: 1 },
+        // Written because production writes it. Never read as an authority.
+        sessionsValidFrom: new Date(),
+      },
+    }),
+    client.refreshToken.deleteMany({ where: { userId } }),
+  ])
+}
+
+test('CONCURRENCY: a reset and a refresh rotation cannot both leave a live credential', async () => {
+  const userId = tenant.otherMemberId
+  const rowId = id('refresh_race')
+
+  const before = await owner.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { sessionVersion: true },
+  })
+
+  const issued = await issueRefresh(owner, userId, rowId)
+  assert.equal(issued.sv, before.sessionVersion, 'the credential was stamped with the wrong generation')
+  assert.equal(
+    await refreshCredentialIsLive(owner, userId, issued.token),
+    true,
+    'the fixture credential is not live to begin with',
+  )
 
   const [resetClient, refreshClient] = await openClients(2)
   const gate = barrier(2)
@@ -437,22 +494,16 @@ test('CONCURRENCY: a reset and a refresh rotation cannot both leave a live token
     const [, rotated] = await Promise.all([
       (async () => {
         await gate.arrive()
-        // The real reset: bump the generation and drop the rows, atomically.
-        await resetClient!.$transaction([
-          resetClient!.user.update({
-            where: { id: userId },
-            data: { sessionVersion: { increment: 1 }, sessionsValidFrom: new Date() },
-          }),
-          resetClient!.refreshToken.deleteMany({ where: { userId } }),
-        ])
+        await resetSessions(resetClient!, userId)
       })(),
       (async () => {
         await gate.arrive()
-        // Rotation: only rotate a token that still validates.
+        // Rotation only proceeds for a credential that still validates, and the
+        // replacement carries the generation confirmed at that moment.
         try {
-          const live = await liveTokenCount(refreshClient!, userId, tokenId)
-          if (live === 0) return false
-          await refreshClient!.refreshToken.delete({ where: { id: tokenId } })
+          if (!(await refreshCredentialIsLive(refreshClient!, userId, issued.token))) return false
+          await refreshClient!.refreshToken.delete({ where: { id: rowId } })
+          await issueRefresh(refreshClient!, userId, id('refresh_race_rotated'))
           return true
         } catch {
           // Lost the row to the reset. A legitimate "did not rotate".
@@ -461,33 +512,49 @@ test('CONCURRENCY: a reset and a refresh rotation cannot both leave a live token
       })(),
     ])
 
-    const after = await owner.user.findUnique({
+    const after = await owner.user.findUniqueOrThrow({
       where: { id: userId },
-      select: { sessionVersion: true, sessionsValidFrom: true },
+      select: { sessionVersion: true },
     })
-    assert.equal(after!.sessionVersion, baseVersion + 1, 'the reset did not advance the generation')
-    assert.ok(after!.sessionsValidFrom, 'sessionsValidFrom was not stamped')
-
-    // The invariant, whichever order won.
     assert.equal(
-      await liveTokenCount(owner, userId, tokenId),
-      0,
-      `the pre-reset token is still live after the reset (rotated=${rotated})`,
+      after.sessionVersion,
+      before.sessionVersion + 1,
+      'the reset did not advance the generation',
     )
+
+    // The invariant, whichever order won: the pre-reset credential is dead.
+    assert.equal(
+      await refreshCredentialIsLive(owner, userId, issued.token),
+      false,
+      `the pre-reset credential is still live (rotated=${rotated})`,
+    )
+
+    // And if a rotation did slip through, its replacement must not be live
+    // either — it was minted under the superseded generation.
+    const rotatedRow = await owner.refreshToken.findUnique({
+      where: { id: id('refresh_race_rotated') },
+      select: { token: true },
+    })
+    if (rotatedRow) {
+      assert.equal(
+        await refreshCredentialIsLive(owner, userId, rotatedRow.token),
+        false,
+        'a rotation produced a credential that survived the reset',
+      )
+    }
   } finally {
     await disconnect(resetClient!, refreshClient!)
   }
 })
 
-test('CONCURRENCY: a token issued while a reset lands is never live afterwards', async () => {
+test('CONCURRENCY: a credential issued while a reset lands is never live afterwards', async () => {
   const userId = tenant.adminId
-  const tokenId = id('login_race')
+  const rowId = id('login_race')
 
-  const before = await owner.user.findUnique({
+  const before = await owner.user.findUniqueOrThrow({
     where: { id: userId },
     select: { sessionVersion: true },
   })
-  const baseVersion = before!.sessionVersion
 
   const [loginClient, resetClient] = await openClients(2)
   const gate = barrier(2)
@@ -496,64 +563,105 @@ test('CONCURRENCY: a token issued while a reset lands is never live afterwards',
     const [issued] = await Promise.all([
       (async () => {
         await gate.arrive()
+        // Login stamps the credential with the generation it reads, exactly as
+        // the real handler does from the same row read as the password hash.
         try {
-          await loginClient!.refreshToken.create({
-            data: {
-              id: tokenId,
-              token: `p8b-token-${tokenId}`,
-              userId,
-              expiresAt: new Date(Date.now() + 3_600_000),
-            },
-          })
-          return true
+          return await issueRefresh(loginClient!, userId, rowId)
         } catch {
-          return false
+          return null
         }
       })(),
       (async () => {
         await gate.arrive()
-        await resetClient!.$transaction([
-          resetClient!.user.update({
-            where: { id: userId },
-            data: { sessionVersion: { increment: 1 }, sessionsValidFrom: new Date() },
-          }),
-          resetClient!.refreshToken.deleteMany({ where: { userId } }),
-        ])
+        await resetSessions(resetClient!, userId)
       })(),
     ])
 
-    const after = await owner.user.findUnique({
+    const after = await owner.user.findUniqueOrThrow({
       where: { id: userId },
-      select: { sessionVersion: true, sessionsValidFrom: true },
+      select: { sessionVersion: true },
     })
-    assert.equal(after!.sessionVersion, baseVersion + 1)
+    assert.equal(after.sessionVersion, before.sessionVersion + 1)
 
-    const survived = await owner.refreshToken.findUnique({
-      where: { id: tokenId },
-      select: { createdAt: true },
-    })
-
-    if (!survived) {
-      // The reset's delete caught it. Nothing further to prove.
-      assert.equal(await liveTokenCount(owner, userId, tokenId), 0)
+    if (!issued) {
+      // The insert lost to the reset's delete. Nothing survived to test.
       return
     }
 
-    // It survived the delete, so the createdAt comparison is the only thing
-    // standing between a pre-reset token and a usable session. If it predates
-    // sessionsValidFrom it must not be live; if it postdates it, it is a
-    // legitimate post-reset login.
-    const predatesReset = survived.createdAt < after!.sessionsValidFrom!
-    const live = await liveTokenCount(owner, userId, tokenId)
-    if (predatesReset) {
-      assert.equal(live, 0, 'a token predating the reset survived AND validates as live')
+    // Whatever order the two landed in, the rule is the same: a credential
+    // stamped with a superseded generation must not be live, and one stamped
+    // with the current generation legitimately may be.
+    const live = await refreshCredentialIsLive(owner, userId, issued.token)
+    if (issued.sv === after.sessionVersion) {
+      // Read the post-reset generation, so this is effectively a fresh login.
+      assert.equal(live, true, 'a credential at the current generation was rejected')
     } else {
-      assert.equal(live, 1, 'a token issued after the reset was wrongly rejected')
+      assert.equal(
+        live,
+        false,
+        'a credential stamped with a pre-reset generation remained live',
+      )
     }
-    assert.equal(issued, true)
   } finally {
     await disconnect(loginClient!, resetClient!)
   }
+})
+
+test('CONCURRENCY: a same-second reset still kills the credential', async () => {
+  const userId = tenant.memberId
+  const rowId = id('same_second')
+
+  const before = await owner.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { sessionVersion: true },
+  })
+
+  // Issue and revoke with no delay between them, so `createdAt`, `iat` and
+  // `sessionsValidFrom` all land in the same clock second. A timestamp
+  // comparison cannot separate these; the version can.
+  const issued = await issueRefresh(owner, userId, rowId)
+  await resetSessions(owner, userId)
+
+  const after = await owner.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { sessionVersion: true, sessionsValidFrom: true },
+  })
+
+  assert.equal(after.sessionVersion, before.sessionVersion + 1)
+  assert.equal(
+    await refreshCredentialIsLive(owner, userId, issued.token),
+    false,
+    'a same-second credential survived the reset',
+  )
+
+  // Demonstrate *why* the timestamp cannot be the authority: the stamped
+  // revocation time and the credential's issue time are within the same second,
+  // so a second-granularity comparison would have to either admit a revoked
+  // credential or reject a valid one.
+  const sameSecond =
+    after.sessionsValidFrom !== null &&
+    Math.abs(after.sessionsValidFrom.getTime() - Date.now()) < 5_000
+  assert.ok(sameSecond, 'precondition: the revocation stamp is from this moment')
+})
+
+test('CONCURRENCY: resetting one user leaves another user\u2019s credential live', async () => {
+  const victim = tenant.memberId
+  const bystander = tenant.otherMemberId
+
+  const theirs = await issueRefresh(owner, bystander, id('bystander'))
+  assert.equal(
+    await refreshCredentialIsLive(owner, bystander, theirs.token),
+    true,
+    'precondition: the bystander credential is live',
+  )
+
+  await resetSessions(owner, victim)
+
+  assert.equal(
+    await refreshCredentialIsLive(owner, bystander, theirs.token),
+    true,
+    'resetting one user revoked another user\u2019s session',
+  )
 })
 
 // ── Import confirmation idempotency ────────────────────────────────────────

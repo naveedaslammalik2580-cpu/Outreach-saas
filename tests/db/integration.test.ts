@@ -644,30 +644,47 @@ test('reply brand consistency is enforced by the backend, not by a database FK',
 
 // ── Session version ─────────────────────────────────────────────────────────
 
-test('bumping sessionVersion is visible immediately and invalidates older sessions', async () => {
-  const before = await owner.user.findUnique({
+test('a reset advances sessionVersion, which is what invalidates older credentials', async () => {
+  // Scope note: this asserts the *column* behaviour — that the authoritative
+  // integer advances and that a credential stamped with the old value is
+  // therefore stale. It does not exercise a handler; `withAuth`'s 401 and the
+  // claim-level rejections live in `tests/unit/session-version-boundary.test.ts`,
+  // and the contended ordering lives in `tests/db/concurrency.test.ts`.
+  const before = await owner.user.findUniqueOrThrow({
     where: { id: north.memberId },
     select: { sessionVersion: true },
   })
 
   await owner.user.update({
     where: { id: north.memberId },
-    data: { sessionVersion: { increment: 1 }, sessionsValidFrom: new Date() },
+    data: {
+      sessionVersion: { increment: 1 },
+      // Written because production writes it; never read to authorize.
+      sessionsValidFrom: new Date(),
+    },
   })
 
-  const after = await owner.user.findUnique({
+  const after = await owner.user.findUniqueOrThrow({
     where: { id: north.memberId },
-    select: { sessionVersion: true, sessionsValidFrom: true },
+    select: { sessionVersion: true },
   })
+
   assert.equal(
-    after!.sessionVersion,
-    before!.sessionVersion + 1,
+    after.sessionVersion,
+    before.sessionVersion + 1,
     'sessionVersion did not increment',
   )
-  assert.ok(after!.sessionsValidFrom, 'sessionsValidFrom was not set')
 
-  // A token minted at the old version is now stale by comparison.
-  assert.ok(before!.sessionVersion < after!.sessionVersion)
+  // The rule the application applies, stated against the real values: a
+  // credential carrying the pre-reset generation no longer matches, and one
+  // carrying the new generation does.
+  const matches = (sv: number) => sv === after.sessionVersion
+  assert.equal(matches(before.sessionVersion), false, 'a pre-reset credential still matches')
+  assert.equal(matches(after.sessionVersion), true, 'a post-reset credential does not match')
+
+  // The non-negative CHECK constraint is what makes a negative `sv` claim
+  // unmatchable, so the claim parser and the column constraint close it together.
+  assert.ok(after.sessionVersion >= 0)
 })
 
 // ── Notification and activity scoping ───────────────────────────────────────

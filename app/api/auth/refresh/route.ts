@@ -60,8 +60,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     //
     //   * deleteMany on the exact token returns 0 if the reset already removed
     //     it — the rotation aborts instead of minting a replacement;
-    //   * sessionsValidFrom is re-read *inside* the transaction, so a reset that
-    //     lands between the earlier read and this point is still caught.
+    //   * `sessionVersion` is re-read *inside* the transaction, so a reset that
+    //     lands between the earlier read and this point is still caught. The
+    //     integer generation is the authority here, not any timestamp.
     const rotated = await prisma.$transaction(async (tx) => {
       // Consuming the presented row is the lock: if a reset already deleted it,
       // or another refresh already rotated it, this removes nothing and the
