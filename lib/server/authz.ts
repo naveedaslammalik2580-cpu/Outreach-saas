@@ -35,10 +35,19 @@ export type ActorResult = { actor: Actor } | { error: NextResponse }
  * session, and saying "forbidden" would confirm the account once existed.
  */
 export async function resolveActor(ctx: AuthContext): Promise<ActorResult> {
-  const user = await prisma.user.findUnique({
-    where: { id: ctx.userId },
-    select: { id: true, workspaceId: true, role: true, email: true, name: true },
-  })
+  // `withAuth` already read this row in this request to check `sessionVersion`,
+  // and it selected the columns below at the same time. Reusing it removes a
+  // second sequential round trip from every authenticated route without
+  // weakening anything: the values are still read from the database, still
+  // within the request they authorize, and still never carried between
+  // requests. The query is kept as a fallback for any caller that builds an
+  // `AuthContext` without it.
+  const user =
+    ctx.account ??
+    (await prisma.user.findUnique({
+      where: { id: ctx.userId },
+      select: { id: true, workspaceId: true, role: true, email: true, name: true },
+    }))
   if (!user) return { error: unauthorizedResponse() }
 
   return {

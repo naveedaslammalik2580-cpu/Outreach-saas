@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import type { Role } from '@prisma/client'
 import { verifyAccessToken } from '@/lib/auth/jwt'
 import { prisma } from '@/lib/db/client'
 import { consumeRateLimit } from '@/lib/security/rate-limiter'
@@ -10,6 +11,34 @@ export type AuthContext = {
   userId: string
   workspaceId: string
   email: string
+  /**
+   * The authenticated user row, as read by this request's own authorization
+   * check.
+   *
+   * `withAuth` must read the user row anyway to compare `sessionVersion`, and
+   * `resolveActor` then needed the same row for workspace and role — two
+   * sequential reads of one row on every authenticated request. Against a remote
+   * database each round trip is the dominant cost, so the columns both need are
+   * now fetched once and handed on.
+   *
+   * This is **not** a cache: it is read fresh from the database inside the
+   * request it authorizes, and never reused across requests. Workspace and role
+   * are therefore still re-read per request, exactly as before.
+   */
+  account: AuthenticatedAccount
+}
+
+/** Columns the authorization check and `resolveActor` both need. */
+export type AuthenticatedAccount = {
+  id: string
+  workspaceId: string
+  role: Role
+  email: string
+  name: string
+  sessionVersion: number
+  emailVerified: boolean
+  createdAt: Date
+  updatedAt: Date
 }
 
 export type AuthenticatedRequest = NextRequest & {
@@ -62,10 +91,27 @@ export function withAuth(handler: ProtectedHandler) {
     // This is the database-backed check every authenticated route passes
     // through. The edge middleware's cookie check is a redirect convenience and
     // is not relied on for authorization.
+    // Selects the columns `resolveActor` also needs, so the request does not pay
+    // for a second round trip to re-read the same row. Still only non-secret
+    // columns; no password hash, reset or verification token is fetched.
     const account = await prisma.user
       .findUnique({
         where: { id: payload.userId },
-        select: { sessionVersion: true },
+        select: {
+          id: true,
+          workspaceId: true,
+          role: true,
+          email: true,
+          name: true,
+          sessionVersion: true,
+          // The remaining non-secret profile columns, so `/api/auth/me` can be
+          // answered from this row instead of re-reading it. Extra columns on a
+          // row already being fetched cost nothing measurable; a second round
+          // trip costs the full network latency.
+          emailVerified: true,
+          createdAt: true,
+          updatedAt: true,
+        },
       })
       .catch(() => null)
 
@@ -104,6 +150,7 @@ export function withAuth(handler: ProtectedHandler) {
       userId: payload.userId,
       workspaceId: payload.workspaceId,
       email: payload.email,
+      account,
     })
 
     return withId(result)
