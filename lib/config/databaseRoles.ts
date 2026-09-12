@@ -93,6 +93,17 @@ export function databaseRoleProblems(options: RoleCheckOptions): string[] {
         `Point DATABASE_URL at the restricted "${RUNTIME_ROLE}" role and keep the owner ` +
         `credential for MIGRATION_DATABASE_URL only.`,
     )
+  } else if (databaseRoleOf(runtimeUrl) === WORKER_ROLE) {
+    // Not an RLS hole — the opposite. The worker role is deliberately narrower
+    // than the runtime: no DELETE anywhere, no RefreshToken, no secret User
+    // column. A runtime on it starts and then fails obscurely deep inside the
+    // auth flow, because refresh-token rotation cannot read its own table.
+    problems.push(
+      `DATABASE_URL authenticates as the restricted worker role ("${WORKER_ROLE}"), ` +
+        `which has no access to RefreshToken and cannot DELETE. The application ` +
+        `would start and then fail inside authentication. Point DATABASE_URL at ` +
+        `"${RUNTIME_ROLE}" and keep the worker credential for WORKER_DATABASE_URL.`,
+    )
   } else if (databaseRoleOf(runtimeUrl) === null) {
     problems.push('DATABASE_URL could not be parsed, so its database role cannot be confirmed.')
   }

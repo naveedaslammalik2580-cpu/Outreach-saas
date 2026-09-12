@@ -17,6 +17,7 @@ import {
   databaseRoleProblems,
   isOwnerConnection,
   RUNTIME_ROLE,
+  WORKER_ROLE,
 } from '@/lib/config/databaseRoles'
 
 const POOLED = (role: string) =>
@@ -59,6 +60,23 @@ test('the restricted runtime role passes', () => {
     env: { DATABASE_URL: POOLED('outreach_app') },
   })
   assert.deepEqual(problems, [])
+})
+
+test('a runtime pointed at the worker role is refused', () => {
+  // The mirror image of the owner case, and just as worth failing closed on.
+  // `outreach_worker` is deliberately narrower than `outreach_app`: no DELETE
+  // anywhere, no `RefreshToken`, no secret `User` column. A runtime on it
+  // connects fine and then breaks inside refresh-token rotation, which is a
+  // far harder failure to read than a refused startup.
+  const problems = databaseRoleProblems({
+    strict: true,
+    env: { DATABASE_URL: POOLED(WORKER_ROLE) },
+  })
+  assert.equal(problems.length, 1)
+  assert.match(problems[0]!, /restricted worker role/)
+  assert.match(problems[0]!, new RegExp(RUNTIME_ROLE))
+  // Still no value of any kind in the message.
+  assert.doesNotMatch(problems[0]!, /pw@|pooler\.supabase\.com|postgresql:\/\//)
 })
 
 test('a missing runtime URL is reported', () => {

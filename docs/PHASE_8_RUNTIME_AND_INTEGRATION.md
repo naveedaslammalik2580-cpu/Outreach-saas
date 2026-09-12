@@ -1,25 +1,280 @@
 # Phase 8 — runtime hardening and database integration
 
-**Phase 8A: PARTIAL. Phase 8B: BLOCKED, not started.**
+**Phase 8A: PARTIAL (still). Phase 8B: BLOCKED, not started.**
+
+Two Phase 8A attempts are recorded here. Read **§0 first** — it is the current
+state. §1–§12 are the first attempt, preserved because the migration, the
+index-selection reasoning and the catalog evidence in them are still accurate.
 
 The forward index migration is applied and verified. The half of Phase 8A that
-depends on restricted-role credentials could not be completed, because no
-credential for `outreach_app` or `outreach_worker` exists and this phase may not
-invent one. Phase 8B is gated behind that, so the seed was **not** run.
+depends on restricted-role credentials is **still not verified**: the roles now
+have `LOGIN` and the connection variables are configured, but the two restricted
+URLs carry an unusable host, so no connection as `outreach_app` or
+`outreach_worker` has ever succeeded. Phase 8B remains gated behind that, so the
+seed was **not** run.
 
 This document is not a claim that runtime access is hardened. It records what
 was done, what is still open, and exactly what has to happen to unblock it.
 
 | | |
 | --- | --- |
-| Starting commit | `316edce` |
+| Starting commit (attempt 1) | `316edce` |
 | Commit 1 (pre-apply) | `8c13abb` — `perf: add runtime database indexes` |
-| Commit 2 (this document) | see §12 |
+| Commit 2 (attempt 1 document) | `7d7b894` |
+| Starting commit (attempt 2) | `ce497f9` — clean working tree |
+| Attempt 2 date | 2026-09-12 |
 | Target project | `pshgednlxgrrsbyqvagl` — PostgreSQL 17.6, `ap-southeast-2` |
 
 ---
 
+## 0. Second Phase 8A attempt — 2026-09-12 — still BLOCKED
+
+Starting commit `ce497f9`, working tree clean, branch
+`repair/phase-0-safe-baseline`.
+
+The operator has since granted `LOGIN` to both restricted roles and added the
+connection variables. **Every part of that configuration is correct except one
+field, and that field blocks the whole connection phase.**
+
+### 0.1 The blocker
+
+`DATABASE_URL` and `WORKER_DATABASE_URL` have a **literal placeholder
+hostname** — the template token from §5's runbook was left in place of the real
+pooler host. The host is a single DNS label, so it cannot resolve, and neither
+URL can open a connection.
+
+Nothing else about either URL is wrong. Classified without emitting any value:
+
+| Check | `DATABASE_URL` | `WORKER_DATABASE_URL` |
+| --- | --- | --- |
+| Present, parses as a URL | yes | yes |
+| Role in username | `outreach_app` ✅ | `outreach_worker` ✅ |
+| Project ref in username | `pshgednlxgrrsbyqvagl` ✅ | `pshgednlxgrrsbyqvagl` ✅ |
+| Port / mode | 6543, transaction pooler ✅ | 6543, transaction pooler ✅ |
+| `pgbouncer=true` | present ✅ | present ✅ |
+| `sslmode` | `require` ✅ | `require` ✅ |
+| Database | `postgres` ✅ | `postgres` ✅ |
+| Password present, distinct from the owner's | yes ✅ | yes ✅ |
+| **Hostname** | **literal placeholder, single label ❌** | **literal placeholder, single label ❌** |
+
+The owner connections are correct and usable:
+
+| Check | `DIRECT_URL` | `MIGRATION_DATABASE_URL` |
+| --- | --- | --- |
+| Role | `postgres` ✅ | `postgres` ✅ |
+| Project ref | matches ✅ | matches ✅ |
+| Port / mode | 5432, session ✅ | 5432, session ✅ |
+| Host shape | real 4-label `*.pooler.supabase.com` ✅ | same host ✅ |
+
+`SEED_DATABASE_URL` is **absent**. That is acceptable: `prisma/seed.ts` falls
+back to `MIGRATION_DATABASE_URL`, and both seed guards are off.
+
+Credential separation was confirmed as a boolean only — the runtime, worker and
+owner passwords are three **different** values.
+
+### 0.2 Why this stopped the phase before connecting
+
+Phase 8A's own rule is to stop before connecting when a required URL is
+malformed, rather than connect anyway and report a half-verified result. A
+placeholder host is malformed. So **no connection was attempted on any of the
+four variables**, including the two owner URLs — re-reading the catalog as the
+owner would have added nothing, because the owner's behaviour was already
+recorded in §3, §7 and §9, and what Phase 8A actually has to prove is that the
+*restricted* roles authenticate.
+
+Consequently the following remain **unverified** — neither passed nor failed:
+
+- Actual `current_user` for all four connection variables.
+- Role attributes re-read after the `LOGIN` grant.
+- Application-role permission results, positive reads and negative DDL alike.
+- Worker-role permission results, including the `RefreshToken` denial.
+- Live migration-status and ledger-checksum re-confirmation.
+- RLS and browser-role re-confirmation against the live catalog.
+- Before/after database counts.
+
+### 0.3 The fix — one field, for the operator
+
+In `.env`, replace the placeholder host in `DATABASE_URL` and
+`WORKER_DATABASE_URL` with **the same hostname already present in
+`DIRECT_URL`**. Leave everything else on those two lines exactly as it is — the
+role, project ref, port 6543, `pgbouncer=true`, `sslmode=require` and the
+passwords are all already correct.
+
+This session did not edit `.env`, and must not: the file holds real credentials.
+
+### 0.4 An honest limitation of the startup check
+
+`assertSafeDatabaseRoles` **passes this misconfiguration** — it returned zero
+problems against the real environment in both strict and non-strict mode. That
+is correct behaviour rather than a bug: the check validates the *role* a URL
+authenticates as, and deliberately never inspects or resolves a host. But it
+does mean the role check is not a reachability check, and a placeholder host is
+caught only when something actually tries to connect.
+
+### 0.5 What was completed in this attempt
+
+Everything that does not require a database connection.
+
+**Operational controls — all confirmed still disabled, none modified:**
+
+```
+EMAIL_DELIVERY_ENABLED=false       BACKGROUND_JOBS_ENABLED=false
+DATABASE_OPERATIONS_ENABLED=false  ALLOW_DATABASE_SEED=false
+ALLOW_EXTERNAL_DIAGNOSTICS=false   NEXT_PUBLIC_MOCK_MODE=false
+```
+
+No `NEXT_PUBLIC_*` variable contains a connection string. `.env` is ignored via
+`.gitignore:13` and is untracked.
+
+**Migration separation, with fabricated unroutable URLs and non-connecting
+`--version` or refused commands only. All seven cases pass, and no output
+contained a URL, host or password:**
+
+| Case | Result |
+| --- | --- |
+| Owner `MIGRATION_DATABASE_URL` overrides a different `DIRECT_URL` | forwarded into Prisma's `DIRECT_URL` contract, `role=postgres`, exit 0 |
+| `MIGRATION_DATABASE_URL` as `outreach_app` | refused, exit 1, names the variable only |
+| `MIGRATION_DATABASE_URL` as `outreach_worker` | refused, exit 1, names the variable only |
+| `MIGRATION_DATABASE_URL` as `supabase_admin` | allowed, exit 0 |
+| `DIRECT_URL` only, `MIGRATION_DATABASE_URL` unset | back-compat preserved, exit 0 |
+| Neither set | refused, exit 1, names both variables |
+| No Prisma command given | refused, exit 2 |
+
+**Correction to the brief's premise:** **five**, not six, `db:*` scripts route
+through `scripts/with-migration-url.cjs` — `db:push`, `db:migrate`, `db:studio`,
+`db:migrate:deploy` and `db:migrate:status`. The sixth, `db:seed`, deliberately
+does not: `prisma/seed.ts` resolves its own privileged connection
+(`SEED_DATABASE_URL` → `MIGRATION_DATABASE_URL` → `DIRECT_URL`, logging only the
+chosen **variable name**) behind two capability guards, so routing it through the
+wrapper would be redundant. No schema-changing Prisma command was run, and the
+read-only `migrate status` was **not** run either, because it connects.
+
+**Runtime validation, exercised against the real `databaseRoleProblems` with
+fabricated values. 13 cases, all now correct:**
+
+| Case | Expected | Result |
+| --- | --- | --- |
+| `DATABASE_URL` as `postgres` | reject | reject |
+| `DATABASE_URL` as `supabase_admin` | reject | reject |
+| `DATABASE_URL` as `outreach_worker` | reject | reject — **see §0.6** |
+| `DATABASE_URL` as `outreach_app` | accept | accept |
+| `DATABASE_URL` missing | reject | reject |
+| `DATABASE_URL` unparseable | reject | reject |
+| `WORKER_DATABASE_URL` as `postgres`, jobs on | reject | reject |
+| `WORKER_DATABASE_URL` as `outreach_worker`, jobs on | accept | accept |
+| `WORKER_DATABASE_URL` as `postgres`, jobs off | accept | accept |
+| `NEXT_PUBLIC_*` holds a connection string | reject | reject |
+| `ALLOW_DATABASE_SEED` in production | reject | reject |
+| `ALLOW_DATABASE_SEED` outside production | accept | accept |
+| strict throws, non-strict warns | both | both |
+
+No message in any case contained a password, host or URL.
+
+### 0.6 One real validation gap, found and fixed
+
+`DATABASE_URL` authenticating as **`outreach_worker` was silently accepted**.
+The check only rejected *owner* roles, so the mirror-image misconfiguration went
+straight through. It matters because `outreach_worker` is deliberately narrower
+than `outreach_app` — no `DELETE` anywhere, no `RefreshToken`, no secret `User`
+column — so a runtime on it starts cleanly and then fails deep inside
+refresh-token rotation, which is far harder to diagnose than a refused startup.
+
+`lib/config/databaseRoles.ts` now rejects it, with a message that names
+variables and roles only. One focused test was added to
+`tests/unit/database-roles.test.ts`, including an assertion that the new message
+leaks no value. **No existing assertion was weakened, skipped or removed.** Unit
+count 257 → 258.
+
+### 0.7 Hosted advisors — still an open gate
+
+Attempted **once**, for `security`, against project `pshgednlxgrrsbyqvagl`. The
+Supabase connector returned `You do not have permission to perform this action`
+— the same blanket denial recorded in §7. Not retried, and **not** claimed as a
+pass. The manual catalog equivalents in §7 are from attempt 1 and are reported
+separately; they are not the hosted-advisor result.
+
+### 0.8 A second gap worth recording: the worker never uses its own connection
+
+`WORKER_DATABASE_URL` is read by exactly one thing — the validation check in
+`lib/config/databaseRoles.ts`. **No Prisma client is constructed from it.** Every
+job in `lib/jobs/` (`lock.ts`, `reset-daily-limits.ts`, `send-campaigns.ts`,
+`send-followups.ts`, `warmup-checker.ts`) imports the shared singleton in
+`lib/db/client.ts`, which the datasource builds from `DATABASE_URL`.
+
+So once `BACKGROUND_JOBS_ENABLED` becomes true, the worker would run as
+**`outreach_app`**, not `outreach_worker`, and the narrower worker grant surface
+would never be exercised. §4's table describes the intended design, not current
+behaviour. Wiring a worker-scoped client is a **Phase 8B prerequisite**; it was
+not done here because it is beyond a verification phase's scope and would change
+runtime connection behaviour.
+
+### 0.9 Static and unit results for this attempt
+
+```
+npm run typecheck → 0 errors
+npm run lint      → 0 warnings, 0 errors
+npm run test:unit → 258 tests, 258 pass, 0 fail
+git diff --check  → clean (CRLF notices only, no whitespace errors)
+```
+
+No production build was run: no source change affects the build surface beyond
+one validation branch already covered by typecheck and the unit suite.
+
+### 0.10 Database preservation
+
+**No connection was opened, so no before/after counts could be taken in this
+attempt.** The expected values remain those recorded in §9 and §12 of attempt 1:
+31 application tables, 15 enums, 2 applied migrations, every application table at
+zero rows, 1 Auth user, 0 Storage objects, 5 extensions, 7 event triggers. These
+are **unconfirmed as of 2026-09-12** — carried forward, not re-verified.
+
+Because nothing connected, it follows directly that in this attempt no
+application data was inserted, updated or deleted; no schema object was created,
+altered or dropped; no role, grant, policy or migration changed; no applied
+migration file was touched; and the migration ledger is untouched.
+
+### 0.11 Remaining gates
+
+**Phase 8A, to finish once the host is corrected:** authenticate all four
+variables and confirm `current_user`; re-read role attributes after the `LOGIN`
+grant; application-role positive reads and negative DDL, each denial on an
+independent connection or savepoint so an aborted transaction (`25P02`) cannot be
+mistaken for a pass; the worker-role grant surface including the `RefreshToken`
+denial; live ledger and checksum re-confirmation; live RLS and browser-role
+re-confirmation; before/after counts; hosted advisors.
+
+**Phase 8B:** construct a worker-scoped Prisma client from `WORKER_DATABASE_URL`
+(§0.8), then the guarded seed and the integration and concurrency work listed in
+§8.
+
+**Phase 8C:** the manual browser checklist in §11. Not started.
+
+### 0.12 Safety confirmation for this attempt
+
+- **No database connection of any kind was opened.**
+- No `.env` value reached output. Only variable names, role names, ports, boolean
+  classifications and the fact that a host is a placeholder were emitted — no
+  password, host, DSN, API key, prefix, suffix, length or hash.
+- `.env` was not modified, copied, committed or printed.
+- No capability flag was changed.
+- **No provider or email testing occurred.** No email was sent, and the Brevo,
+  Resend and every other provider credential in `.env` was left unread.
+- No worker, scheduler or cron was started.
+- No seed ran. No application DML ran.
+- No schema-changing Prisma command ran, and `migrate status` was not run either.
+- No browser automation ran. No deployment. No Git push.
+- Every fabricated test URL uses an unroutable `.invalid` host.
+- **This application is not production-ready.** Phase 8A is incomplete.
+
+---
+
 ## 1. The blocker, stated plainly
+
+> **Superseded in part — see §0.** As of 2026-09-12 both roles *do* have
+> `LOGIN`, and `DATABASE_URL` *is* configured for `outreach_app`. The blocker
+> moved: it is now an unusable placeholder host on the two restricted URLs, so
+> the runtime has still never connected as a restricted role. The rest of this
+> section is the attempt-1 record.
 
 The application still connects as **`postgres`** — the schema owner, which owns
 every table and holds `BYPASSRLS`. Every row-level-security policy configured in
@@ -141,6 +396,11 @@ returns no rows.
 
 ## 3. Role state
 
+> **The `login` column is out of date — see §0.** The operator has since granted
+> `LOGIN` to both restricted roles. That grant has **not** been re-read from
+> `pg_roles`, because attempt 2 opened no connection; re-verifying every
+> attribute after the grant is an outstanding Phase 8A item (§0.11).
+
 Verified from `pg_roles` after the migration.
 
 | Role | super | inherit | createrole | createdb | **login** | replication | bypassrls | owns tables |
@@ -170,8 +430,14 @@ Additional boundaries confirmed:
 | Worker | `WORKER_DATABASE_URL` | `outreach_worker` | Narrower: no `DELETE` anywhere, no `RefreshToken`, no secret `User` column. Only needed once `BACKGROUND_JOBS_ENABLED=true`. |
 | Seed | `SEED_DATABASE_URL` | privileged | Only behind the seed's two capability guards. |
 
-**Current reality: `DATABASE_URL` and `DIRECT_URL` both authenticate as
-`postgres`.** The runtime is the owner.
+**Reality at attempt 1: `DATABASE_URL` and `DIRECT_URL` both authenticated as
+`postgres`.** The runtime was the owner.
+
+**Reality as of 2026-09-12 (§0):** `DATABASE_URL` is configured for
+`outreach_app` and `WORKER_DATABASE_URL` for `outreach_worker`, both on the
+transaction pooler with `pgbouncer=true` — but both carry a placeholder host, so
+neither has ever connected. The worker row below also remains aspirational for a
+second reason: nothing builds a client from `WORKER_DATABASE_URL` at all (§0.8).
 
 ### Supabase connectivity, verified against current documentation
 
@@ -384,9 +650,13 @@ suppressed.
 
 ## 10. Known limitations
 
-1. **The runtime is still the schema owner.** RLS is configured but inert for
-   the application. This is the headline item.
-2. **Hosted advisors unavailable** in this session.
+1. **The runtime has still never connected as a restricted role.** RLS is
+   configured but has never been exercised by the application. This is the
+   headline item. As of 2026-09-12 the cause is an unusable placeholder host on
+   `DATABASE_URL` and `WORKER_DATABASE_URL` rather than a missing credential —
+   see §0.1, and §0.3 for the one-field fix.
+2. **Hosted advisors unavailable** in this session — still denied on a second
+   attempt (§0.7).
 3. **No real concurrency evidence** exists yet for quota reservation, work-item
    claiming, import confirmation, webhook deduplication or the session-revocation
    race.
@@ -399,6 +669,10 @@ suppressed.
 6. **The application has never connected to this schema.** Prisma Client
    generation against it, the capability flags, and any real query path are all
    still untested.
+7. **`WORKER_DATABASE_URL` opens no connection.** It is validated, but no Prisma
+   client is constructed from it, so once background jobs are enabled the worker
+   would run as `outreach_app` and the narrower worker grant surface would never
+   be exercised (§0.8). A Phase 8B prerequisite.
 
 ---
 
