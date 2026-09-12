@@ -21,7 +21,7 @@
  */
 import { PrismaClient } from '@prisma/client'
 
-import { databaseRoleOf, WORKER_ROLE } from '@/lib/config/databaseRoles'
+import { databaseRoleOf, WORKER_ROLE, type EnvLike } from '@/lib/config/databaseRoles'
 
 /**
  * Cached on `globalThis` for the same reason the application client is: Next.js
@@ -43,8 +43,12 @@ export class WorkerDatabaseConfigError extends Error {
 /**
  * Validates the worker connection without returning or logging any part of it.
  * Exported for tests, which assert the failure modes directly.
+ *
+ * Takes `EnvLike` rather than `NodeJS.ProcessEnv` for the reason that type exists
+ * in `databaseRoles.ts`: `process.env` is assignable to it, and a test can pass a
+ * plain object literal without a cast.
  */
-export function assertWorkerConnectionConfigured(env: NodeJS.ProcessEnv = process.env): void {
+export function assertWorkerConnectionConfigured(env: EnvLike = process.env): void {
   const url = env.WORKER_DATABASE_URL
 
   if (!url) {

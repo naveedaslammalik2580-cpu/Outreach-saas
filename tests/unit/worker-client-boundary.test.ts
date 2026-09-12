@@ -40,7 +40,7 @@ test('a missing worker URL is refused, with no fallback to DATABASE_URL', () => 
     () =>
       assertWorkerConnectionConfigured({
         DATABASE_URL: FAKE('outreach_app'),
-      } as NodeJS.ProcessEnv),
+      }),
     (e: unknown) => {
       assert.ok(e instanceof WorkerDatabaseConfigError)
       assert.match(e.message, /WORKER_DATABASE_URL is not set/)
@@ -56,7 +56,7 @@ test('a worker URL pointing at the application role is refused', () => {
     () =>
       assertWorkerConnectionConfigured({
         WORKER_DATABASE_URL: FAKE('outreach_app'),
-      } as NodeJS.ProcessEnv),
+      }),
     /authenticates as "outreach_app", not the restricted "outreach_worker" role/,
   )
 })
@@ -66,7 +66,7 @@ test('a worker URL pointing at the schema owner is refused', () => {
     () =>
       assertWorkerConnectionConfigured({
         WORKER_DATABASE_URL: FAKE('postgres'),
-      } as NodeJS.ProcessEnv),
+      }),
     /authenticates as "postgres"/,
   )
 })
@@ -76,7 +76,7 @@ test('an unparseable worker URL is refused rather than guessed', () => {
     () =>
       assertWorkerConnectionConfigured({
         WORKER_DATABASE_URL: 'not a url at all',
-      } as NodeJS.ProcessEnv),
+      }),
     /could not be parsed/,
   )
 })
@@ -85,16 +85,16 @@ test('the correct worker role is accepted', () => {
   assert.doesNotThrow(() =>
     assertWorkerConnectionConfigured({
       WORKER_DATABASE_URL: FAKE('outreach_worker'),
-    } as NodeJS.ProcessEnv),
+    }),
   )
 })
 
 test('no configuration error leaks a password, host or URL', () => {
   const cases = [
-    {} as NodeJS.ProcessEnv,
-    { WORKER_DATABASE_URL: FAKE('outreach_app') } as NodeJS.ProcessEnv,
-    { WORKER_DATABASE_URL: FAKE('postgres') } as NodeJS.ProcessEnv,
-    { WORKER_DATABASE_URL: 'not a url at all' } as NodeJS.ProcessEnv,
+    {},
+    { WORKER_DATABASE_URL: FAKE('outreach_app') },
+    { WORKER_DATABASE_URL: FAKE('postgres') },
+    { WORKER_DATABASE_URL: 'not a url at all' },
   ]
 
   for (const env of cases) {

@@ -156,7 +156,7 @@ anywhere, and never commit it.**
 | `DATABASE_URL` | Runtime connection. Transaction mode (6543), needs `pgbouncer=true`. Authenticates as the restricted `outreach_app` role, **not** the owner. |
 | `MIGRATION_DATABASE_URL` | DDL connection. Session mode (5432), schema owner. Used by every `npm run db:*` script. |
 | `DIRECT_URL` | Session mode (5432). Prisma's own `directUrl`; set it to the same owner string as `MIGRATION_DATABASE_URL`. |
-| `WORKER_DATABASE_URL` | Worker connection, restricted `outreach_worker` role. Only needed once `BACKGROUND_JOBS_ENABLED` is true. |
+| `WORKER_DATABASE_URL` | Worker connection, restricted `outreach_worker` role. Only needed once `BACKGROUND_JOBS_ENABLED` is true. **No fallback** — the worker client refuses to start on any other role rather than quietly using `DATABASE_URL`. |
 | `SEED_DATABASE_URL` | Seed connection. Falls back to `MIGRATION_DATABASE_URL`, then `DIRECT_URL`. |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | 64-byte hex secrets. |
 | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Transactional auth email. |

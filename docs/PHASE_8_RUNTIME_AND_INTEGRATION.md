@@ -1,11 +1,11 @@
 # Phase 8 — runtime hardening and database integration
 
-**Phase 8A: COMPLETE. Phase 8B: not started.**
+**Phase 8A: COMPLETE. Phase 8B: COMPLETE. Phase 8C: not started.**
 
-Three Phase 8A attempts are recorded here. Read **§0B first** — it is the current
-state and the one that passes. §0 is the attempt that stopped at a placeholder
-host; §1–§12 are the first attempt, preserved because the migration, the
-index-selection reasoning and the catalog evidence in them are still accurate.
+Read **§0C first** — it is the current state. §0B is the Phase 8A verification
+that passed; §0 is the attempt that stopped at a placeholder host; §1–§12 are the
+first attempt, preserved because the migration, the index-selection reasoning and
+the catalog evidence in them are still accurate.
 
 The forward index migration is applied and verified, and as of §0B **all four
 connections authenticate as their intended roles: the runtime is no longer the
@@ -14,9 +14,16 @@ inert.** The restricted roles' permission boundaries were verified live, 61
 assertions with no failures and no inconclusive results, and the database is
 byte-for-byte unchanged.
 
-Phase 8A passing does **not** make the worker runtime operational: nothing yet
-builds a Prisma client from `WORKER_DATABASE_URL` (§0B.14). The seed was **not**
-run, and Phase 8B has not started.
+Phase 8B then closed the three defects §0B recorded: the worker now uses its own
+`outreach_worker` client through an ambient identity (§0C.2), the job lock works
+without any `DELETE` grant (§0C.3), and a forward migration stops future tables
+being granted to the browser roles (§0C.4). The guarded seed ran once and its
+fixture is retained for Phase 8C, and **62 real-database tests pass**, including
+nine concurrency races on genuinely separate connections (§0C.6).
+
+**The system is still not production-ready.** Phase 8C browser testing, provider
+testing, the hosted advisors and deployment verification all remain outstanding,
+and no worker or cron has ever been started (§0C.10).
 
 This document is not a claim that runtime access is hardened. It records what
 was done, what is still open, and exactly what has to happen to unblock it.
@@ -30,6 +37,8 @@ was done, what is still open, and exactly what has to happen to unblock it.
 | Attempt 2 date | 2026-09-12 — stopped at a placeholder host (§0) |
 | Starting commit (attempt 3) | `3d98289` — clean working tree |
 | Attempt 3 date | 2026-09-12 — live verification complete (§0B) |
+| Phase 8B starting commit | `78eb725` — clean working tree |
+| Phase 8B date | 2026-09-12 — worker isolation, migration 3, real tests (§0C) |
 | Target project | `pshgednlxgrrsbyqvagl` — PostgreSQL 17.6, `ap-southeast-2` |
 
 ---
@@ -630,6 +639,12 @@ assertion was weakened, skipped or removed.
 
 ### 0B.14 Phase 8B prerequisites, in order
 
+> **All four resolved in §0C.** Items 1 and 2 were implemented (§0C.2, §0C.3),
+> item 3 became migration `20260912120000_revoke_default_browser_grants` (§0C.4),
+> and item 4 was corrected by the operator and re-verified (§0C.1). Item 5, the
+> seed and the integration and concurrency work, is done (§0C.6, §0C.7). Kept as
+> the record of what Phase 8A handed over.
+
 **1. Worker-scoped Prisma client (unchanged from §0.8, still the first item).**
 `WORKER_DATABASE_URL` authenticates correctly — that is now proven — but **it is
 still read only by the validation check in `lib/config/databaseRoles.ts`, and no
@@ -688,6 +703,518 @@ Phase 8C (the manual browser checklist in §11) remains untouched.
   deployment) remain separate and unstarted.
 
 ---
+
+## 0C. Phase 8B — 2026-09-12 — worker isolation, forward migration, real integration and concurrency
+
+Starting commit `3d98289` → `78eb725` (Phase 8A) → this phase. Working tree clean
+at start.
+
+Phase 8B closes the three defects Phase 8A recorded, applies one narrow forward
+migration, and replaces the in-memory "concurrency" evidence with results from
+genuinely separate database connections.
+
+**Everything in §0B remains true. What changed is that the worker now actually
+uses its own credential, and the concurrency claims are now evidence.**
+
+### 0C.1 Transaction-pooler correction — verified
+
+The operator moved `DATABASE_URL` and `WORKER_DATABASE_URL` from port 5432 to
+6543, keeping `pgbouncer=true` and `sslmode=require`. Owner connections stay on
+5432.
+
+| Check | `DATABASE_URL` | `WORKER_DATABASE_URL` | `DIRECT_URL` / `MIGRATION_DATABASE_URL` |
+| --- | --- | --- | --- |
+| `current_user` | `outreach_app` ✅ | `outreach_worker` ✅ | `postgres` ✅ |
+| Port in URL | 6543 ✅ | 6543 ✅ | 5432 ✅ |
+| `pgbouncer=true` | ✅ | ✅ | n/a |
+| `sslmode=require` | ✅ | ✅ | n/a |
+| Project ref | matches ✅ | matches ✅ | matches ✅ |
+| Authenticates as `postgres` | no ✅ | no ✅ | yes (intended) |
+
+**`inet_server_port()` is not a pooling-mode signal** and was mis-read as one in
+§0B.1. It reports the *backend* Postgres port behind Supavisor, which is 5432 on
+every connection regardless of which pooler endpoint was dialled. So the §0B
+"port 5432" finding was a measurement artefact layered on a real configuration
+issue; the URLs genuinely were on 5432 then, and genuinely are on 6543 now.
+
+Mode was instead proved behaviourally. Eight client connections were opened and
+all held open, each running one short statement reporting its backend pid:
+
+| Connection | Live clients | Distinct backends | Verdict |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | 8 | **1** | **transaction-pooled** |
+| `WORKER_DATABASE_URL` | 8 | **1** | **transaction-pooled** |
+| `MIGRATION_DATABASE_URL` | 8 | **8** | session-pinned |
+
+In session mode one backend is pinned per client for that client's lifetime, so
+eight live clients must show eight backends. Sharing is only possible under
+transaction pooling, which makes the runtime and worker result positive proof and
+the migration result its control. A single-connection probe (stable pid, session
+GUC retained) is inconclusive at zero load and was reported as such rather than
+claimed either way.
+
+### 0C.2 Worker-scoped database client
+
+The §0B.8 / §0B.14 defect: `WORKER_DATABASE_URL` authenticated correctly and
+nothing used it. Every `lib/jobs/*` module reached the database through the
+`DATABASE_URL` singleton, so jobs would have run as `outreach_app`.
+
+**Why per-module imports were not the fix.** Jobs do almost no direct querying.
+They call into `lib/server/*`, `lib/db/*` and `lib/email/*`, and *those* modules
+import `prisma` directly. Threading a client parameter through all of them is a
+large refactor of code that request paths also use, and a single missed call site
+silently restores the broad credential — the failure mode would be invisible.
+
+**So identity is ambient, not passed.**
+
+| Module | Role |
+| --- | --- |
+| `lib/db/context.ts` | An `AsyncLocalStorage` holding `'application'` or `'worker'`. `runAsWorker(reason, fn)` enters worker identity; `currentDatabaseIdentity()` reads it, defaulting to `application`. |
+| `lib/db/workerClient.ts` | Builds the `outreach_worker` client lazily, fails closed, caches on `globalThis` for hot reload. |
+| `lib/db/client.ts` | `prisma` resolves its target **per property access**: worker client inside a worker context, application client everywhere else. |
+| `lib/jobs/runner.ts` | The single place worker identity is entered — wrapping both the lock statements and the job body. |
+
+Consequences that matter:
+
+- Every shared service follows automatically, with no call-site changes and
+  nothing to forget.
+- `AsyncLocalStorage` follows the async call tree, so a job and a concurrent HTTP
+  request on the same process keep separate identities.
+- The context unwinds when a job settles, **including on failure**, so a crashed
+  job cannot leak worker identity into later work.
+- Nothing resolves to the worker client without an active worker context, so a
+  request path cannot construct it even by accident.
+
+**Fail-closed rules, all tested.** `WORKER_DATABASE_URL` must be present,
+parseable, and authenticate as `outreach_worker`. Absent, unparseable, or any
+other role throws `WorkerDatabaseConfigError`. **It never falls back to
+`DATABASE_URL`** — that silent fallback is exactly how jobs ended up on the wrong
+role. Construction is lazy, so importing the job graph reads no credential and
+opens no socket (`next build` and the unit suite both import it without a worker
+credential). Every message names variables and roles only; one test asserts no
+message contains a password, host, URL or port.
+
+`BACKGROUND_JOBS_ENABLED=false` still short-circuits `runJob` before the lock is
+touched, so none of this starts a worker.
+
+**Import boundary, and its one honest exception.** Scans over `app/`,
+`components/` and `middleware/` assert no module imports the worker client or any
+`lib/jobs/*` module (`types` excepted — type-only, no runtime reach).
+
+`app/api/jobs/run/route.ts` is **allowlisted by name**. It is the deliberate
+manual job trigger: admin-only via `withAuth` plus a `Role.ADMIN` check, and
+guarded by `isBackgroundJobsEnabled()` before anything else runs. Invoking job
+code is its entire purpose. Allowlisting it by exact path means any *other* route
+importing the worker client fails the scan instead of passing silently. A
+separate scan asserts `runAsWorker` appears nowhere outside
+`lib/jobs/runner.ts` and `lib/db/context.ts`.
+
+Each scan carries a **control case** that finds a known positive, so a clean
+result is trustworthy rather than a scanner that silently matched nothing.
+
+### 0C.3 JobLock without DELETE
+
+The §0B.7 defect: `lib/jobs/lock.ts` deleted rows to clear, release and sweep,
+and `outreach_worker` holds `DELETE` on zero tables, so `acquireJobLock` would
+have failed on its first call.
+
+A lock row is now **permanent state whose `expiresAt` says whether it is held**,
+rather than a row whose existence says so.
+
+| Operation | Implementation | Grants needed |
+| --- | --- | --- |
+| Acquire | `INSERT … ON CONFLICT (name) DO UPDATE SET … WHERE "JobLock"."expiresAt" <= now() RETURNING name` | INSERT, UPDATE |
+| Renew | `UPDATE … WHERE name = $1 AND "lockedBy" = $token AND "expiresAt" > now()` | UPDATE |
+| Release | `UPDATE … SET "expiresAt" = now() - interval '1 second' WHERE name = $1 AND "lockedBy" = $token` | UPDATE |
+| Sweep | **removed** — `countExpiredJobLocks` only reads | SELECT |
+
+Properties, each verified against the live database:
+
+- **Atomic, exactly one winner.** Acquisition is a single statement.
+  `ON CONFLICT DO UPDATE` takes a row-level lock, so racing workers serialise in
+  the database, and `RETURNING` yields a row only to the caller that actually
+  took the lock. No transaction, no in-process mutex, no read-then-write window.
+- **Database time throughout.** All expiry uses `now()`, so clock skew between
+  instances cannot steal a live lock or expire one early. No current-time CHECK
+  constraint is involved — expiry is evaluated per statement, never enforced on
+  the row.
+- **Ownership.** Each acquisition mints a fresh token in `lockedBy`. Renew and
+  release both require it, so a holder that lapsed cannot extend or release a
+  lock another worker now owns.
+- **No growth.** Row count is bounded by the five job names, so there is nothing
+  to sweep — which is what removes the need for `DELETE` entirely rather than
+  merely relocating it.
+
+**Crash-recovery semantics.** A worker that dies mid-job never runs its release.
+The row keeps `expiresAt` in the future until the TTL elapses, so the job is
+skipped for at most `ttlMs` (120 s default); the next tick after that reclaims it
+through the `expiresAt <= now()` branch. The cost of a crash is therefore
+**bounded delay, never a permanently stuck job** — which is the failure the
+delete-based design risked if a crash left a row nothing could remove. A job that
+runs longer than its TTL may be started concurrently by another instance, so jobs
+must finish inside the TTL or call `renewJobLock` while working.
+
+`outreach_worker` still holds **DELETE on zero tables**, asserted directly.
+
+### 0C.4 Default-privilege migration
+
+| | |
+| --- | --- |
+| Name | `20260912120000_revoke_default_browser_grants` |
+| Committed before applying | yes — commit `bc28741` |
+| SHA-256 of committed file | `fc71c8c8a237e86116a20f796851761d37ef7177682ba74fc93333b5571e0290` |
+| Ledger checksum after applying | **identical** |
+| `applied_steps_count` | 1 |
+| `rolled_back_at` | `NULL` |
+| Applied through | `npm run db:migrate:deploy` → `scripts/with-migration-url.cjs` → `MIGRATION_DATABASE_URL` |
+
+**Grantors were inspected rather than assumed.** `pg_default_acl` in `public` has
+**two** grantors exposing the browser roles, not one:
+
+| Grantor | Object types | Altered here |
+| --- | --- | --- |
+| `postgres` | tables, sequences, functions | **yes** |
+| `supabase_admin` | tables, sequences, functions | **no — cannot be** |
+
+`postgres` is **not a member of `supabase_admin`**
+(`pg_has_role('postgres','supabase_admin','MEMBER')` is false), so a migration
+running as `postgres` cannot alter that role's defaults and attempting it would
+abort the migration. `postgres` and `supabase_admin` are also the **only** two
+roles that can create in `public` (`outreach_app`, `outreach_worker`, `anon`,
+`authenticated` and `service_role` all lack CREATE there), and Prisma migrations
+run as `postgres` — so covering `postgres` covers every object this repository
+will ever create. Objects created by `supabase_admin` are platform objects. That
+residue is a **platform-level item outside this repository's control**, recorded
+here rather than worked around.
+
+`service_role` deliberately keeps its default access: it is the server-side
+service-key role, not browser-reachable, and revoking it breaks the dashboard and
+management API. Only `anon`, `authenticated` and `PUBLIC` are revoked, scoped
+`IN SCHEMA public`. No Supabase-managed schema (`auth`, `storage`, `vault`,
+`graphql`, `graphql_public`, `realtime`, `extensions`) is referenced. The
+migration grants nothing to anyone and alters no existing object.
+
+**Proof, before and after, with a uniquely named probe table inside a transaction
+that was always rolled back:**
+
+| | Browser-role grants on a newly created table |
+| --- | --- |
+| Before the migration | `DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE` for **both** `anon` and `authenticated` |
+| After the migration | **none** |
+
+`postgres` and `service_role` retain theirs. A new sequence gains **zero**
+browser usage privileges. RLS is still auto-enabled on new tables by the
+`rls_auto_enable` event trigger — unchanged, and now defence in depth rather than
+the only barrier. The default ACL for `postgres` in `public` now reads
+`{postgres=…,service_role=…}` for all three object types, with `anon` and
+`authenticated` gone.
+
+Post-rollback checks confirmed **0 leftover probe relations** and 31 application
+tables. The two previously applied migrations were **not edited** and their files
+remain byte-identical (`4d7468fe…`, `28184b74…`). `migrate resolve` was not used;
+no schema-changing command other than this one `migrate deploy` was run.
+
+**Capability controls were enabled for the migration child process only**
+(`DATABASE_OPERATIONS_ENABLED=true` as a command-scoped prefix). `.env` was not
+edited, and was re-read afterwards to confirm every flag is still `false`.
+
+### 0C.5 Worker permissions, re-verified — 15/15
+
+Through `WORKER_DATABASE_URL`, after the code and migration changes. Every
+expected denial runs in auto-commit with a `SELECT 1` liveness probe afterwards,
+and `assertDenied` **rejects `25P02` explicitly** rather than counting an aborted
+transaction as a pass. No `25P02` occurred.
+
+One method detail worth recording, because it was found by the helper refusing to
+lie: a run of this suite failed with `P1017` — the transaction pooler closed a
+connection that had been open for several minutes. `assertDenied` reported that as
+a wrong-reason failure rather than a denial, which is correct: a closed socket
+proves nothing either way. It now retries **once, and only for a lost
+connection**, reconnecting first; every other outcome is still decided on the
+first attempt, so the retry cannot turn a real failure into a pass. Two
+consecutive losses fail the assertion explicitly.
+
+| Area | Result |
+| --- | --- |
+| Authenticates as `outreach_worker`; app client still `outreach_app` | pass |
+| Required operational reads (claim-queue columns, JobLock, Campaign, Workspace, SenderAccount, EmailUsage, EmailSuppression, permitted `User` columns) | pass |
+| Required INSERT and UPDATE, inside a rolled-back transaction, rollback proven | pass |
+| `DELETE` denied on `JobLock`, `SendWorkItem`, `EmailLog`, `Lead`, `Notification`, `ActivityLog` | pass (`42501`) |
+| `RefreshToken` unreachable for read and write | pass |
+| `LeadImportPreview` unreachable — no worker path needs it | pass |
+| Secret `User` columns (`passwordHash`, `resetToken`(+Expiry), `verifyToken`(+Expiry), `sessionVersion`, `sessionsValidFrom`) and `SELECT *` | pass |
+| DDL, `CREATE`/`ALTER ROLE`, `CREATE POLICY`, `DISABLE ROW LEVEL SECURITY` | pass, and a catalog sweep proved no object was created |
+| `auth`, `storage`, `vault`, and the migration ledger | pass |
+| Grants cannot be changed — asserted on the **catalog**, not on a throw | pass, surface hash unchanged |
+| Role attributes still restricted; worker `DELETE` grants = 0 | pass |
+| Default privileges no longer name `anon`/`authenticated` | pass |
+
+Job-lock acquisition, renewal, expiry recovery and release all work **without any
+DELETE grant** — see §0C.6.
+
+### 0C.6 Real integration and concurrency results
+
+Run as separate suites via `npm run test:db`, which compiles `tsconfig.db.json`
+and boots `tests/db/bootstrap.cjs`. The bootstrap enables
+`DATABASE_OPERATIONS_ENABLED` **in the test process only** (the control is off in
+`.env`, which is the correct production posture), and **refuses to run** if
+`EMAIL_DELIVERY_ENABLED`, `BACKGROUND_JOBS_ENABLED` or `ALLOW_DATABASE_SEED` is
+enabled.
+
+| Suite | Tests | Pass | Fail |
+| --- | --- | --- | --- |
+| `tests/db/worker-permissions.test.ts` | 15 | **15** | 0 |
+| `tests/db/job-lock.test.ts` | 13 | **13** | 0 |
+| `tests/db/integration.test.ts` | 25 | **25** | 0 |
+| `tests/db/concurrency.test.ts` | 9 | **9** | 0 |
+| **Total** | **62** | **62** | **0** |
+
+**No provider was contacted.** `globalThis.fetch` is replaced for the life of the
+integration suite with a guard that records the URL and throws; two tests assert
+the recorded list is empty, at the start and at the end. The suite does not rely
+on delivery merely being disabled.
+
+**Integration coverage (25).** Workspace isolation; brand membership determining
+visible brands; admin-versus-member reach; owner isolation between two members;
+cross-workspace brand, owner and membership rejection (composite FKs, `P2003`);
+lead uniqueness on `(workspaceId, brandId, ownerId, normalizedEmail)` including
+the mixed-case collision (`P2002`); the same address allowed for a different
+owner and a different brand; member-plus-memberships atomicity with a proven
+rollback; approval fingerprint stability and invalidation on a material edit;
+unapproved campaigns not dispatchable; sender capacity reserve/commit/usage and
+refusal at the limit; **an uncertain send keeping its capacity reserved**;
+workspace-wide suppression not leaking across tenants; reply attribution to the
+exact `EmailLog`; `sessionVersion` advance; notification and activity scoping;
+and the restricted app and worker roles exercised through their real clients.
+
+**A schema gap this surfaced, worth recording precisely.** `LeadReply.lead` is a
+composite FK on `(leadId, brandId)`, so a reply can never point at a lead in
+another brand — the database refuses it. But `LeadReply.emailLog` is a
+**single-column** key on `emailLogId`, so **the database does not constrain the
+referenced `EmailLog` to the same brand.** What closes the gap is
+`recordInboundReply` in `lib/server/replies.ts`, which resolves the original with
+`findFirst({ id, workspaceId, brandId, leadId })` and creates nothing when the
+tuple does not match. The test now pins **both** halves — the composite FK
+rejection, the backend lookup returning null for a cross-brand log, and the
+database-level permissiveness stated explicitly — so that a future composite FK
+on `(emailLogId, brandId)` causes a deliberate test update rather than passing
+unnoticed. **No migration was added for it**: this phase's migration scope was
+default privileges, and adding foreign keys is a separate, reviewable change.
+
+**Concurrency coverage (9), all on genuinely separate connections.** Every
+contender gets its own `PrismaClient`; connections are warmed *before* the
+barrier so TLS and pool setup cannot stagger them into a sequence; a barrier
+releases all participants only once every one has arrived, so **no test relies on
+sleeps**; and overlap is *proved* rather than assumed — contenders record
+`txid_current()` and `pg_backend_pid()`, and the quota test asserts the
+transaction ids genuinely differed.
+
+| Race | Contenders | Expected | Observed |
+| --- | --- | --- | --- |
+| Sender quota reservation | 6 for 3 units | ≤3 winners, limit never exceeded | winners = recorded usage ≤ 3 |
+| Duplicate lead insertion | 5 identical | exactly 1 | 1 winner, 4 losers all `P2002`, final count 1 |
+| Work-item claiming | 6 workers, 1 item | exactly 1 | 1 claim, `attempts = 1` |
+| Expired-lease recovery | 4 workers | exactly 1 | 1 recoverer, new lease in the future |
+| Webhook/event idempotency | 5 deliveries | recorded once | 1 insert, 1 row |
+| Job-lock acquisition | 8 workers | exactly 1 | 1 winner, 7 losers, 1 row |
+| Expired job-lock recovery | 6 workers | exactly 1 | 1 winner, dead holder's row taken over not duplicated |
+| Password reset vs refresh rotation | 2 | no live stale token | 0 live tokens, generation advanced |
+| Reset vs login issuance | 2 | no usable pre-reset token | invariant held in both orders |
+
+Losers are asserted to have lost **for the right reason** — a unique violation,
+not a timeout — and a serialisation or deadlock loss is counted as a legitimate
+loser rather than failing the test. Final state is always read back through an
+independent connection.
+
+On the session races: `RefreshToken` carries **no** version or revoked column.
+Revocation is `revokeAllSessions` in `lib/auth/session.ts` — advance
+`User.sessionVersion`, stamp `sessionsValidFrom`, delete the user's refresh rows,
+in one transaction — and validation compares a token's `createdAt` against
+`sessionsValidFrom`. Two earlier drafts of these tests asserted fields that do
+not exist; they were rewritten against the real mechanism. The invariant tested is
+therefore the correct one: **no token predating `sessionsValidFrom` may be
+treated as live**, whichever order the two operations land in, which is the
+defence that still holds if an INSERT commits just after the delete.
+
+**Cleanup.** Every row a suite creates carries a `P8B_<run>_` id prefix, and
+cleanup deletes only rows matching it, table by table in child-before-parent
+order, through the owner connection. **Nothing is ever truncated**, and seeded
+data cannot be matched. Suites clean only the tables they touched — cleaning all
+31 per test cost ~15 s per test against a remote database and was the reason the
+first run looked hung.
+
+### 0C.7 Seed execution and retained data
+
+Reviewed against every §7 criterion **before** running, and run exactly once.
+
+| Criterion | Result |
+| --- | --- |
+| Only fictional data; unroutable addresses | pass — every address is `.example` / `.invalid`, reserved by RFC 2606 / 6761 |
+| Two workspaces, multiple brands and users | pass — 2 workspaces, 4 brands, 5 users |
+| Same normalized address across brands and owners | pass — one normalized address owned by 3 different people |
+| Admin and member brand assignments | pass — 4 memberships, admin reaching more than one brand |
+| Non-dispatchable campaigns, sequences, replies, notifications, history | pass — campaigns `DRAFT`/`PAUSED`, batches `COMPLETED`/`PAUSED_BY_USER`/`DRAFT`, work items all terminal |
+| An uncertain send whose reserved capacity stays held | pass — `SendOutcome.UNCERTAIN` with a `SenderDayUsage` row keeping `reserved: 1` |
+| No real recipient, provider identifier, sender credential or routable job | pass |
+| Preserves unrelated data | pass — **no `deleteMany`, `TRUNCATE` or raw SQL anywhere in the seed** |
+| Never enables jobs or email | pass — it only reads the two guards |
+| Predictable on repeated execution | **partial, and worth stating plainly** |
+
+On the last point: the seed uses `create`/`createMany` throughout and **no
+`upsert`**, so it is single-shot. A second run fails on unique constraints rather
+than duplicating or corrupting — predictable, but **not idempotent**. Acceptable
+for the one-time run this phase performs; re-seeding requires clearing the
+fixture first.
+
+Both guards were enabled **for the seed child process only**
+(`DATABASE_OPERATIONS_ENABLED=true ALLOW_DATABASE_SEED=true` as a command
+prefix). `.env` was not edited, and was re-read afterwards: all four controls
+still `false`. The seed resolved its connection through the implemented
+privileged fallback — `SEED_DATABASE_URL` is unset, so it used
+`MIGRATION_DATABASE_URL` — and logged only the **variable name** and role.
+
+**Row counts.**
+
+| | Before seed | After seed |
+| --- | --- | --- |
+| Total application rows | **0** | **90** |
+| Non-empty application tables | 0 | 24 |
+| Phase 8B test rows (`P8B%`) | 0 | **0** |
+
+Per table: `Lead` 9, `BatchRecipientStep` 8, `EmailLog` 7, `BatchStep` 5,
+`Notification` 5, `SenderAccount` 5, `ActivityLog` 4, `CampaignLead` 4,
+`EmailTemplate` 4, `BrandMembership` 4, `Brand` 4, `SendWorkItem` 3,
+`BatchRecipient` 3, `LeadReply` 3, `Campaign` 3, `OutreachBatch` 3,
+`BatchApproval` 2, `FollowUpSequence` 2, `SenderDayUsage` 2, `Workspace` 2,
+`FollowUp` 1, `LeadImportPreview` 1, `EmailSuppression` 1, `User` 5.
+
+**The seed data is retained**, deliberately: §11's Phase 8C checklist needs a
+seeded database, and no documentation requires cleanup. The seed prints
+well-known development login strings for its `.invalid` accounts; **those are not
+reproduced here or in any report.**
+
+### 0C.8 Final database verification
+
+| Check | Expected | Actual |
+| --- | --- | --- |
+| Application tables | 31 | **31** ✅ |
+| Enums | 15 | **15** ✅ |
+| Applied migrations, all healthy | 3 | **3** ✅ |
+| Ledger checksums match committed files | all | **all 3** ✅ |
+| Failed or rolled-back migrations | 0 | **0** ✅ |
+| Baseline and index migration files unchanged | yes | **byte-identical** ✅ |
+| Tables with RLS | 31 | **31** ✅ |
+| Tables without RLS | 0 | **0** ✅ |
+| Policies | 60 | **60** ✅ |
+| `anon` / `authenticated` / `PUBLIC` table grants | 0 | **0** ✅ |
+| Default privileges exposing future tables | none | **none** ✅ |
+| Auth users | unchanged | **1** ✅ |
+| Storage objects | unchanged | **0** ✅ |
+| Extensions | unchanged | **5** ✅ |
+| Event triggers | unchanged | **7** ✅ |
+| Tables/sequences owned by a restricted role | 0 | **0** ✅ |
+| Restricted-role memberships | 0 | **0** ✅ |
+| `SECURITY DEFINER` views | 0 | **0** ✅ |
+| Probe / test objects remaining | 0 | **0** ✅ |
+| Grant-surface fingerprint vs Phase 8A | identical | **`2dfc6134…` identical** ✅ |
+
+The fingerprint covering every table grant, policy body, ownership, per-table RLS
+flag, role attribute, extension and event trigger is **unchanged from Phase 8A**.
+That is the expected result: the migration altered *default* privileges for future
+objects, which is not part of that surface, and nothing else about grants or
+policies moved.
+
+One lock row from an earlier interrupted suite run was found during verification
+and removed, and `tests/db/worker-permissions.test.ts` gained an `after` hook so
+the gap cannot recur.
+
+### 0C.9 Static verification
+
+```
+npm run typecheck → 0 errors
+npm run lint      → 0 warnings, 0 errors
+npm run test:unit → 276 tests, 276 pass, 0 fail   (258 → 276)
+npm run test:db   → 62 tests,  62 pass,  0 fail   (new)
+git diff --check  → clean (CRLF notices only)
+```
+
+The 18 new unit tests are the two-client boundary suite. No existing assertion
+was weakened, skipped or removed. No production build was run: no change affects
+the build surface beyond code already covered by typecheck and both suites. No
+browser automation ran.
+
+### 0C.10 Remaining gates
+
+**Hosted advisors — still denied.** Unchanged from §0B.12: the Supabase connector
+returns `You do not have permission to perform this action` for both the security
+and performance advisors. An external gate outside this repository's control, and
+**not** satisfied by the manual catalog checks reported separately.
+
+**Phase 8C — manual browser testing.** Prerequisites are now met: the schema is
+migrated, the seed fixture is in place, and the runtime connects as
+`outreach_app`. The checklist is §11. Not started. It needs a running app and a
+human; nothing in Phase 8B exercised a browser, a page or a route handler
+end-to-end.
+
+**Provider gates — untouched.** No provider credential was read, validated or
+used in this phase. No email was sent. Brevo and Resend integration, webhook
+registration, deliverability and inbound reply handling are all unverified
+against a real provider, and `EMAIL_DELIVERY_ENABLED` has never been true.
+
+**Worker runtime — code path now correct, still never started.** The worker uses
+its own credential and its lock works without `DELETE`, but **no worker or cron
+has ever run**. `BACKGROUND_JOBS_ENABLED` has never been true. Before enabling
+it: run the real job bodies against the seeded fixture under worker identity and
+confirm the grant surface covers every query they actually make — the traced set
+is covered, but tracing is not execution.
+
+**Deployment — unverified.** No deployment, no push, no production build, no
+environment other than this local one.
+
+**Platform residue.** `supabase_admin`'s default ACL on `public` still names
+`anon` and `authenticated` (§0C.4). It cannot be altered by `postgres` and
+affects only platform-created objects.
+
+**Schema item for consideration.** `LeadReply.emailLogId` is not brand-constrained
+at the database level (§0C.6). Currently enforced by the backend; a composite FK
+would make it structural.
+
+### 0C.11 Safety confirmation for Phase 8B
+
+- No `.env` value reached output. Only variable names, role names, ports,
+  SQLSTATEs, counts and boolean classifications. Every database error in the test
+  helpers and operator scripts passes through a redactor that strips each URL,
+  password, username and hostname, then any residual DSN-, host- or IP-shaped
+  text.
+- **One deviation, recorded rather than glossed:** the Prisma CLI's own startup
+  banner printed the pooler host during `migrate deploy`. No credential
+  (username or password) was exposed, nothing was written to a file or commit,
+  and subsequent Prisma output was filtered. It is noted here because it was
+  tool output rather than something this phase chose to print.
+- `.env` was never edited, copied, printed or committed. Capability controls were
+  raised **only** as command-scoped prefixes on the migration and seed child
+  processes, and in the database test process; `.env` was re-read after each and
+  every control is still `false`.
+- No URL was placed in a command-line argument.
+- **No provider call, no email, no webhook registration.** Provider credentials
+  were left unread.
+- No worker, scheduler or cron was started. No browser automation. No deployment.
+  No Git push.
+- The seed ran exactly once, behind both guards, and writes only RFC-reserved
+  unroutable addresses.
+- Test fixtures are namespaced and cleaned by prefix; **no table was truncated**
+  and no seeded or pre-existing row was deleted.
+- Two applied migrations were not edited; the third was committed before being
+  applied and its ledger checksum matches the committed file.
+- `migrate resolve`, `migrate dev`, `migrate reset`, `db push` and `db pull` were
+  not used.
+- No Supabase Auth user, Storage object, Vault secret, extension or platform
+  object was created, altered or displayed.
+- **The system is not production-ready.** Phase 8C, provider testing, hosted
+  advisors and deployment verification all remain outstanding.
+
+---
+
 
 
 ## 1. The blocker, stated plainly
@@ -1026,7 +1553,12 @@ unused. The one removal was justified by catalog equality, not statistics.
 
 ## 8. What Phase 8B would have covered
 
-Not run. Gated behind Phase 8A by design, and the gate did not pass.
+> **Done — see §0C.6 and §0C.7.** The seed ran, and the integration and
+> concurrency work below was carried out against the real database. This
+> section is the plan Phase 8A wrote; §0C is the result.
+
+Not run at the time of writing. Gated behind Phase 8A by design, and the gate
+did not pass.
 
 The seed has **not** executed: all 31 application tables hold zero rows, and the
 only rows anywhere in `public` are the two `_prisma_migrations` entries. Neither
@@ -1104,20 +1636,26 @@ suppressed.
    and read through `outreach_app` (§0B.4), but only via direct raw reads in the
    verification harness — no route, service or capability-flagged code path has
    executed against this schema. That is Phase 8B.
-7. **`WORKER_DATABASE_URL` authenticates, but nothing uses it.** The credential
-   is verified (§0B.2) and the worker's grant surface is verified (§0B.6), but no
-   Prisma client is constructed from it, so once background jobs are enabled the
-   worker would still run as `outreach_app` (§0B.14). The first Phase 8B
-   prerequisite.
-8. **The worker cannot release a job lock.** `lib/jobs/lock.ts` needs `DELETE` on
-   `JobLock`; `outreach_worker` does not have it, so `acquireLock` would fail on
-   its first call (§0B.7).
-9. **Default privileges will auto-grant future tables to the browser roles.**
-   Browser-role grants are zero today, but `pg_default_acl` in `public` still
-   carries Supabase's stock `anon`/`authenticated` defaults (§0B.8).
-10. **Both restricted URLs are on port 5432, not 6543** — session mode rather
-    than transaction mode (§0B.1). Harmless for verification, wrong for a
-    deployed runtime.
+7. ~~**`WORKER_DATABASE_URL` authenticates, but nothing uses it.**~~ **Fixed in
+   §0C.2** — jobs now run as `outreach_worker` through an ambient identity. What
+   remains is that **no worker has ever been started**: the code path is correct
+   and tested, but `BACKGROUND_JOBS_ENABLED` has never been true (§0C.10).
+8. ~~**The worker cannot release a job lock.**~~ **Fixed in §0C.3** — the lock is
+   now INSERT/UPDATE only and needs no `DELETE` grant.
+9. ~~**Default privileges will auto-grant future tables to the browser roles.**~~
+   **Fixed in §0C.4** by migration `20260912120000_revoke_default_browser_grants`,
+   for the `postgres` grantor. `supabase_admin`'s identical default ACL remains
+   and cannot be altered by `postgres` — platform residue, recorded in §0C.4.
+10. ~~**Both restricted URLs are on port 5432, not 6543.**~~ **Corrected by the
+    operator and re-verified in §0C.1**, where transaction pooling is proved
+    behaviourally. Note that `inet_server_port()` was a bad measurement: it
+    reports the backend port behind the pooler, not the endpoint dialled.
+11. **`LeadReply.emailLogId` is not brand-constrained by the database.** The lead
+    link is a composite FK, but the EmailLog link is single-column, so cross-brand
+    attribution is prevented by `lib/server/replies.ts` rather than structurally
+    (§0C.6).
+12. **The seed is not idempotent.** It uses `create` throughout and no `upsert`,
+    so a second run fails on unique constraints rather than duplicating (§0C.7).
 
 ---
 
