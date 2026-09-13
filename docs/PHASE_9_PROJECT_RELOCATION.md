@@ -4,13 +4,16 @@ Moving the application's database from the original Supabase project to a new on
 in Mumbai, and rebuilding the schema and security posture there from the
 committed artefacts alone.
 
-**Phase 9A (provisioning) and Phase 9B (schema + security) are COMPLETE. Phase 9C
-is PARTIAL.** The restricted roles now have `LOGIN`, the schema and security
-posture are verified unchanged, and the fictional fixture is seeded — but
-`DATABASE_URL` and `WORKER_DATABASE_URL` carry a **placeholder token in place of
-the hostname**, so nothing can connect as `outreach_app` or `outreach_worker` and
-the live permission, concurrency and route-latency work is blocked. **Read §8
-first** for the current state; §6 is the Phase 9B hand-off list.
+**Phase 9 is COMPLETE — 9A provisioning, 9B schema + security, 9C runtime
+verification.** All four connections authenticate as their intended roles against
+Mumbai, the live permission matrix is clean, 40/40 fresh connections succeed, all
+64 real-database tests pass, the fictional fixture is seeded and intact, and route
+latency is up to 28× better than the original Sydney configuration.
+
+**Read §9 for the final state.** §8 is the attempt that stopped on a placeholder
+hostname, kept because the blocker recurred three times across Phase 9 and the
+pattern is worth remembering. Phase 8C manual browser testing is the next step and
+has not started; the Sydney project is still live and was not deleted.
 
 | | |
 | --- | --- |
@@ -19,7 +22,7 @@ first** for the current state; §6 is the Phase 9B hand-off list.
 | Target PostgreSQL | 17.6 |
 | Repository commit | `797f483` — clean working tree, no source change in this phase |
 | Phase 9B date | 2026-09-12 |
-| Phase 9C date | 2026-09-13 — partial, see §8 |
+| Phase 9C date | 2026-09-13 — complete, see §9 |
 
 Nothing in this phase created, edited, resolved or reset a migration. The schema
 was rebuilt by replaying the three already-committed migrations, so the new
@@ -243,7 +246,11 @@ in this phase changed that.
 - **The application is not production-ready and is not yet pointed at Mumbai.**
 ---
 
-## 8. Phase 9C — 2026-09-13 — PARTIAL, blocked on a placeholder runtime hostname
+## 8. Phase 9C first attempt — 2026-09-13 — blocked on a placeholder runtime hostname
+
+> **Resolved in §9.** The operator replaced the placeholder host and the phase
+> completed. Kept because this was the third connection-string defect to stop a
+> Phase 9 step, and because §8.3–§8.6 record verification that still stands.
 
 Starting commit `75882ea`, clean tree. The operator enabled `LOGIN` on both
 restricted roles and repointed the two runtime variables.
@@ -382,9 +389,9 @@ against `DATABASE_URL`, which cannot connect.
 | §7 concurrency on separate connections, no leftover probes | **blocked** — same |
 | §8 key-route latency | **blocked** — needs a running app |
 
-On §3 specifically: the intermittent initial-connection failure recorded in §3 of
-this document was measured against the **owner** pooler host, and it is still
-present there — 2 DNS records, one of which does not complete a Postgres
+On §3 specifically (**since resolved — see §9.2**): the intermittent
+initial-connection failure recorded in §3 of this document was measured against the
+**owner** pooler host, and at the time was still present there — 2 DNS records, one of which does not complete a Postgres
 connection. That remains an open deployment concern for Mumbai independent of the
 hostname typo, and the 20-connection test per restricted URL is the right way to
 establish whether it affects the runtime roles too. It could not be run.
@@ -417,3 +424,186 @@ No source file changed in this phase.
 - The restricted role passwords are **unverified** — the connections were never
   opened.
 - **The application is still not pointed at a working Mumbai runtime connection.**
+---
+
+## 9. Phase 9C completion — 2026-09-13 — COMPLETE
+
+Continued from `6429b0e`, clean tree. The operator replaced the placeholder host
+in `DATABASE_URL` and `WORKER_DATABASE_URL` with the real hostname from
+`DIRECT_URL`. The seed was **not** re-run; the 90 fictional rows from §8.5 were
+already present.
+
+**Phase 9C now passes in full.** Both restricted roles authenticate, the live
+permission matrix is clean, 40/40 fresh connections succeeded, all 64 real-database
+tests pass, nothing was left behind, and Mumbai route latency is dramatically
+better than Sydney.
+
+### 9.1 All four connections authenticate
+
+| Variable | URL role | Ref | Host | Live `current_user` |
+| --- | --- | --- | --- | --- |
+| `DATABASE_URL` | `outreach_app` | matches | pooler, 2 records | **`outreach_app`** ✅ |
+| `WORKER_DATABASE_URL` | `outreach_worker` | matches | pooler, 2 records | **`outreach_worker`** ✅ |
+| `DIRECT_URL` | `postgres` | matches | pooler, 2 records | **`postgres`** ✅ |
+| `MIGRATION_DATABASE_URL` | `postgres` | matches | pooler, 2 records | **`postgres`** ✅ |
+
+All on port 5432 against `cmjlrzmoqmlhnbynhshb`. The role passwords §8.1 flagged
+as unverified are now confirmed working — fixing the hostname was the only
+outstanding item.
+
+### 9.2 The pooler endpoint problem has cleared
+
+§3 recorded that one of the pooler's two DNS endpoints accepted TCP but never
+completed a Postgres connection, failing roughly 30% of new connections. **That is
+no longer reproducible.**
+
+| Probe | §3 (2026-09-12) | **Now** |
+| --- | --- | --- |
+| Endpoint #1, Postgres protocol | **fails** | **OK** |
+| Endpoint #2, Postgres protocol | OK | OK |
+| Fresh connections, `DATABASE_URL` | — | **20 / 20** ✅ |
+| Fresh connections, `WORKER_DATABASE_URL` | — | **20 / 20** ✅ |
+
+Each of the 40 attempts built a new client, ran `SELECT current_user`, asserted the
+role, and disconnected — so every one paid a real initial connect and was exposed
+to DNS round-robin. Connect-plus-query medians: **834 ms** (`outreach_app`) and
+**995 ms** (`worker`), min 749 ms, max 2747 ms. That per-connection cost is the
+pooler handshake, which is why the application holds a pooled client rather than
+reconnecting per request.
+
+The original failure was almost certainly a transient state shortly after project
+provisioning and the password rotation. It is recorded as resolved rather than
+deleted, because a pooler endpoint that silently accepts TCP without serving
+Postgres is worth recognising quickly if it recurs.
+
+### 9.3 Live permission matrix — 61/61
+
+Run against the live database through the two restricted connections, independent
+of the test suite. Every expected denial ran in auto-commit with a `SELECT 1`
+liveness probe afterwards, and a `25P02` would have been reported as
+INCONCLUSIVE rather than counted as a pass.
+
+```
+pass = 61    fail = 0    inconclusive = 0
+```
+
+Identical to the Sydney result in Phase 8A §0B. `outreach_app` performs the real
+backend reads and is refused all DDL, role, policy, platform and ledger access;
+`outreach_worker` is refused `RefreshToken`, `LeadImportPreview`, every secret
+`User` column, `SELECT *`, `DELETE` anywhere, writes to read-only tables, all DDL,
+and all platform and ledger access. Grant escalation attempts left the privilege
+surface hash unchanged.
+
+### 9.4 Real-database suites — 64/64
+
+```
+npm run test:db → 64 tests, 64 pass, 0 fail
+```
+
+Two more than Sydney's 62, which is expected: the Phase 8B authentication closure
+check added the same-second-reset and bystander-credential concurrency tests.
+
+**Concurrency ran on genuinely separate connections**, which the suite proves
+rather than assumes. Each contender opens its own `PrismaClient`, connections are
+warmed before a barrier releases every participant at once (no sleeps), and the
+quota race asserts the contenders held **distinct transaction ids**. A dedicated
+test — *"the overlap in the race was real, not sequential"* — verifies the barrier
+itself. All 13 concurrency tests passed, including the eight-connection job-lock
+race, expired-lock and expired-lease recovery, webhook idempotency, duplicate-lead
+insertion, import idempotency, and both password-reset orderings.
+
+### 9.5 No leftovers
+
+| Check | Result |
+| --- | --- |
+| Probe relations / schemas / roles / policies / columns | **0 / 0 / 0 / 0 / 0** ✅ |
+| `JobLock` rows | **0** ✅ |
+| `P8B%`-prefixed rows in any table | **0** ✅ |
+| Application rows | **90** — the seed fixture, unchanged ✅ |
+| Workspaces / users / leads | 2 / 5 / 9 ✅ |
+| Ledger rows | 3 ✅ |
+
+The suites create fixtures namespaced `P8B_<run>_` and delete only rows matching
+that prefix, table by table in child-before-parent order. Nothing is truncated, so
+seeded data cannot be touched — confirmed by the row total being exactly the 90
+seeded in §8.5.
+
+### 9.6 Schema and security re-confirmed after the full suite
+
+31 application tables · 15 enums · 3 healthy migrations with **all checksums still
+matching the committed files** · 31 RLS tables, 0 missing · 60 policies · **0
+browser-role grants**. Both roles retain `LOGIN` with no `SUPERUSER`, `CREATEDB`,
+`CREATEROLE`, `REPLICATION` or `BYPASSRLS`.
+
+### 9.7 Warmed route latency — Mumbai versus Sydney
+
+Three warmed runs per route, compilation excluded, against the seeded Mumbai
+database. Sydney figures are from Phase 8B and the `perf` pass at `797f483`.
+
+| Route | Sydney, transaction pooler (original) | Sydney, session pooler (after `perf`) | **Mumbai** |
+| --- | --- | --- | --- |
+| `POST /api/auth/login` | 6.35–6.68 s | 2.04–2.15 s | **0.90–1.52 s** |
+| `GET /api/auth/me` | 3.14–3.64 s | 0.29–0.30 s | **0.108–0.150 s** |
+| `GET /api/templates` | 5.96–6.58 s | — | **0.31–0.45 s** |
+| `GET /api/leads` | — | — | **0.65–0.89 s** |
+| `GET /api/notifications/unread-count` | — | — | **0.32–0.36 s** |
+
+`/api/auth/me` is roughly **28× faster** than the original Sydney configuration
+and about **2.5× faster** than Sydney after the `perf` fix. `/api/templates`
+improved ~15×. Login remains the slowest route by design: bcrypt at cost 12 plus a
+database-backed rate-limit transaction, neither of which latency improvements can
+remove and neither of which should be weakened.
+
+Underlying database latency, for reference: raw TCP **189 ms**, warmed `SELECT 1`
+**118 ms**, `COUNT(*)` **100 ms**, two-table `JOIN` **112 ms**.
+
+### 9.8 Verification summary
+
+```
+20 fresh connections, outreach_app    → 20/20 ✅
+20 fresh connections, outreach_worker → 20/20 ✅
+live permission matrix               → 61 pass, 0 fail, 0 inconclusive ✅
+npm run test:db                      → 64 pass, 0 fail ✅
+probe/test leftovers                 → none ✅
+seed fixture                         → 90 rows intact ✅
+```
+
+`typecheck`, `lint` and the unit suite were not re-run in this continuation: no
+source file changed, and they passed at `6429b0e` with 287/287.
+
+### 9.9 What remains
+
+Phase 9 is finished. Outstanding items belong to later phases:
+
+- **Phase 8C manual browser testing** against Mumbai. The fixture is seeded and
+  the runtime connects, so the §11 checklist in
+  `docs/PHASE_8_RUNTIME_AND_INTEGRATION.md` can now run. Not started.
+- **Worker runtime** still never started. `BACKGROUND_JOBS_ENABLED` has never been
+  true; the worker-scoped client and no-DELETE lock are verified by tests but no
+  job has executed.
+- **Provider testing** untouched — no credential read, no email sent.
+- **Hosted advisors** still an open external gate; the connector denied both
+  throughout Phase 8 and nothing here changed that.
+- **The Sydney project `pshgednlxgrrsbyqvagl` is still live** and was not
+  contacted or deleted in any Phase 9 step. Decommissioning it is a separate,
+  deliberate decision — keep it until Phase 8C has passed against Mumbai.
+- **Deployment** unverified. No production build, no deploy, no push.
+
+### 9.10 Confirmation
+
+- No migration was created, edited, resolved or reset; all three ledger checksums
+  still equal their committed files.
+- The seed was **not** re-run. Row total is exactly the 90 from §8.5.
+- `.env` was never edited, printed or committed. Connection values were read only
+  inside short-lived processes, every diagnostic scrubbed DSNs, hostnames,
+  IPv4/IPv6 addresses, usernames and passwords, and the 40-connection test
+  reported only role names, counts and timings.
+- No hostname or connection mode was substituted at any point in Phase 9.
+- Email delivery, background jobs, seeding and external diagnostics stayed
+  `false` in `.env`. `DATABASE_OPERATIONS_ENABLED` was raised only for the test
+  process and the short-lived dev server used for route timing; that server was
+  stopped afterwards and port 3100 is free.
+- No provider contacted, no email sent, no worker or cron started, no browser
+  automation, no deployment, no push, and the Sydney project untouched.
+- **The application is not production-ready.** Phase 8C, provider testing, hosted
+  advisors and deployment verification all remain.
