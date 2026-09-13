@@ -7,7 +7,6 @@ import { createSenderAccountSchema } from '@/lib/api/validation'
 import { resolveActor } from '@/lib/server/authz'
 import {
   requireBrandAccess,
-  requireWorkspaceAdmin,
   resolveBrandContext,
   scopedBrandIds,
 } from '@/lib/server/brandAccess'
@@ -46,10 +45,13 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 export async function POST(request: NextRequest): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
+      // Owning a sending identity is not an administrative act: a member sends
+      // as themselves. The gate is brand access rather than role — the brand
+      // must be one they are assigned to and still active — and the row is
+      // stamped with their own id, so a member can neither reach outside their
+      // brands nor create a sender for another person.
       const resolved = await resolveActor(ctx)
       if ('error' in resolved) return resolved.error
-      const denied = requireWorkspaceAdmin(resolved.actor)
-      if (denied) return denied
 
       const body: unknown = await request.json()
       const parsed = createSenderAccountSchema.safeParse(body)

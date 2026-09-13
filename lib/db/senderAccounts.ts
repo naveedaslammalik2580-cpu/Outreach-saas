@@ -1,7 +1,7 @@
 import { principalBrandAccessWithin } from '@/lib/server/brandAccess'
 import { prisma } from './client'
 import type { CreateSenderAccountInput, UpdateSenderAccountInput } from './types'
-import type { WarmupStatus } from '@prisma/client'
+import { WarmupStatus } from '@prisma/client'
 
 const SENDER_SAFE_SELECT = {
   id: true,
@@ -91,7 +91,12 @@ export async function createSenderAccount(data: CreateSenderAccountInput) {
     return await prisma.$transaction(async tx => {
       if (!await principalBrandAccessWithin(tx, data.ownerId, data.workspaceId, data.brandId)) return null
       return tx.senderAccount.create({
-      data,
+      // A newly added identity starts switched off and cold, whoever added it.
+      // The column defaults are `isActive: true` / `COLD`, so relying on them
+      // would let a freshly typed address be picked up by the next send before
+      // anyone had confirmed the domain is really ours. Enabling it is a
+      // separate, deliberate action.
+      data: { ...data, isActive: false, warmupStatus: WarmupStatus.COLD },
       select: SENDER_SAFE_SELECT,
     })
     })

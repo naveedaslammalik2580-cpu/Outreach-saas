@@ -7,7 +7,6 @@ import { createTemplateSchema } from '@/lib/api/validation'
 import { resolveActor } from '@/lib/server/authz'
 import {
   requireBrandAccess,
-  requireWorkspaceAdmin,
   resolveBrandContext,
   scopedBrandIds,
 } from '@/lib/server/brandAccess'
@@ -46,10 +45,14 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 export async function POST(request: NextRequest): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
+      // Authorship is not an administrative act. A member writes the copy they
+      // send, so the gate here is brand access, not role: `requireBrandAccess`
+      // below admits only a brand the actor is assigned to and that is still
+      // active, and the row is stamped with their own id as owner. A member
+      // therefore cannot create a template outside their brands, and cannot
+      // create one belonging to anybody else.
       const resolved = await resolveActor(ctx)
       if ('error' in resolved) return resolved.error
-      const denied = requireWorkspaceAdmin(resolved.actor)
-      if (denied) return denied
 
       const body: unknown = await request.json()
       const parsed = createTemplateSchema.safeParse(body)

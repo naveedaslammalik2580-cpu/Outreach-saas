@@ -20,6 +20,8 @@ import {
   type Template,
 } from '@/lib/client/templates'
 import { useAuth } from '@/lib/context/auth-context'
+import { useBrands } from '@/lib/context/brand-context'
+import { BrandField } from '@/components/brands/BrandField'
 import toast from 'react-hot-toast'
 
 const COLUMNS: Column<Record<string, unknown>>[] = [
@@ -31,10 +33,10 @@ const COLUMNS: Column<Record<string, unknown>>[] = [
 ]
 
 interface TemplateForm {
-  name: string; subject: string; body: string; variables: string
+  brandId: string; name: string; subject: string; body: string; variables: string
 }
 
-const emptyForm: TemplateForm = { name: '', subject: '', body: '', variables: '' }
+const emptyForm: TemplateForm = { brandId: '', name: '', subject: '', body: '', variables: '' }
 
 function validateField(_name: string, value: string): string {
   if (!value.trim()) return 'Required'
@@ -42,7 +44,8 @@ function validateField(_name: string, value: string): string {
 }
 
 export default function TemplatesPage() {
-  const { isAdmin } = useAuth()
+  const { user, isAdmin } = useAuth()
+  const { activeBrand } = useBrands()
   const [page, setPage] = useState(1)
   const [modalOpen, setModalOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -64,13 +67,19 @@ export default function TemplatesPage() {
 
   const openCreate = () => {
     setEditingId(null)
-    setForm(emptyForm)
+    // Preselect whatever brand the top bar is filtered to, when that is a single
+    // active brand. On "All Brands" it stays empty and the person picks one.
+    const preset = activeBrand && activeBrand.status === 'ACTIVE' ? activeBrand.id : ''
+    setForm({ ...emptyForm, brandId: preset })
     setFieldErrors({})
     setModalOpen(true)
   }
   const openEdit = (t: Template) => {
     setEditingId(t.id)
-    setForm({ name: t.name, subject: t.subject, body: t.body, variables: t.variables.join(', ') })
+    setForm({
+      brandId: t.brandId ?? '',
+      name: t.name, subject: t.subject, body: t.body, variables: t.variables.join(', '),
+    })
     setFieldErrors({})
     setModalOpen(true)
   }
@@ -81,6 +90,7 @@ export default function TemplatesPage() {
       const err = validateField(f, form[f])
       if (err) newErrors[f] = err
     })
+    if (!editingId && !form.brandId) newErrors.brandId = 'Select a brand.'
     if (Object.keys(newErrors).length > 0) {
       setFieldErrors(newErrors)
       toast.error('Please fix the errors below')
@@ -99,6 +109,7 @@ export default function TemplatesPage() {
       toast.success(`"${form.name}" template updated`)
     } else {
       const { error: err } = await createTemplate({
+        brandId: form.brandId,
         name: form.name, subject: form.subject, body: form.body, variables,
       })
       setSaving(false)
@@ -138,7 +149,7 @@ export default function TemplatesPage() {
         ))
       : <span className="text-muted text-xs">—</span>,
     createdAt: format(new Date(t.createdAt), 'MMM d, yyyy'),
-    actions: isAdmin ? (
+    actions: isAdmin || t.ownerId === user?.id ? (
       <div className="flex gap-2 justify-end" onClick={(e) => e.stopPropagation()}>
         <Button variant="ghost" size="sm" onClick={() => openEdit(t)}>Edit</Button>
         <Button
@@ -165,7 +176,7 @@ export default function TemplatesPage() {
       <PageHeader
         title="Templates"
         subtitle={`${data?.data?.pagination?.total ?? 0} templates`}
-        actions={isAdmin ? <Button onClick={openCreate}>+ New Template</Button> : undefined}
+        actions={<Button onClick={openCreate}>+ New Template</Button>}
       />
 
       {error && <p className="text-danger text-sm mb-4">Failed to load templates.</p>}
@@ -175,7 +186,7 @@ export default function TemplatesPage() {
           icon="📝"
           title="No templates yet"
           description="Build a reusable email template to use across your campaigns."
-          action={isAdmin ? { label: '+ New Template', onClick: openCreate } : undefined}
+          action={{ label: 'Create Template', onClick: openCreate }}
         />
       ) : (
         <Table columns={COLUMNS} data={tableRows} loading={isLoading} emptyMessage="No templates found." />
@@ -197,6 +208,16 @@ export default function TemplatesPage() {
         title={editingId ? 'Edit Template' : 'New Template'}
       >
         <div className="space-y-4">
+          <BrandField
+            noun="template"
+            value={form.brandId}
+            onChange={(brandId) => {
+              setForm((f) => ({ ...f, brandId }))
+              setFieldErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => k !== 'brandId')))
+            }}
+            error={fieldErrors.brandId}
+            disabled={Boolean(editingId)}
+          />
           <Input label="Name" required {...field('name')} />
           <Input label="Subject" required {...field('subject')} />
           <div className="flex flex-col gap-1.5">

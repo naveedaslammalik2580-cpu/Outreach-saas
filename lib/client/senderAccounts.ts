@@ -19,6 +19,13 @@ export interface SenderAccount {
 }
 
 export interface CreateSenderAccountData {
+  /**
+   * Required, and chosen explicitly in the form rather than inherited from the
+   * brand selector in the top bar. That selector can sit on "All Brands", which
+   * used to leave this field off the request entirely and make the API answer
+   * "Select a brand." with nowhere in the UI to select one.
+   */
+  brandId: string
   email: string
   name: string
   dailyLimit?: number
