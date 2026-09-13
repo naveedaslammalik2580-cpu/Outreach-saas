@@ -498,13 +498,41 @@ test('CONCURRENCY: a reset and a refresh rotation cannot both leave a live crede
       })(),
       (async () => {
         await gate.arrive()
-        // Rotation only proceeds for a credential that still validates, and the
-        // replacement carries the generation confirmed at that moment.
+        // Mirrors `app/api/auth/refresh/route.ts` exactly, because modelling it
+        // loosely makes this test lie. An earlier version checked liveness, then
+        // deleted, then minted — three separate statements — so when the reset
+        // landed in between, the rotation happily minted a token stamped with the
+        // NEW generation and the test failed intermittently. That was the test
+        // inventing an unsafe rotation, not the product having one.
+        //
+        // The real route does the whole rotation in one transaction: it consumes
+        // the presented row conditionally, re-reads `sessionVersion` inside the
+        // transaction, and aborts unless it still equals the generation the
+        // presented token carries. So a reset can never be overtaken.
+        const presented = verifyRefreshToken(issued.token)
+        if (!presented) return false
         try {
-          if (!(await refreshCredentialIsLive(refreshClient!, userId, issued.token))) return false
-          await refreshClient!.refreshToken.delete({ where: { id: rowId } })
-          await issueRefresh(refreshClient!, userId, id('refresh_race_rotated'))
-          return true
+          return await refreshClient!.$transaction(async (tx) => {
+            const consumed = await tx.refreshToken.deleteMany({ where: { id: rowId } })
+            if (consumed.count !== 1) return false
+
+            const fresh = await tx.user.findUnique({
+              where: { id: userId },
+              select: { sessionVersion: true },
+            })
+            if (!fresh || fresh.sessionVersion !== presented.sv) return false
+
+            const replacement = generateRefreshToken({ userId, sv: fresh.sessionVersion })
+            await tx.refreshToken.create({
+              data: {
+                id: id('refresh_race_rotated'),
+                token: replacement,
+                userId,
+                expiresAt: new Date(Date.now() + 3_600_000),
+              },
+            })
+            return true
+          })
         } catch {
           // Lost the row to the reset. A legitimate "did not rotate".
           return false

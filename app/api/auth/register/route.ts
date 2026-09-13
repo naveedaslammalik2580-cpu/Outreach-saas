@@ -1,22 +1,51 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getUserByEmail } from '@/lib/db/users'
-import { createUser } from '@/lib/db/users'
-import { createWorkspace } from '@/lib/db/workspaces'
 import { hashPassword } from '@/lib/auth/password'
-import { generateAccessToken, generateRefreshToken, ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS } from '@/lib/auth/jwt'
-import { saveRefreshToken } from '@/lib/auth/session'
-import { Role } from '@prisma/client'
+import {
+  generateAccessToken,
+  generateRefreshToken,
+  ACCESS_TOKEN_TTL_SECONDS,
+  REFRESH_TOKEN_TTL_SECONDS,
+} from '@/lib/auth/jwt'
 import { consumeRateLimit } from '@/lib/security/rate-limiter'
 import { applySecurityHeaders } from '@/lib/security/headers'
-import { prisma } from '@/lib/db/client'
+import {
+  registerWorkspaceOwner,
+  type RegistrationFailure,
+} from '@/lib/db/registration'
 import { sendVerificationEmail, sendWelcomeEmail } from '@/lib/email/transactional'
 import { generateCsrfToken, setCsrfCookie } from '@/lib/security/csrf'
 import { validatePasswordComplexity } from '@/lib/auth/password-policy'
 import { getClientIp } from '@/lib/utils/request'
 import crypto from 'crypto'
 
-function slugify(name: string): string {
-  return name.toLowerCase().replace(/\s+/g, '-')
+/**
+ * How a registration failure is reported.
+ *
+ * Each case gets a status the client can act on and a message that says something
+ * true without describing the internals. The previous handler answered
+ * `500 "Failed to create workspace"` for every one of these, including the Phase 0
+ * capability guard being off — which is what made the live failure impossible to
+ * diagnose from the browser.
+ *
+ * `UNAVAILABLE` is a 503 rather than a 500: the database is deliberately switched
+ * off by a capability flag, so the request may well succeed later and a client is
+ * right to treat it as transient.
+ */
+const FAILURE_RESPONSES: Record<RegistrationFailure, { status: number; error: string }> = {
+  EMAIL_TAKEN: { status: 409, error: 'Email already registered' },
+  WORKSPACE_NAME_TAKEN: {
+    status: 409,
+    error: 'That workspace name is already taken. Choose a different one.',
+  },
+  WORKSPACE_NAME_INVALID: {
+    status: 400,
+    error: 'Workspace name must contain at least one letter or number',
+  },
+  UNAVAILABLE: {
+    status: 503,
+    error: 'Registration is temporarily unavailable. Please try again shortly.',
+  },
+  ERROR: { status: 500, error: 'Could not complete registration' },
 }
 
 
@@ -56,63 +85,64 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       )
     }
 
-    const existing = await getUserByEmail(email)
-    if (existing) {
-      return applySecurityHeaders(
-        NextResponse.json({ error: 'Email already registered' }, { status: 409 }),
-      )
-    }
-
     const passwordHash = await hashPassword(password)
-    const slug = slugify(workspaceName)
 
-    const workspace = await createWorkspace({ name: workspaceName, slug })
-    if (!workspace) {
-      return applySecurityHeaders(
-        NextResponse.json({ error: 'Failed to create workspace' }, { status: 500 }),
-      )
-    }
-
-    const user = await createUser({
-      email,
-      name,
-      passwordHash,
-      role: Role.ADMIN,
-      workspaceId: workspace.id,
-    })
-    if (!user) {
-      return applySecurityHeaders(
-        NextResponse.json({ error: 'Failed to create user' }, { status: 500 }),
-      )
-    }
-
-    // A freshly created user is at whatever the column defaults to (0).
-    const sessionVersion = user.sessionVersion
-    const accessToken = generateAccessToken({
-      userId: user.id,
-      workspaceId: user.workspaceId,
-      email: user.email,
-      sv: sessionVersion,
-    })
-    const refreshToken = generateRefreshToken({ userId: user.id, sv: sessionVersion })
-
-    await saveRefreshToken(user.id, refreshToken)
-
+    // Credentials are minted before the transaction so the refresh token can be
+    // persisted inside it — a registration either yields a usable session or no
+    // account at all. The access token carries `sv` from the row the transaction
+    // actually created, so it can only be stamped after the commit; see below.
     const verifyToken = crypto.randomBytes(32).toString('hex')
     const verifyTokenExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000)
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { verifyToken, verifyTokenExpiry },
+    const refreshTokenExpiry = new Date(Date.now() + REFRESH_TOKEN_TTL_SECONDS * 1000)
+
+    // The user's id is minted here so the refresh token can be signed with its
+    // real subject and still be written inside the transaction. A fresh row is
+    // always at session generation 0, which the service asserts before committing.
+    const userId = crypto.randomUUID()
+    const refreshToken = generateRefreshToken({ userId, sv: 0 })
+
+    const result = await registerWorkspaceOwner({
+      userId,
+      name,
+      email,
+      passwordHash,
+      workspaceName,
+      verifyToken,
+      verifyTokenExpiry,
+      refreshToken,
+      refreshTokenExpiry,
     })
+
+    if (!result.ok) {
+      const mapped = FAILURE_RESPONSES[result.reason]
+      return applySecurityHeaders(
+        NextResponse.json({ error: mapped.error }, { status: mapped.status }),
+      )
+    }
+
+    const { owner } = result
+
+    const accessToken = generateAccessToken({
+      userId: owner.userId,
+      workspaceId: owner.workspaceId,
+      email: owner.email,
+      sv: owner.sessionVersion,
+    })
+
     const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'
-    const verifyUrl = `/verify-email?token=${verifyToken}`
+    const verifyUrl = `/verify-email?token=${owner.verifyToken}`
     const fullVerifyUrl = appUrl + verifyUrl
 
+    // Delivery is a side effect, not part of the account. It runs after the
+    // commit and its failure — including delivery being switched off by the Phase
+    // 0 control — must never turn a completed registration into an error. The
+    // verify link is returned in the body regardless, which is what keeps the
+    // flow usable while delivery is disabled.
     try {
-      await sendVerificationEmail({ to: user.email, verifyUrl: fullVerifyUrl, name: user.name })
-      await sendWelcomeEmail({ to: user.email, name: user.name, workspaceName: workspace.name })
+      await sendVerificationEmail({ to: owner.email, verifyUrl: fullVerifyUrl, name: owner.name })
+      await sendWelcomeEmail({ to: owner.email, name: owner.name, workspaceName: owner.workspaceName })
     } catch (emailErr) {
-      console.error('[auth:register] email failed:', emailErr)
+      console.error('[auth:register] verification email not sent:', emailErr)
     }
 
     // C-06: include role so the client AuthContext can derive isAdmin correctly.
@@ -120,13 +150,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const response = NextResponse.json(
       {
         user: {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          workspaceId: user.workspaceId,
-          role: user.role,
+          id: owner.userId,
+          name: owner.name,
+          email: owner.email,
+          workspaceId: owner.workspaceId,
+          role: owner.role,
           emailVerified: false,
         },
+        brandId: owner.brandId,
         verifyUrl,
       },
       { status: 201 },
