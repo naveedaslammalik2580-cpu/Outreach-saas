@@ -2,29 +2,73 @@ import { prisma } from './client'
 import { Stage } from '@prisma/client'
 import type { UserMetrics, AdminMetrics } from './types'
 
-export async function getUserMetrics(userId: string, workspaceId: string, brandIds: string[]): Promise<UserMetrics> {
-  const totalLeads = await prisma.lead.count({ where: { ownerId: userId, workspaceId, brandId: { in: brandIds } } })
-  const totalEmailsSent = await prisma.emailLog.count({ where: { workspaceId, brandId: { in: brandIds }, sentById: userId, status: { not: 'FAILED' } } })
+/**
+ * The two instants the follow-up counts compare against.
+ *
+ * Extracted so the relationship between them is testable without a database.
+ * The bug this prevents: the cutoff used to be derived with
+ * `now.setHours(0, 0, 0, 0)`, which **mutates the Date it is called on**. The
+ * "due" and "overdue" counts were therefore only correct while they ran in one
+ * particular order, and batching them would silently have made both use
+ * midnight. Returning two separate values removes the ordering dependency, and
+ * `now` is never mutated.
+ */
+export function followUpWindows(now: Date = new Date()): { due: Date; overdue: Date } {
+  const overdue = new Date(now.getTime())
+  overdue.setHours(0, 0, 0, 0)
+  return { due: new Date(now.getTime()), overdue }
+}
 
-  const opened = await prisma.emailLog.count({
-    where: { workspaceId, brandId: { in: brandIds }, sentById: userId, openedAt: { not: null } },
-  })
-  const replied = await prisma.emailLog.count({
-    where: { workspaceId, brandId: { in: brandIds }, sentById: userId, repliedAt: { not: null } },
-  })
-  const clicked = await prisma.emailLog.count({
-    where: { workspaceId, brandId: { in: brandIds }, sentById: userId, clickedAt: { not: null } },
-  })
+/**
+ * Dashboard figures for one member.
+ *
+ * Every read below is independent of the others, so they are issued together
+ * rather than one after another. Against a remote database the round trip is the
+ * dominant cost, so seven sequential reads cost seven round trips while one
+ * batch costs roughly one — nothing about *what* is read has changed.
+ */
+export async function getUserMetrics(userId: string, workspaceId: string, brandIds: string[]): Promise<UserMetrics> {
+  // A single instant shared by both follow-up windows, captured before any query
+  // runs so the two counts cannot disagree about "now".
+  const now = new Date()
+
+  const sentByUser = {
+    workspaceId,
+    brandId: { in: brandIds },
+    sentById: userId,
+  } as const
+
+  const [
+    totalLeads,
+    totalEmailsSent,
+    opened,
+    replied,
+    clicked,
+    stageGroups,
+    followUpsDue,
+    followUpsOverdue,
+  ] = await Promise.all([
+    prisma.lead.count({ where: { ownerId: userId, workspaceId, brandId: { in: brandIds } } }),
+    prisma.emailLog.count({ where: { ...sentByUser, status: { not: 'FAILED' } } }),
+    prisma.emailLog.count({ where: { ...sentByUser, openedAt: { not: null } } }),
+    prisma.emailLog.count({ where: { ...sentByUser, repliedAt: { not: null } } }),
+    prisma.emailLog.count({ where: { ...sentByUser, clickedAt: { not: null } } }),
+    prisma.lead.groupBy({
+      by: ['stage'],
+      where: { ownerId: userId, workspaceId, brandId: { in: brandIds } },
+      _count: { _all: true },
+    }),
+    prisma.followUp.count({
+      where: { brandId: { in: brandIds }, userId, done: false, scheduledAt: { lte: now } },
+    }),
+    prisma.followUp.count({
+      where: { brandId: { in: brandIds }, userId, done: false, scheduledAt: { lt: now } },
+    }),
+  ])
 
   const openRate = totalEmailsSent > 0 ? (opened / totalEmailsSent) * 100 : 0
   const replyRate = totalEmailsSent > 0 ? (replied / totalEmailsSent) * 100 : 0
   const clickRate = totalEmailsSent > 0 ? (clicked / totalEmailsSent) * 100 : 0
-
-  const stageGroups = await prisma.lead.groupBy({
-    by: ['stage'],
-    where: { ownerId: userId, workspaceId, brandId: { in: brandIds } },
-    _count: { _all: true },
-  })
 
   const leadsPerStage: Record<Stage, number> = {
     [Stage.NEW]: 0,
@@ -36,16 +80,6 @@ export async function getUserMetrics(userId: string, workspaceId: string, brandI
   for (const group of stageGroups) {
     leadsPerStage[group.stage] = group._count._all
   }
-
-  const now = new Date()
-
-  const followUpsDue = await prisma.followUp.count({
-    where: { brandId: { in: brandIds }, userId, done: false, scheduledAt: { lte: now } },
-  })
-
-  const followUpsOverdue = await prisma.followUp.count({
-    where: { brandId: { in: brandIds }, userId, done: false, scheduledAt: { lt: now } },
-  })
 
   return {
     totalLeads,
@@ -59,44 +93,97 @@ export async function getUserMetrics(userId: string, workspaceId: string, brandI
   }
 }
 
+/**
+ * Dashboard figures for an admin.
+ *
+ * Two things shape this function.
+ *
+ * **Everything independent is read together.** These twelve reads do not depend
+ * on one another, so they are issued as one batch. Against a remote database the
+ * round trip dominates, and twelve sequential reads cost twelve of them.
+ *
+ * **Per-campaign figures are aggregated, not looped.** The previous version ran
+ * three counts for every campaign, so a workspace with a hundred campaigns issued
+ * three hundred queries. Three `groupBy` reads now return the same numbers for
+ * every campaign at once, whatever the campaign count.
+ */
 export async function getAdminMetrics(workspaceId: string, brandIds: string[]): Promise<AdminMetrics> {
-  const totalLeads = await prisma.lead.count({ where: { workspaceId, brandId: { in: brandIds } } })
-  const totalUsers = await prisma.user.count({ where: { workspaceId } })
-  const totalEmailsSent = await prisma.emailLog.count({
-    where: { workspaceId, brandId: { in: brandIds }, status: { not: 'FAILED' } },
-  })
+  const scope = { workspaceId, brandId: { in: brandIds } } as const
 
-  const opened = await prisma.emailLog.count({
-    where: { workspaceId, brandId: { in: brandIds }, openedAt: { not: null } },
-  })
-  const replied = await prisma.emailLog.count({
-    where: { workspaceId, brandId: { in: brandIds }, repliedAt: { not: null } },
-  })
-  const clicked = await prisma.emailLog.count({
-    where: { workspaceId, brandId: { in: brandIds }, clickedAt: { not: null } },
-  })
-  const bounced = await prisma.emailLog.count({
-    where: { workspaceId, brandId: { in: brandIds }, bouncedAt: { not: null } },
-  })
+  // Two independent instants, derived before any query runs. See
+  // `followUpWindows` for the mutation bug this shape exists to prevent.
+  const { due: now, overdue: startOfToday } = followUpWindows()
+
+  const [
+    totalLeads,
+    totalUsers,
+    totalEmailsSent,
+    opened,
+    replied,
+    clicked,
+    bounced,
+    followUpsDue,
+    followUpsOverdue,
+    stageGroups,
+    users,
+    campaigns,
+    senderAccounts,
+  ] = await Promise.all([
+    prisma.lead.count({ where: scope }),
+    prisma.user.count({ where: { workspaceId } }),
+    prisma.emailLog.count({ where: { ...scope, status: { not: 'FAILED' } } }),
+    prisma.emailLog.count({ where: { ...scope, openedAt: { not: null } } }),
+    prisma.emailLog.count({ where: { ...scope, repliedAt: { not: null } } }),
+    prisma.emailLog.count({ where: { ...scope, clickedAt: { not: null } } }),
+    prisma.emailLog.count({ where: { ...scope, bouncedAt: { not: null } } }),
+    prisma.followUp.count({
+      where: { lead: { workspaceId }, brandId: { in: brandIds }, done: false, scheduledAt: { lte: now } },
+    }),
+    prisma.followUp.count({
+      where: {
+        lead: { workspaceId },
+        brandId: { in: brandIds },
+        done: false,
+        scheduledAt: { lt: startOfToday },
+      },
+    }),
+    prisma.lead.groupBy({
+      by: ['stage'],
+      where: scope,
+      _count: { _all: true },
+    }),
+    prisma.user.findMany({
+      where: { workspaceId },
+      select: {
+        id: true,
+        name: true,
+        _count: { select: { emailLogs: { where: { brandId: { in: brandIds } } } } },
+      },
+    }),
+    prisma.campaign.findMany({
+      where: scope,
+      select: {
+        id: true,
+        name: true,
+        _count: { select: { emailLogs: { where: { brandId: { in: brandIds } } } } },
+      },
+    }),
+    prisma.senderAccount.findMany({
+      where: scope,
+      select: {
+        id: true,
+        email: true,
+        warmupStatus: true,
+        dailySent: true,
+        dailyLimit: true,
+      },
+    }),
+  ])
 
   const openRate = totalEmailsSent > 0 ? (opened / totalEmailsSent) * 100 : 0
   const replyRate = totalEmailsSent > 0 ? (replied / totalEmailsSent) * 100 : 0
   const clickRate = totalEmailsSent > 0 ? (clicked / totalEmailsSent) * 100 : 0
   const bounceRate = totalEmailsSent > 0 ? (bounced / totalEmailsSent) * 100 : 0
-
-  const now = new Date()
-  const followUpsDue = await prisma.followUp.count({
-    where: { lead: { workspaceId }, brandId: { in: brandIds }, done: false, scheduledAt: { lte: now } },
-  })
-  const followUpsOverdue = await prisma.followUp.count({
-    where: { lead: { workspaceId }, brandId: { in: brandIds }, done: false, scheduledAt: { lt: new Date(now.setHours(0, 0, 0, 0)) } },
-  })
-
-  const stageGroups = await prisma.lead.groupBy({
-    by: ['stage'],
-    where: { workspaceId, brandId: { in: brandIds } },
-    _count: { _all: true },
-  })
 
   const leadsPerStage: Record<Stage, number> = {
     [Stage.NEW]: 0,
@@ -109,15 +196,6 @@ export async function getAdminMetrics(workspaceId: string, brandIds: string[]): 
     leadsPerStage[group.stage] = group._count._all
   }
 
-  const users = await prisma.user.findMany({
-    where: { workspaceId },
-    select: {
-      id: true,
-      name: true,
-      _count: { select: { emailLogs: { where: { brandId: { in: brandIds } } } } },
-    },
-  })
-
   let topPerformer: { userId: string; name: string; emailCount: number } | null = null
   for (const u of users) {
     if (!topPerformer || u._count.emailLogs > topPerformer.emailCount) {
@@ -126,39 +204,40 @@ export async function getAdminMetrics(workspaceId: string, brandIds: string[]): 
   }
   if (topPerformer && topPerformer.emailCount === 0) topPerformer = null
 
-  const campaigns = await prisma.campaign.findMany({
-    where: { workspaceId, brandId: { in: brandIds } },
-    select: { id: true, name: true, _count: { select: { emailLogs: { where: { brandId: { in: brandIds } } } } } },
-  })
+  // Three aggregates covering every campaign, in place of three counts each.
+  // The filters match the previous per-campaign queries exactly — scoped by
+  // campaign id only, deliberately: a campaign already belongs to one brand and
+  // the campaign list above is brand-scoped, so adding a brand filter here would
+  // change the numbers rather than preserve them.
+  const campaignIds = campaigns.map((c) => c.id)
+  const byCampaign = async (field: 'openedAt' | 'repliedAt' | 'bouncedAt') => {
+    if (campaignIds.length === 0) return new Map<string, number>()
+    const groups = await prisma.emailLog.groupBy({
+      by: ['campaignId'],
+      where: { campaignId: { in: campaignIds }, [field]: { not: null } },
+      _count: { _all: true },
+    })
+    return new Map(
+      groups
+        .filter((g): g is typeof g & { campaignId: string } => g.campaignId !== null)
+        .map((g) => [g.campaignId, g._count._all]),
+    )
+  }
 
-  const campaignStats = await Promise.all(
-    campaigns.map(async (campaign) => {
-      const [openedCount, repliedCount, bouncedCount] = await Promise.all([
-        prisma.emailLog.count({ where: { campaignId: campaign.id, openedAt: { not: null } } }),
-        prisma.emailLog.count({ where: { campaignId: campaign.id, repliedAt: { not: null } } }),
-        prisma.emailLog.count({ where: { campaignId: campaign.id, bouncedAt: { not: null } } }),
-      ])
-      return {
-        campaignId: campaign.id,
-        name: campaign.name,
-        sent: campaign._count.emailLogs,
-        opened: openedCount,
-        replied: repliedCount,
-        bounced: bouncedCount,
-      }
-    }),
-  )
+  const [openedByCampaign, repliedByCampaign, bouncedByCampaign] = await Promise.all([
+    byCampaign('openedAt'),
+    byCampaign('repliedAt'),
+    byCampaign('bouncedAt'),
+  ])
 
-  const senderAccounts = await prisma.senderAccount.findMany({
-    where: { workspaceId, brandId: { in: brandIds } },
-    select: {
-      id: true,
-      email: true,
-      warmupStatus: true,
-      dailySent: true,
-      dailyLimit: true,
-    },
-  })
+  const campaignStats = campaigns.map((campaign) => ({
+    campaignId: campaign.id,
+    name: campaign.name,
+    sent: campaign._count.emailLogs,
+    opened: openedByCampaign.get(campaign.id) ?? 0,
+    replied: repliedByCampaign.get(campaign.id) ?? 0,
+    bounced: bouncedByCampaign.get(campaign.id) ?? 0,
+  }))
 
   const senderAccountStats = senderAccounts.map((sa) => ({
     accountId: sa.id,

@@ -37,6 +37,26 @@ function matches(row: Row, where: Row | undefined): boolean {
     }
     if (typeof condition === 'object' && !(condition instanceof Date)) {
       const c = condition as Row
+
+      // Relation filters cannot be evaluated here: this matcher only sees one
+      // row of one model, with no access to the rest of the fake database.
+      //
+      // Refusing loudly matters more than it looks. Every unrecognised key below
+      // is simply skipped, so a `where` the fake does not understand silently
+      // widens the result instead of narrowing it — and a test asserting "this
+      // member sees one brand" would pass while the query actually returned
+      // every brand in the workspace. That is the exact failure mode this guard
+      // exists to prevent, and it was found by hitting it.
+      for (const relationKey of ['some', 'every', 'none']) {
+        if (relationKey in c) {
+          throw new Error(
+            `[fake-prisma] where.${key}.${relationKey} is a relation filter, which this ` +
+              `fake cannot evaluate. It would be silently ignored and over-return rows. ` +
+              `Either express the query without a relation filter, or extend the fake ` +
+              `to resolve it against the related model.`,
+          )
+        }
+      }
       if ('equals' in c && value !== c['equals']) return false
       if ('not' in c) {
         if (c['not'] === null) {
@@ -152,6 +172,41 @@ class FakeModel {
 
   async count(args: Row = {}): Promise<number> {
     return this.rows.filter((r) => matches(r, args['where'])).length
+  }
+
+  /**
+   * Groups matching rows and counts them, as `prisma.model.groupBy` does.
+   *
+   * Supports the shape the metrics queries use: `by` with one or more scalar
+   * fields, a `where`, and `_count: { _all: true }`. Each returned row carries the
+   * grouped field values plus `_count._all`, so a caller can fold it into a
+   * per-key map exactly as it would in production.
+   *
+   * Grouping keys are compared as strings, which is correct for the enum and id
+   * columns this is used with. `null` is preserved as a distinct group rather than
+   * dropped, because a null `campaignId` is a real bucket the caller filters out
+   * itself.
+   */
+  async groupBy(args: Row): Promise<Row[]> {
+    const by = (args['by'] as string[] | undefined) ?? []
+    if (by.length === 0) throw new Error('[fake-prisma] groupBy requires at least one `by` field')
+
+    const matching = this.rows.filter((r) => matches(r, args['where']))
+    const groups = new Map<string, { key: Row; count: number }>()
+
+    for (const row of matching) {
+      const key: Row = {}
+      for (const field of by) key[field] = row[field] ?? null
+      // JSON encodes the tuple, so a value containing the separator cannot
+      // collide with a different grouping, and null stays distinct from the
+      // string "null".
+      const id = JSON.stringify(by.map((f) => row[f] ?? null))
+      const existing = groups.get(id)
+      if (existing) existing.count += 1
+      else groups.set(id, { key, count: 1 })
+    }
+
+    return [...groups.values()].map((g) => ({ ...g.key, _count: { _all: g.count } }))
   }
 
   async create(args: Row): Promise<Row> {
