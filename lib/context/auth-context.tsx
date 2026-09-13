@@ -2,12 +2,35 @@
 
 import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react'
 import { useSWRConfig } from 'swr'
-import { login as clientLogin, logout as clientLogout, getMe, type AuthUser } from '@/lib/client/auth'
+import {
+  login as clientLogin,
+  logout as clientLogout,
+  register as clientRegister,
+  getMe,
+  type AuthUser,
+} from '@/lib/client/auth'
 
 interface AuthContextValue {
   user: AuthUser | null
   loading: boolean
   login: (email: string, password: string) => Promise<string | null>
+  /**
+   * Registers a workspace owner and adopts the resulting session.
+   *
+   * This has to live here rather than in the page for the same reason `login`
+   * does: the server sets the auth cookies, but nothing re-reads them until the
+   * provider's one-shot `getMe` effect runs, and that effect has already
+   * resolved to `null` by the time the form is submitted. A page that called the
+   * client helper directly therefore arrived at `/dashboard` authenticated to
+   * the server and anonymous to React, which the route layout renders as an
+   * empty screen.
+   */
+  register: (
+    name: string,
+    email: string,
+    password: string,
+    workspaceName: string,
+  ) => Promise<string | null>
   logout: () => Promise<void>
   isAdmin: boolean
   /**
@@ -61,6 +84,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return null
   }, [clearCachedData])
 
+  const register = useCallback(
+    async (
+      name: string,
+      email: string,
+      password: string,
+      workspaceName: string,
+    ): Promise<string | null> => {
+      authVersion.current += 1
+      clearCachedData()
+      const { user: u, error } = await clientRegister(name, email, password, workspaceName)
+      if (error || !u) {
+        setLoading(false)
+        return error ?? 'Registration failed'
+      }
+      clearCachedData()
+      setUser(u)
+      setLoading(false)
+      return null
+    },
+    [clearCachedData],
+  )
+
   const logout = useCallback(async () => {
     authVersion.current += 1
     // Clear before and after: nothing from this session may outlive it.
@@ -91,7 +136,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isAdmin = user?.role === 'ADMIN'
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, isAdmin, devSwitchRole }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout, isAdmin, devSwitchRole }}>
       {children}
     </AuthContext.Provider>
   )

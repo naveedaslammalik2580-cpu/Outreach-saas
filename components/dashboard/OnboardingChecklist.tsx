@@ -37,7 +37,7 @@ export function OnboardingChecklist({ steps }: OnboardingChecklistProps) {
     <div className="bg-bg2 border border-border rounded-card p-5 mb-6">
       <div className="flex items-start justify-between mb-3">
         <div>
-          <h2 className="text-sm font-bold text-ink">Get started with iSkillSpot</h2>
+          <h2 className="text-sm font-bold text-ink">Get started with Outreach</h2>
           <p className="text-xs text-muted mt-0.5">
             {completedCount} of {steps.length} steps complete
           </p>

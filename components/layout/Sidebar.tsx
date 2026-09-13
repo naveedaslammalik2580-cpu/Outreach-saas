@@ -85,8 +85,12 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
         aria-label="Sidebar"
       >
         <div className="px-6 py-7 border-b border-border">
+          {/* The product wordmark, identical to the marketing header in
+              `app/page.tsx`. It is the application's name, not the tenant's —
+              the workspace and brand are shown by the brand selector in the top
+              bar. */}
           <span className="text-lg font-extrabold tracking-tight text-ink">
-            iSkill<span className="text-accent">Spot</span>
+            out<span className="text-accent">reach</span>
           </span>
         </div>
 

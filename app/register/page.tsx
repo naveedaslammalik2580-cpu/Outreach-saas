@@ -3,12 +3,13 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { register } from '@/lib/client/auth'
+import { useAuth } from '@/lib/context/auth-context'
 
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 
 export default function RegisterPage() {
+  const { register } = useAuth()
   const router = useRouter()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -25,9 +26,9 @@ export default function RegisterPage() {
       return
     }
     setLoading(true)
-    const { user, error: err } = await register(name, email, password, workspaceName)
+    const err = await register(name, email, password, workspaceName)
     setLoading(false)
-    if (err || !user) { setError(err ?? 'Registration failed'); return }
+    if (err) { setError(err); return }
     router.push('/dashboard')
   }
 

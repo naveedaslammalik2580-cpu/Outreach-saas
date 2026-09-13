@@ -139,8 +139,35 @@ cp .env.example .env        # then set NEXT_PUBLIC_MOCK_MODE=true
 npm run dev
 ```
 
+Then open **<http://127.0.0.1:3100>**.
+
 Mock mode is **ignored entirely in production builds** — `next.config.js`
 replaces the mock modules with stubs that throw.
+
+### The development port is fixed at 3100
+
+`npm run dev` runs `next dev --hostname 127.0.0.1 --port 3100`. The port is in the
+script rather than left to Next's default so a plain `npm run dev` cannot quietly
+start on 3000 while you are opening 3100 and seeing nothing.
+
+### Running a second dev server
+
+Every `next` process shares one build directory regardless of its `--port`. A
+second server started on another port recompiles into the same `.next` and
+invalidates the first server's chunks, after which the first server answers 404
+for its own CSS and JavaScript — the page still returns 200 but arrives as raw
+unstyled HTML, which is easy to mistake for a Tailwind problem.
+
+Give the second server its own build directory:
+
+```bash
+NEXT_DIST_DIR=.next-scratch npm run dev -- --port 3101
+```
+
+The trailing `--port` overrides the one in the script, `--hostname` is inherited,
+and `.next-*` is git-ignored. If the interface ever loads unstyled, check whether a
+stray `next` process is running, then stop it, delete `.next`, and start one
+server.
 
 ### Run against a real database
 
