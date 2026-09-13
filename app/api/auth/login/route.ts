@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getUserByEmail } from '@/lib/db/users'
+import { findUserForAuthentication } from '@/lib/db/users'
+import { DatabaseUnavailableError } from '@/lib/db/availability'
 import { comparePassword } from '@/lib/auth/password'
 import { generateAccessToken, generateRefreshToken, ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS } from '@/lib/auth/jwt'
 import { saveRefreshToken } from '@/lib/auth/session'
@@ -31,8 +32,28 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       )
     }
 
-    const user = await getUserByEmail(email)
+    // A database that will not answer is not a wrong password. Reporting it as
+    // one told people their credentials were invalid during an outage and hid the
+    // real fault; `findUserForAuthentication` raises instead of returning null so
+    // the two cases stay distinguishable here.
+    let user
+    try {
+      user = await findUserForAuthentication(email)
+    } catch (lookupError) {
+      if (lookupError instanceof DatabaseUnavailableError) {
+        return applySecurityHeaders(
+          NextResponse.json(
+            { error: 'Sign-in is temporarily unavailable. Please try again shortly.' },
+            { status: 503 },
+          ),
+        )
+      }
+      throw lookupError
+    }
+
     if (!user) {
+      // Genuinely no such account. Deliberately the same wording and status as a
+      // wrong password, so the response cannot be used to enumerate addresses.
       return applySecurityHeaders(
         NextResponse.json({ error: 'Invalid credentials' }, { status: 401 }),
       )

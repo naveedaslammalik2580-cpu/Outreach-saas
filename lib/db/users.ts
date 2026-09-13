@@ -1,4 +1,5 @@
 import { prisma } from './client'
+import { DatabaseUnavailableError, isDatabaseUnavailable } from './availability'
 import type { CreateUserInput, UpdateUserInput } from './types'
 
 const USER_SAFE_SELECT = {
@@ -37,6 +38,32 @@ export async function getUserByEmail(email: string) {
   } catch (error) {
     console.error('[users:getUserByEmail]', error)
     return null
+  }
+}
+
+/**
+ * The same lookup, but unavailability is raised instead of flattened to null.
+ *
+ * Authentication must be able to tell "no such user" from "the database refused
+ * the query": the first is `401 Invalid credentials`, the second is a `503`. The
+ * null-returning version above cannot express that difference, which is why the
+ * login route used to report a database outage as a wrong password.
+ *
+ * `null` from this function means exactly one thing — there is no user with that
+ * address.
+ */
+export async function findUserForAuthentication(email: string) {
+  try {
+    return await prisma.user.findUnique({ where: { email } })
+  } catch (error) {
+    if (isDatabaseUnavailable(error)) {
+      // No detail is logged beyond the classification: the message can carry the
+      // address that was looked up.
+      console.error('[users:findUserForAuthentication] database unavailable')
+      throw new DatabaseUnavailableError()
+    }
+    console.error('[users:findUserForAuthentication]', error)
+    throw error
   }
 }
 
