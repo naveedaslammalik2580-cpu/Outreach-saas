@@ -1,5 +1,7 @@
 /node_modules/
 /.next/
+# Throwaway build dirs for a second dev server (see distDir in next.config.js)
+/.next-*/
 /out/
 /build/
 /dist/
