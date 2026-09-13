@@ -4,10 +4,13 @@ Moving the application's database from the original Supabase project to a new on
 in Mumbai, and rebuilding the schema and security posture there from the
 committed artefacts alone.
 
-**Phase 9A (provisioning) and Phase 9B (schema + security) are COMPLETE. The new
-project is not yet in use by the application**: the two runtime connection
-variables still point at the old project, and the restricted roles are still
-`NOLOGIN` by design. See §6 for exactly what remains.
+**Phase 9A (provisioning) and Phase 9B (schema + security) are COMPLETE. Phase 9C
+is PARTIAL.** The restricted roles now have `LOGIN`, the schema and security
+posture are verified unchanged, and the fictional fixture is seeded — but
+`DATABASE_URL` and `WORKER_DATABASE_URL` carry a **placeholder token in place of
+the hostname**, so nothing can connect as `outreach_app` or `outreach_worker` and
+the live permission, concurrency and route-latency work is blocked. **Read §8
+first** for the current state; §6 is the Phase 9B hand-off list.
 
 | | |
 | --- | --- |
@@ -15,7 +18,8 @@ variables still point at the old project, and the restricted roles are still
 | Target project | `cmjlrzmoqmlhnbynhshb` — `ap-south-1` (Mumbai) |
 | Target PostgreSQL | 17.6 |
 | Repository commit | `797f483` — clean working tree, no source change in this phase |
-| Date | 2026-09-12 |
+| Phase 9B date | 2026-09-12 |
+| Phase 9C date | 2026-09-13 — partial, see §8 |
 
 Nothing in this phase created, edited, resolved or reset a migration. The schema
 was rebuilt by replaying the three already-committed migrations, so the new
@@ -237,3 +241,179 @@ in this phase changed that.
 - The source project `pshgednlxgrrsbyqvagl` was not modified or contacted in this
   phase.
 - **The application is not production-ready and is not yet pointed at Mumbai.**
+---
+
+## 8. Phase 9C — 2026-09-13 — PARTIAL, blocked on a placeholder runtime hostname
+
+Starting commit `75882ea`, clean tree. The operator enabled `LOGIN` on both
+restricted roles and repointed the two runtime variables.
+
+**The roles are ready and the schema is verified unchanged. The phase is blocked
+because `DATABASE_URL` and `WORKER_DATABASE_URL` contain a placeholder token
+where the hostname belongs**, so nothing can connect as `outreach_app` or
+`outreach_worker` and the live permission, concurrency and route-latency work
+cannot run.
+
+### 8.1 The blocker
+
+Both runtime hostnames fail DNS resolution with `ENOTFOUND`. Structural
+comparison against the working owner host, emitting no values:
+
+| Property | runtime hosts (`DATABASE_URL`, `WORKER_DATABASE_URL`) | owner host (known good) |
+| --- | --- | --- |
+| DNS label count | **1** | 4 |
+| Ends with `supabase.com` | **no** | yes |
+| Contains a region token | **no** | yes (`ap-south-1`) |
+| Contains an underscore | **yes** | no |
+| Contains `pooler` as text | yes | yes |
+| DNS resolution | **`ENOTFOUND`** | resolves, 2 records |
+
+A single label containing an underscore cannot be a public hostname. The two
+runtime hosts are identical to each other and differ from the owner host, which
+is the signature of a template token copied in place of the real value — the same
+defect that blocked Phase 8A on the Sydney project.
+
+Everything *else* about those two URLs is correct: role `outreach_app` /
+`outreach_worker`, project ref `cmjlrzmoqmlhnbynhshb`, port 5432, `sslmode` and
+`connection_limit` present.
+
+**Fix:** replace the placeholder host in both with the hostname already working in
+`DIRECT_URL` / `MIGRATION_DATABASE_URL`, keeping the `outreach_app.<ref>` and
+`outreach_worker.<ref>` usernames. Percent-encode the passwords — §2's lesson
+applies to these two variables as well.
+
+Per this phase's own instruction, **no hostname or connection mode was
+substituted** to work around it. One consequence worth stating plainly: because
+the restricted connections were never opened, **the two role passwords remain
+unverified.** Fixing the hostname may reveal a second, separate credential
+problem.
+
+### 8.2 Connection identity — owner confirmed, runtime blocked
+
+| Variable | URL role | Ref | Host | Live `current_user` |
+| --- | --- | --- | --- | --- |
+| `DIRECT_URL` | `postgres` | matches | pooler, resolves | **`postgres`** ✅ |
+| `MIGRATION_DATABASE_URL` | `postgres` | matches | pooler, resolves | **`postgres`** ✅ |
+| `DATABASE_URL` | `outreach_app` | matches | **placeholder, `ENOTFOUND`** | **could not connect** ❌ |
+| `WORKER_DATABASE_URL` | `outreach_worker` | matches | **placeholder, `ENOTFOUND`** | **could not connect** ❌ |
+
+All four target Mumbai. PostgreSQL 17.6.
+
+### 8.3 Role attributes — LOGIN now enabled, nothing else widened
+
+Re-read from `pg_roles`:
+
+| Role | LOGIN | SUPERUSER | CREATEDB | CREATEROLE | REPLICATION | BYPASSRLS |
+| --- | --- | --- | --- | --- | --- | --- |
+| `outreach_app` | **true** ✅ | false | false | false | false | false |
+| `outreach_worker` | **true** ✅ | false | false | false | false | false |
+
+Enabling `LOGIN` granted nothing else, which is the property that matters.
+
+### 8.4 Schema and security unchanged (§4 of the brief)
+
+| Check | Expected | Actual |
+| --- | --- | --- |
+| Application tables | 31 | **31** ✅ |
+| Enums | 15 | **15** ✅ |
+| Healthy migration entries | 3 | **3** ✅ |
+| Ledger checksums vs committed files | all match | **all 3 match** ✅ |
+| Tables with RLS / missing RLS | 31 / 0 | **31 / 0** ✅ |
+| Policies | 60 | **60** ✅ |
+| `anon` / `authenticated` / `PUBLIC` grants | 0 | **0** ✅ |
+
+Grant surface, read from the catalog through the owner connection:
+`outreach_app` holds SELECT/INSERT/UPDATE/DELETE on all 31 tables;
+`outreach_worker` holds SELECT on 28 and INSERT/UPDATE on 15, **DELETE on none**,
+and cannot reach `RefreshToken`. Neither role owns an object, neither can `CREATE`
+in `public`, both have `USAGE`. Default privileges name neither browser role.
+
+**This is catalog-level evidence, not a live permission matrix.** It proves the
+grants exist as intended; it does not prove a restricted role can authenticate and
+be refused in practice, which is what §8.7 still owes.
+
+### 8.5 Seed — applied once
+
+Run once through the established guards, both raised for the seed child process
+only; `.env` re-read afterwards with all six flags still `false`. The seed
+resolved its connection through the privileged fallback
+(`SEED_DATABASE_URL` unset → `MIGRATION_DATABASE_URL`) and logged only the
+variable name.
+
+| | Before | After |
+| --- | --- | --- |
+| Application rows | 0 | **90** |
+| Ledger rows | 3 | 3 |
+
+Two workspaces, 4 brands, 5 users, 7 leads including one normalized address owned
+by three different people, 3 terminal work items, and the uncertain send whose
+reserved capacity stays held. Every address is RFC-reserved and unroutable;
+nothing in the fixture is dispatchable. Row total matches the Sydney fixture
+exactly. The seed remains **single-shot** — `create` throughout, no `upsert` — so
+a second run fails on unique constraints rather than duplicating.
+
+### 8.6 Mumbai latency — the move is vindicated
+
+Warmed, median of repeated runs, through the owner session connection:
+
+| Measurement | Sydney (Phase 8B / perf) | **Mumbai** | Change |
+| --- | --- | --- | --- |
+| Raw TCP connect | ~598 ms | **189 ms** | 3.2× faster |
+| Warmed `SELECT 1`, session pooler | ~287–314 ms | **118 ms** | **2.6× faster** |
+| Warmed `SELECT 1`, transaction pooler | ~1457–1546 ms | n/a | — |
+| `COUNT(*)` on `User` | — | **100 ms** | — |
+| Two-table `JOIN` | — | **112 ms** | — |
+
+Against Sydney's *transaction* pooler — what the application was actually
+configured with before the `perf` pass — this is roughly **13× faster per query**.
+Occasional spikes to 334–946 ms appeared in every series, so the link is faster
+but not perfectly smooth; worth re-checking under load.
+
+**Key-route latency was not measured.** Those figures need the application running
+against `DATABASE_URL`, which cannot connect.
+
+### 8.7 Not done, and why
+
+| Brief item | Status |
+| --- | --- |
+| §2 full app/worker permission matrix, live | **blocked** — needs the restricted connections |
+| §3 20+ fresh connections per restricted URL | **blocked** — the hostnames do not resolve |
+| §6 `npm run test:db` | **blocked** — its suites connect as both restricted roles |
+| §7 concurrency on separate connections, no leftover probes | **blocked** — same |
+| §8 key-route latency | **blocked** — needs a running app |
+
+On §3 specifically: the intermittent initial-connection failure recorded in §3 of
+this document was measured against the **owner** pooler host, and it is still
+present there — 2 DNS records, one of which does not complete a Postgres
+connection. That remains an open deployment concern for Mumbai independent of the
+hostname typo, and the 20-connection test per restricted URL is the right way to
+establish whether it affects the runtime roles too. It could not be run.
+
+### 8.8 Static verification
+
+```
+npm run typecheck → 0 errors
+npm run lint      → 0 warnings, 0 errors
+npm run test:unit → 287 tests, 287 pass, 0 fail
+npm run test:db   → NOT RUN (blocked, see §8.7)
+git diff --check  → clean
+```
+
+No source file changed in this phase.
+
+### 8.9 Confirmation
+
+- No applied migration was modified; all three ledger checksums still equal their
+  committed files. The Sydney project was not contacted or deleted.
+- `.env` was never edited, printed or committed. Connection values were read only
+  inside short-lived processes, and every diagnostic scrubbed DSNs, hostnames,
+  IPv4/IPv6 addresses, usernames and passwords before printing.
+- No hostname or connection mode was substituted to get past the blocker.
+- Email delivery, background jobs, providers and deployment stayed disabled. The
+  seed's two guards were raised for its child process only and are `false` in
+  `.env`.
+- No application server was started, no provider contacted, no email sent, no
+  worker or cron run, no browser automation, no deployment, no push.
+- The restricted role passwords are **unverified** — the connections were never
+  opened.
+- **The application is still not pointed at a working Mumbai runtime connection.**
