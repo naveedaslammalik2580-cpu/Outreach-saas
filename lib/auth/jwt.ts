@@ -4,11 +4,27 @@ export type AccessTokenPayload = {
   userId: string
   workspaceId: string
   email: string
+  /**
+   * Session generation this credential was minted under.
+   *
+   * Compared against `User.sessionVersion` on every authenticated request. An
+   * integer is used rather than a timestamp because `iat` is only accurate to
+   * the second: a token minted in the same second as a password reset is
+   * indistinguishable by time, but trivially distinguishable by version.
+   */
+  sv: number
 }
+
+/** A verified access token. `iat`/`exp` are added by jsonwebtoken. */
+export type VerifiedAccessToken = AccessTokenPayload & { iat?: number }
 
 export type RefreshTokenPayload = {
   userId: string
+  /** Session generation, mirroring the access token. */
+  sv: number
 }
+
+export type VerifiedRefreshToken = RefreshTokenPayload & { iat?: number }
 
 function requireSecret(name: string): string {
   const val = process.env[name]
@@ -39,18 +55,23 @@ export function generateRefreshToken(payload: RefreshTokenPayload): string {
   return jwt.sign(payload, REFRESH_SECRET, { expiresIn: REFRESH_TOKEN_TTL })
 }
 
-export function verifyAccessToken(token: string): AccessTokenPayload | null {
+export function verifyAccessToken(token: string): VerifiedAccessToken | null {
   try {
-    const decoded = jwt.verify(token, ACCESS_SECRET) as AccessTokenPayload
+    const decoded = jwt.verify(token, ACCESS_SECRET) as VerifiedAccessToken
+    // A token without a version claim predates versioning and is refused
+    // outright — treating it as current would leave exactly the hole this
+    // mechanism exists to close.
+    if (!Number.isInteger(decoded?.sv)) return null
     return decoded
   } catch {
     return null
   }
 }
 
-export function verifyRefreshToken(token: string): RefreshTokenPayload | null {
+export function verifyRefreshToken(token: string): VerifiedRefreshToken | null {
   try {
-    const decoded = jwt.verify(token, REFRESH_SECRET) as RefreshTokenPayload
+    const decoded = jwt.verify(token, REFRESH_SECRET) as VerifiedRefreshToken
+    if (!Number.isInteger(decoded?.sv)) return null
     return decoded
   } catch {
     return null

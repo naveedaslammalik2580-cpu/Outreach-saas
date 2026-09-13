@@ -1,4 +1,6 @@
+import { principalBrandAccessWithin } from '@/lib/server/brandAccess'
 import { prisma } from './client'
+import { normalizeLeadEmail } from '@/lib/server/leadEmail'
 import { createActivity } from './activity'
 import type { CreateLeadInput, UpdateLeadInput } from './types'
 import type { Stage } from '@prisma/client'
@@ -52,10 +54,31 @@ export async function getLeadsByWorkspace(workspaceId: string, take = 500, skip 
   }
 }
 
+/**
+ * Thrown when the owner already holds this address.
+ *
+ * Distinguished from a generic failure so routes can answer 409 rather than a
+ * misleading 500 — the caller can act on a duplicate, not on "something broke".
+ */
+export class DuplicateLeadError extends Error {
+  constructor() {
+    super('You already have a lead with this email address.')
+    this.name = 'DuplicateLeadError'
+  }
+}
+
 export async function createLead(data: CreateLeadInput) {
   try {
-    return await prisma.lead.create({ data })
+    // Normalization happens here so every caller — API, import, seed — stores
+    // the same canonical form the per-owner unique index is built on.
+    return await prisma.$transaction(async tx => {
+      if (!await principalBrandAccessWithin(tx, data.ownerId, data.workspaceId, data.brandId)) return null
+      return tx.lead.create({
+      data: { ...data, normalizedEmail: normalizeLeadEmail(data.email) },
+    })
+    })
   } catch (error) {
+    if (isUniqueViolation(error)) throw new DuplicateLeadError()
     console.error('[leads:createLead]', error)
     return null
   }
@@ -63,11 +86,27 @@ export async function createLead(data: CreateLeadInput) {
 
 export async function updateLead(id: string, data: UpdateLeadInput) {
   try {
-    return await prisma.lead.update({ where: { id }, data })
+    // Changing the address must move the normalized form with it, or the
+    // duplicate rule would compare against a stale value.
+    return await prisma.lead.update({
+      where: { id },
+      data: data.email ? { ...data, normalizedEmail: normalizeLeadEmail(data.email) } : data,
+    })
   } catch (error) {
+    if (isUniqueViolation(error)) throw new DuplicateLeadError()
     console.error('[leads:updateLead]', error)
     return null
   }
+}
+
+/** Prisma's unique-constraint failure code. */
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'P2002'
+  )
 }
 
 export async function updateLeadStage(id: string, stage: Stage) {
@@ -149,8 +188,15 @@ export async function unsubscribeLead(id: string) {
   }
 }
 
+/**
+ * `brandIds` is the caller's *already-authorized* set, produced by
+ * `listAccessibleBrandIds`. It is applied as `brandId: { in: … }`, so an empty
+ * array matches nothing — which is the correct result for a member with no
+ * brand assignments, and is why it is passed explicitly rather than defaulted.
+ */
 export async function getLeadsPage(
   workspaceId: string,
+  brandIds: string[],
   skip: number,
   take: number,
   search?: string,
@@ -160,6 +206,7 @@ export async function getLeadsPage(
   try {
     const where = {
       workspaceId,
+      brandId: { in: brandIds },
       ...(ownerId && { ownerId }),
       ...(stage && { stage }),
       ...(search && {
@@ -176,7 +223,10 @@ export async function getLeadsPage(
         where,
         skip,
         take,
-        include: { owner: { select: { name: true } } },
+        include: {
+          owner: { select: { name: true } },
+          brand: { select: { id: true, name: true, slug: true, status: true } },
+        },
         orderBy: { createdAt: 'desc' },
       }),
       prisma.lead.count({ where }),
@@ -226,15 +276,18 @@ export async function markLeadHandled(id: string) {
 
 export async function getRepliesPage(
   workspaceId: string,
+  brandIds: string[],
   ownerId: string | null,
   skip: number,
   take: number,
+  handled = false,
 ) {
   try {
     const where = {
       workspaceId,
+      brandId: { in: brandIds },
       repliedAt: { not: null },
-      replyHandled: false,
+      replyHandled: handled,
       ...(ownerId && { ownerId }),
     }
     const [items, total] = await Promise.all([
@@ -243,7 +296,10 @@ export async function getRepliesPage(
         skip,
         take,
         orderBy: { repliedAt: 'desc' },
-        include: { owner: { select: { name: true } } },
+        include: {
+          owner: { select: { name: true } },
+          brand: { select: { id: true, name: true } },
+        },
       }),
       prisma.lead.count({ where }),
     ])
@@ -256,12 +312,14 @@ export async function getRepliesPage(
 
 export async function getUnhandledReplyCount(
   workspaceId: string,
+  brandIds: string[],
   ownerId: string | null,
 ): Promise<number> {
   try {
     return await prisma.lead.count({
       where: {
         workspaceId,
+        brandId: { in: brandIds },
         repliedAt: { not: null },
         replyHandled: false,
         ...(ownerId && { ownerId }),

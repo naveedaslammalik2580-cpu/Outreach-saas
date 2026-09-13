@@ -26,6 +26,16 @@
 import 'dotenv/config'
 import { sendViaResend } from '../lib/email/providers/resend'
 
+// External and mutating: require two deliberate, exact opt-ins before parsing
+// destinations, reading provider keys, or constructing provider clients.
+if (
+  process.env.ALLOW_EXTERNAL_DIAGNOSTICS !== 'true' ||
+  process.env.EMAIL_DELIVERY_ENABLED !== 'true'
+) {
+  console.error('[safety] External email diagnostics are disabled')
+  process.exit(1)
+}
+
 // ─── CLI args ─────────────────────────────────────────────────────────────────
 
 const [, , to, fromEmail, fromNameArg] = process.argv

@@ -1,11 +1,24 @@
-/node_modules
+/node_modules/
 /.next/
+# Throwaway build dirs for a second dev server (see distDir in next.config.js)
+/.next-*/
 /out/
-/build
+/build/
+/dist/
+/coverage/
+/.turbo/
 .DS_Store
 *.pem
 npm-debug.log*
-.env*
+*.log
+.eslintcache
+.env
+.env.*
 !.env.example
+/files/.env
+/files/.env.*
 *.tsbuildinfo
 next-env.d.ts
+/.test-build/
+/test-results/
+/playwright-report/

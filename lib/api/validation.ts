@@ -22,6 +22,13 @@ const sanitisedText = () =>
     .transform((v) => (v !== undefined ? stripHtml(sanitiseString(v)) : v))
 
 export const createLeadSchema = z.object({
+  /**
+   * Required. Every operational record belongs to exactly one brand, and there
+   * is no default: the API refuses rather than guessing a business identity.
+   * Access to the named brand is checked in the handler before anything is
+   * written — a valid id here is a request, not permission.
+   */
+  brandId: z.string().min(1, 'Select a brand.'),
   firstName: sanitisedString(),
   lastName: sanitisedString(),
   email: z.string().email(),
@@ -36,6 +43,7 @@ export const createLeadSchema = z.object({
 })
 
 export const updateLeadSchema = z.object({
+  brandId: z.never().optional(),
   firstName: sanitisedString().optional(),
   lastName: sanitisedString().optional(),
   email: z.string().email().optional(),
@@ -50,6 +58,13 @@ export const updateLeadSchema = z.object({
 })
 
 export const createCampaignSchema = z.object({
+  /**
+   * Required. Every operational record belongs to exactly one brand, and there
+   * is no default: the API refuses rather than guessing a business identity.
+   * Access to the named brand is checked in the handler before anything is
+   * written — a valid id here is a request, not permission.
+   */
+  brandId: z.string().min(1, 'Select a brand.'),
   name: sanitisedString(),
   subject: sanitisedString(),
   body: z
@@ -64,6 +79,7 @@ export const createCampaignSchema = z.object({
 })
 
 export const updateCampaignSchema = z.object({
+  brandId: z.never().optional(),
   name: sanitisedString().optional(),
   subject: sanitisedString().optional(),
   body: z
@@ -120,6 +136,13 @@ export const updateSequenceSchema = z.object({
 })
 
 export const createTemplateSchema = z.object({
+  /**
+   * Required. Every operational record belongs to exactly one brand, and there
+   * is no default: the API refuses rather than guessing a business identity.
+   * Access to the named brand is checked in the handler before anything is
+   * written — a valid id here is a request, not permission.
+   */
+  brandId: z.string().min(1, 'Select a brand.'),
   name: sanitisedString(),
   subject: sanitisedString(),
   body: z
@@ -130,6 +153,7 @@ export const createTemplateSchema = z.object({
 })
 
 export const updateTemplateSchema = z.object({
+  brandId: z.never().optional(),
   name: sanitisedString().optional(),
   subject: sanitisedString().optional(),
   body: z
@@ -141,12 +165,20 @@ export const updateTemplateSchema = z.object({
 })
 
 export const createSenderAccountSchema = z.object({
+  /**
+   * Required. Every operational record belongs to exactly one brand, and there
+   * is no default: the API refuses rather than guessing a business identity.
+   * Access to the named brand is checked in the handler before anything is
+   * written — a valid id here is a request, not permission.
+   */
+  brandId: z.string().min(1, 'Select a brand.'),
   email: z.string().email(),
   name: sanitisedString(),
   dailyLimit: z.number().int().positive().optional(),
 })
 
 export const updateSenderAccountSchema = z.object({
+  brandId: z.never().optional(),
   name: sanitisedString().optional(),
   dailyLimit: z.number().int().positive().optional(),
   isActive: z.boolean().optional(),

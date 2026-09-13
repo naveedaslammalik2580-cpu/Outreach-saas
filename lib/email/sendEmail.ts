@@ -3,6 +3,10 @@ import { sendViaBrevo } from './providers/brevo'
 import { sendViaResend } from './providers/resend'
 import { validateEmail } from './validateEmail'
 import type { ProviderSendOptions, ProviderSendResult } from './providers/brevo'
+import {
+  EMAIL_DELIVERY_DISABLED_MESSAGE,
+  isEmailDeliveryEnabled,
+} from '@/lib/safety/controls'
 
 export type Provider = 'brevo' | 'resend'
 
@@ -98,6 +102,10 @@ async function tryProvider(
  * Increments EmailUsage only on success.
  */
 export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput> {
+  if (!isEmailDeliveryEnabled()) {
+    return { success: false, error: EMAIL_DELIVERY_DISABLED_MESSAGE }
+  }
+
   const { forceProvider = 'auto', workspaceId, ...opts } = input
 
   // ── 1. Pre-send validation (does not count against usage) ────────────────

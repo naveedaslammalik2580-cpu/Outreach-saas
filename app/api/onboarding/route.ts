@@ -4,21 +4,41 @@ import type { AuthContext } from '@/middleware/auth'
 import { prisma } from '@/lib/db/client'
 import { errorResponse } from '@/lib/api/response'
 import { applySecurityHeaders } from '@/lib/security/headers'
+import { resolveActor } from '@/lib/server/authz'
+import { listAccessibleBrandIds, ownerFilter } from '@/lib/server/brandAccess'
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
+      const { actor } = resolved
+
+      // The checklist counts only what this person can actually see. Counting
+      // the whole workspace would tell a member that leads and templates exist
+      // in brands they have no access to, and would tick their onboarding off
+      // on somebody else's work.
+      const brandIds = await listAccessibleBrandIds(actor, { includeArchived: true })
+      const ownerId = ownerFilter(actor)
+      const scope = {
+        workspaceId: ctx.workspaceId,
+        brandId: { in: brandIds },
+        ...(ownerId ? { ownerId } : {}),
+      }
+
       const [user, senderCount, leadCount, templateCount, campaignCount, emailCount] =
         await Promise.all([
           prisma.user.findUnique({
             where: { id: ctx.userId },
             select: { emailVerified: true },
           }),
-          prisma.senderAccount.count({ where: { workspaceId: ctx.workspaceId } }),
-          prisma.lead.count({ where: { workspaceId: ctx.workspaceId } }),
-          prisma.emailTemplate.count({ where: { workspaceId: ctx.workspaceId } }),
-          prisma.campaign.count({ where: { workspaceId: ctx.workspaceId } }),
-          prisma.emailLog.count({ where: { sentById: ctx.userId } }),
+          prisma.senderAccount.count({ where: scope }),
+          prisma.lead.count({ where: scope }),
+          prisma.emailTemplate.count({ where: scope }),
+          prisma.campaign.count({ where: scope }),
+          prisma.emailLog.count({
+            where: { sentById: ctx.userId, brandId: { in: brandIds } },
+          }),
         ])
 
       const steps = [

@@ -1,10 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
-import { getTemplatesPage, createTemplate, getUserById } from '@/lib/db'
-import { Role } from '@prisma/client'
-import { successResponse, errorResponse, forbiddenResponse } from '@/lib/api/response'
+import { getTemplatesPage, createTemplate } from '@/lib/db'
+import { successResponse, errorResponse } from '@/lib/api/response'
 import { createTemplateSchema } from '@/lib/api/validation'
+import { resolveActor } from '@/lib/server/authz'
+import {
+  requireBrandAccess,
+  resolveBrandContext,
+  scopedBrandIds,
+} from '@/lib/server/brandAccess'
 
 const DEFAULT_LIMIT = 20
 
@@ -16,7 +21,17 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') ?? String(DEFAULT_LIMIT)) || DEFAULT_LIMIT))
       const skip = (page - 1) * limit
 
-      const result = await getTemplatesPage(ctx.workspaceId, skip, limit)
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
+      const brandCtx = await resolveBrandContext(resolved.actor, request.url)
+
+      const result = await getTemplatesPage(
+        resolved.actor.workspaceId,
+        skip,
+        limit,
+        scopedBrandIds(brandCtx),
+        resolved.actor.isAdmin ? undefined : resolved.actor.userId,
+      )
       if (!result) return errorResponse('Failed to fetch templates', 500)
 
       const totalPages = Math.max(1, Math.ceil(result.total / limit))
@@ -30,9 +45,14 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 export async function POST(request: NextRequest): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
-      const user = await getUserById(ctx.userId)
-      if (!user) return errorResponse('User not found', 404)
-      if (user.role !== Role.ADMIN) return forbiddenResponse()
+      // Authorship is not an administrative act. A member writes the copy they
+      // send, so the gate here is brand access, not role: `requireBrandAccess`
+      // below admits only a brand the actor is assigned to and that is still
+      // active, and the row is stamped with their own id as owner. A member
+      // therefore cannot create a template outside their brands, and cannot
+      // create one belonging to anybody else.
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
 
       const body: unknown = await request.json()
       const parsed = createTemplateSchema.safeParse(body)
@@ -40,10 +60,18 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid input')
       }
 
+      // A template is written in one brand's voice and is never reusable
+      // across brands.
+      const access = await requireBrandAccess(resolved.actor, parsed.data.brandId, {
+        requireActive: true,
+      })
+      if (!access.ok) return access.error
+
       const template = await createTemplate({
         ...parsed.data,
-        ownerId: ctx.userId,
-        workspaceId: ctx.workspaceId,
+        brandId: access.value.id,
+        ownerId: resolved.actor.userId,
+        workspaceId: resolved.actor.workspaceId,
       })
 
       return successResponse(template, 201)

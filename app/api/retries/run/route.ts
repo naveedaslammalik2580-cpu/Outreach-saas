@@ -5,8 +5,16 @@ import { getUserById } from '@/lib/db'
 import { Role } from '@/lib/db/types'
 import { scheduleFailedEmailRetries, executePendingRetries } from '@/lib/retry/engine'
 import { successResponse, errorResponse, forbiddenResponse } from '@/lib/api/response'
+import {
+  BACKGROUND_JOBS_DISABLED_MESSAGE,
+  isBackgroundJobsEnabled,
+} from '@/lib/safety/controls'
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  if (!isBackgroundJobsEnabled()) {
+    return errorResponse(BACKGROUND_JOBS_DISABLED_MESSAGE, 503)
+  }
+
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
       const user = await getUserById(ctx.userId)

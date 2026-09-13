@@ -25,7 +25,7 @@ export function DashboardLayout({ title, children }: DashboardLayoutProps) {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center">
+      <div className="min-h-screen bg-bg flex items-center justify-center">
         <Spinner size="lg" className="text-accent" />
       </div>
     )
@@ -34,10 +34,10 @@ export function DashboardLayout({ title, children }: DashboardLayoutProps) {
   if (!user) return null
 
   return (
-    <div className="min-h-screen bg-[#0a0a0f] text-[#f0f0f8]">
+    <div className="min-h-screen bg-bg text-ink">
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="md:ml-[220px] flex flex-col min-h-screen">
-        <TopBar title={title} onMenuClick={() => setSidebarOpen(true)} />
+        <TopBar title={title} menuOpen={sidebarOpen} onMenuClick={() => setSidebarOpen(true)} />
         <main className="flex-1 p-4 md:p-8">{children}</main>
       </div>
     </div>

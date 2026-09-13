@@ -59,6 +59,16 @@ enum WarmupStatus {
   WARM
 }
 
+/// Whether a brand may still be used for new work.
+///
+/// ARCHIVED is not deletion: every historical record stays readable and
+/// attributable. What it withdraws is the right to start something new —
+/// campaigns, imports and sending work all refuse an archived brand.
+enum BrandStatus {
+  ACTIVE
+  ARCHIVED
+}
+
 // ─── Core tenant models ───────────────────────────────────────────────────────
 
 model Workspace {
@@ -67,6 +77,9 @@ model Workspace {
   slug           String             @unique
   plan           Plan               @default(FREE)
   emailProvider  String             @default("auto")
+  // Workspace calendar timezone. The daily sender threshold resets at local
+  // midnight in this zone, not UTC midnight.
+  timezone       String             @default("UTC")
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt
   users          User[]
@@ -77,6 +90,14 @@ model Workspace {
   activityLogs   ActivityLog[]
   suppressions   EmailSuppression[]
   leadReplies    LeadReply[]
+  batches        OutreachBatch[]
+  notifications  Notification[]
+  importPreviews LeadImportPreview[]
+  senderDayUsage SenderDayUsage[]
+  sendWorkItems  SendWorkItem[]
+  emailLogs      EmailLog[]
+  brands         Brand[]
+  brandMemberships BrandMembership[]
 }
 
 model User {
@@ -96,8 +117,38 @@ model User {
   senderAccounts    SenderAccount[]
   emailTemplates    EmailTemplate[]
   refreshTokens     RefreshToken[]
+  // The sender this member sends through. Must be a SenderAccount they own.
+  // SetNull so deactivating a sender does not delete the member.
+  defaultSenderAccountId String?
+  defaultSenderAccount   SenderAccount? @relation("UserDefaultSender", fields: [defaultSenderAccountId], references: [id], onDelete: SetNull)
+  ownedBatches      OutreachBatch[] @relation("BatchOwner")
+  createdBatches    OutreachBatch[] @relation("BatchCreatedBy")
+  approvals         BatchApproval[]
+  notifications     Notification[]
+  importPreviews    LeadImportPreview[]
+  senderDayUsage    SenderDayUsage[]
+  recordedReplies   LeadReply[]     @relation("ReplyRecordedBy")
+  actedEmailLogs    EmailLog[]      @relation("EmailActingUser")
+  ownedEmailLogs    EmailLog[]      @relation("EmailOwner")
+  sendWorkItems     SendWorkItem[]
+  /// Which brands this member may work in. Admins do not need rows here —
+  /// see `listAccessibleBrandIds` in lib/server/brandAccess.ts.
+  brandMemberships  BrandMembership[]
   resetToken        String?
   resetTokenExpiry  DateTime?
+  /// Monotonic session generation.
+  ///
+  /// Every issued access and refresh credential carries the value current when
+  /// it was minted, and an authenticated request is only honoured while the two
+  /// still match. A password reset increments this, which invalidates every
+  /// earlier credential instantly — including one minted in the same second,
+  /// which a timestamp comparison cannot distinguish.
+  ///
+  /// This integer is the authority. `sessionsValidFrom` below is retained only
+  /// as a human-readable record of when sessions were last revoked.
+  sessionVersion    Int       @default(0)
+  /// When sessions were last revoked. Informational; never used to authorize.
+  sessionsValidFrom DateTime?
   emailVerified     Boolean         @default(false)
   verifyToken       String?
   verifyTokenExpiry DateTime?
@@ -105,10 +156,107 @@ model User {
   updatedAt         DateTime        @updatedAt
 
   @@index([workspaceId])
+  /// Target of every `(actorId, workspaceId)` composite foreign key below. It
+  /// is what makes a cross-workspace reference impossible in the database
+  /// rather than only in application code.
+  @@unique([id, workspaceId])
+}
+
+/// A permanent business identity inside one workspace.
+///
+/// A brand is **not** a campaign. "Tetragenuis" is a brand; "Agency Partnership
+/// Outreach — September 2026" is one campaign run for it, and a batch is one
+/// enrolment of recipients into that campaign's sequence. One brand has many
+/// campaigns; a campaign belongs to exactly one brand and never moves.
+///
+/// Everything operational hangs off a brand: leads, senders, templates,
+/// campaigns, batches, message history, replies, follow-ups and queued work.
+model Brand {
+  id          String      @id @default(uuid())
+  workspaceId String
+  workspace   Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String
+  /// URL-safe identifier, unique within the workspace. Normalized by
+  /// `normalizeBrandSlug`; a CHECK constraint keeps it non-empty and trimmed.
+  slug        String
+  status      BrandStatus @default(ACTIVE)
+  logoUrl     String?
+  websiteUrl  String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  memberships         BrandMembership[]
+  leads               Lead[]
+  senderAccounts      SenderAccount[]
+  emailTemplates      EmailTemplate[]
+  campaigns           Campaign[]
+  campaignSenders     Campaign[]           @relation("CampaignSenderBrand")
+  campaignTemplates   Campaign[]           @relation("CampaignTemplateBrand")
+  campaignLeads       CampaignLead[]
+  batches             OutreachBatch[]
+  batchSenders        OutreachBatch[]      @relation("BatchSenderBrand")
+  batchRecipients     BatchRecipient[]
+  batchRecipientSteps BatchRecipientStep[]
+  emailLogs           EmailLog[]
+  leadReplies         LeadReply[]
+  followUps           FollowUp[]
+  sendWorkItems       SendWorkItem[]
+  importPreviews      LeadImportPreview[]
+  notifications       Notification[]
+  activityLogs        ActivityLog[]
+  /// Where a suppression was first recorded. Records provenance only — see the
+  /// note on EmailSuppression: enforcement is workspace-wide regardless.
+  suppressionsOriginated EmailSuppression[] @relation("SuppressionSourceBrand")
+
+  /// One slug per workspace. Two workspaces may both have "tetragenuis".
+  @@unique([workspaceId, slug])
+  /// Target of every `(brandId, workspaceId)` composite foreign key. It is what
+  /// makes a brand from another tenant unusable at the database level.
+  @@unique([id, workspaceId])
+  @@index([workspaceId])
+  @@index([workspaceId, status])
+  @@index([workspaceId, name])
+}
+
+/// One member's access to one brand.
+///
+/// This is an access grant, not ownership: being assigned to a brand lets a
+/// member work *in* it, and says nothing about which records inside it they may
+/// read. Owner scoping still applies on top — see §2 of
+/// docs/PHASE_6B_BRAND_ARCHITECTURE.md.
+///
+/// Workspace admins deliberately have **no** rows here. Their access follows
+/// from their role, so an admin cannot be locked out of their own workspace by
+/// a missing grant, and revoking a membership can never silently demote one.
+model BrandMembership {
+  id          String    @id @default(uuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// Composite: the brand must belong to this same workspace.
+  brandId     String
+  brand       Brand     @relation(fields: [brandId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  /// Composite: the member must belong to this same workspace. Together with
+  /// the brand key above, a cross-workspace assignment is impossible rather
+  /// than merely rejected by a handler.
+  userId      String
+  user        User      @relation(fields: [userId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
+
+  /// One grant per member per brand. A repeated assignment is a no-op, not a
+  /// second row.
+  @@unique([brandId, userId])
+  @@index([userId])
+  @@index([brandId])
+  /// The hot path: "which brands may this member see?"
+  @@index([workspaceId, userId])
 }
 
 model SenderAccount {
   id           String       @id @default(uuid())
+  defaultForUsers User[]    @relation("UserDefaultSender")
+  batches         OutreachBatch[]
+  dayUsage        SenderDayUsage[]
+  sendWorkItems   SendWorkItem[]
   // H-11: scoped to workspace — two workspaces can share a from-address
   email        String
   name         String
@@ -117,11 +265,18 @@ model SenderAccount {
   dailyLimit   Int          @default(50)
   isActive     Boolean      @default(true)
   ownerId      String
-  // C-10: cascade — removing user removes their sender accounts
-  owner        User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  // C-10: cascade — removing user removes their sender accounts.
+  // Composite: the owner must belong to this same workspace.
+  owner        User         @relation(fields: [ownerId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   workspaceId  String
   // C-10: cascade — removing workspace removes its sender accounts
   workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// The brand this sender speaks for. NoAction, not cascade: a brand that
+  /// still has senders cannot be hard-deleted, and archiving it deletes
+  /// nothing. Never inferred from the email domain — this column is the
+  /// authority.
+  brandId      String
+  brand        Brand        @relation(fields: [brandId, workspaceId], references: [id, workspaceId], onDelete: NoAction)
   campaigns    Campaign[]
   emailLogs    EmailLog[]
   createdAt    DateTime     @default(now())
@@ -133,6 +288,13 @@ model SenderAccount {
   @@unique([workspaceId, email])
   // H-12: active senders lookup
   @@index([workspaceId, isActive])
+  /// Target of SenderDayUsage's composite foreign key.
+  @@unique([id, workspaceId])
+  /// Target of the campaign and batch sender keys, which carry the brand.
+  @@unique([id, brandId])
+  @@index([brandId])
+  @@index([brandId, isActive])
+  @@index([brandId, ownerId])
 }
 
 model EmailTemplate {
@@ -142,17 +304,25 @@ model EmailTemplate {
   body        String
   variables   String[]
   ownerId     String
-  // C-10
-  owner       User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  // C-10, composite: the owner must belong to this same workspace
+  owner       User       @relation(fields: [ownerId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   workspaceId String
   // C-10
   workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// A template is written for one brand's voice and is never reusable across
+  /// brands. NoAction: a brand with templates cannot be hard-deleted.
+  brandId     String
+  brand       Brand      @relation(fields: [brandId, workspaceId], references: [id, workspaceId], onDelete: NoAction)
   campaigns   Campaign[]
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
 
   @@index([ownerId])
   @@index([workspaceId])
+  @@index([brandId])
+  @@index([brandId, ownerId])
+  /// Target of Campaign's template key, which carries the brand.
+  @@unique([id, brandId])
 }
 
 model Lead {
@@ -161,6 +331,13 @@ model Lead {
   lastName      String
   // C-11: scoped uniqueness — two workspaces can have the same lead email
   email         String
+  /// Lowercased/trimmed form of `email`. Every duplicate check uses this, so a
+  /// difference in casing or spacing cannot create a second record.
+  ///
+  /// Deliberately has **no default**: an empty string would collide across rows
+  /// under the per-owner unique index, and every write path supplies a real
+  /// value (see lib/db/leads.ts and lib/server/leadImport.ts).
+  normalizedEmail String
   company       String
   phone         String?
   linkedinUrl   String?
@@ -177,16 +354,28 @@ model Lead {
   emailStatus   String         @default("ok")
   repliedAt     DateTime?
   replyHandled  Boolean        @default(false)
+  // Assessment of a reply. Deliberately independent of `stage`: qualifying a
+  // lead never implies a booked meeting or a closed deal.
+  qualification LeadQualification @default(NOT_ASSESSED)
   ownerId       String
-  // C-10
-  owner         User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  // C-10, composite: the owner must belong to this same workspace
+  owner         User           @relation(fields: [ownerId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   workspaceId   String
   // C-10
   workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// The brand this lead was acquired for. Required on every write path.
+  /// NoAction: a brand that still holds leads cannot be hard-deleted.
+  ///
+  /// Brand is immutable through lead update APIs; history keeps its identity.
+  brandId       String
+  brand         Brand          @relation(fields: [brandId, workspaceId], references: [id, workspaceId], onDelete: NoAction)
   emailLogs     EmailLog[]
+  activityLogs  ActivityLog[]
   followUps     FollowUp[]
   campaignLeads CampaignLead[]
   leadReplies   LeadReply[]
+  batchRecipients BatchRecipient[]
+  sendWorkItems SendWorkItem[]
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 
@@ -196,12 +385,35 @@ model Lead {
   @@index([unsubscribed])
   @@index([emailStatus])
   @@index([workspaceId, repliedAt])
-  // C-11: one email per workspace (not globally unique)
-  @@unique([workspaceId, email])
+  // Phase 6B: uniqueness is per brand *and* per owner.
+  //
+  //   • the same address may exist under two different brands — they are
+  //     genuinely different business relationships;
+  //   • the same address may exist under two owners in one brand — two members
+  //     each working their own relationship;
+  //   • one owner may not hold the same address twice in the same brand.
+  @@unique([workspaceId, brandId, ownerId, normalizedEmail])
+  @@index([workspaceId, normalizedEmail])
   // H-12: pipeline view
   @@index([workspaceId, stage])
   // H-12: compliance queries
   @@index([workspaceId, unsubscribed])
+  // Owner-scoped pagination: getLeadsPage and getLeadsByOwner order by createdAt.
+  @@index([workspaceId, ownerId, createdAt])
+  // The replies queue: workspace + handled state, newest reply first.
+  @@index([workspaceId, replyHandled, repliedAt])
+  /// Target of the composite foreign keys on LeadReply and SendWorkItem.
+  @@unique([id, workspaceId])
+  /// Target of every child key that carries the brand: CampaignLead,
+  /// BatchRecipient, EmailLog, LeadReply, FollowUp and SendWorkItem all point
+  /// here with `(leadId, brandId)`, so a child can never name a lead from a
+  /// different brand.
+  @@unique([id, brandId])
+  @@index([brandId])
+  @@index([brandId, ownerId, createdAt])
+  @@index([brandId, normalizedEmail])
+  @@index([brandId, stage])
+  @@index([brandId, replyHandled, repliedAt])
 }
 
 model Campaign {
@@ -218,20 +430,47 @@ model Campaign {
   replied           Int                @default(0)
   bounced           Int                @default(0)
   senderAccountId   String?
+  /// Mirrors `brandId` whenever a sender is selected.
+  ///
+  /// It exists so the composite key below can be SET NULL: Postgres requires
+  /// every referencing column of a SET NULL key to be nullable, and `brandId`
+  /// is not. A CHECK constraint keeps it equal to `brandId`, so the pair can
+  /// only ever name a sender of *this campaign's* brand. That is what makes
+  /// "a campaign cannot use another brand's sender" a database rule rather
+  /// than a handler's promise.
+  senderBrandId     String?
   // C-10: SetNull — campaign survives sender account deletion
-  senderAccount     SenderAccount?     @relation(fields: [senderAccountId], references: [id], onDelete: SetNull)
+  senderAccount     SenderAccount?     @relation(fields: [senderAccountId, senderBrandId], references: [id, brandId], onDelete: SetNull)
   templateId        String?
+  /// Same mirror, for the template key.
+  templateBrandId   String?
   // C-10: SetNull — campaign survives template deletion
-  template          EmailTemplate?     @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  template          EmailTemplate?     @relation(fields: [templateId, templateBrandId], references: [id, brandId], onDelete: SetNull)
   ownerId           String
-  // C-10
-  owner             User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  // C-10, composite: the owner must belong to this same workspace
+  owner             User               @relation(fields: [ownerId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   workspaceId       String
   // C-10
   workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// The campaign brand is immutable through update APIs. NoAction prevents
+  /// hard deletion of a brand that still has campaigns.
+  brandId           String
+  brand             Brand              @relation(fields: [brandId, workspaceId], references: [id, workspaceId], onDelete: NoAction)
+  senderBrand       Brand?             @relation("CampaignSenderBrand", fields: [senderBrandId], references: [id], onDelete: NoAction)
+  templateBrand     Brand?             @relation("CampaignTemplateBrand", fields: [templateBrandId], references: [id], onDelete: NoAction)
   emailLogs         EmailLog[]
   campaignLeads     CampaignLead[]
   followUpSequences FollowUpSequence[]
+  /// Explicit approval, mirroring OutreachBatch. A campaign being ACTIVE is not
+  /// consent to send: nothing dispatches until a person approves the content,
+  /// and an edit afterwards invalidates that approval.
+  approvedAt        DateTime?
+  approvedById      String?
+  /// Fingerprint of the approved brand, subject, body, sender, template,
+  /// recipients, daily limit and follow-up delay. A mismatch means the campaign
+  /// was edited after approval and must be reviewed again — including a change
+  /// of brand, which is the edit most likely to send the wrong identity.
+  approvedSnapshot  String?
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
 
@@ -240,22 +479,40 @@ model Campaign {
   @@index([status])
   // H-12: active campaigns per workspace
   @@index([workspaceId, status])
+  // Previously unindexed foreign keys. Without these, deleting a sender
+  // account or a template scans every campaign row to apply SetNull.
+  @@index([senderAccountId])
+  @@index([templateId])
+  @@index([brandId])
+  @@index([brandId, status])
+  @@index([brandId, ownerId, createdAt])
+  /// Target of CampaignLead's brand-carrying key.
+  @@unique([id, brandId])
 }
 
+/// Enrolment of one lead in one campaign.
+///
+/// Both keys carry `brandId`, so the campaign and the lead must belong to the
+/// *same* brand as the junction row. "A campaign enrolling another brand's
+/// lead" is therefore rejected by Postgres, not by a handler that could be
+/// bypassed.
 model CampaignLead {
   id         String             @id @default(uuid())
+  brandId    String
+  brand      Brand              @relation(fields: [brandId], references: [id], onDelete: NoAction)
   campaignId String
   // C-10: cascade — remove junction when campaign deleted
-  campaign   Campaign           @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaign   Campaign           @relation(fields: [campaignId, brandId], references: [id, brandId], onDelete: Cascade)
   leadId     String
   // C-10: cascade — remove junction when lead deleted
-  lead       Lead               @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  lead       Lead               @relation(fields: [leadId, brandId], references: [id, brandId], onDelete: Cascade)
   status     CampaignLeadStatus @default(PENDING)
   addedAt    DateTime           @default(now())
 
   @@unique([campaignId, leadId])
   @@index([campaignId])
   @@index([leadId])
+  @@index([brandId])
 }
 
 model EmailLog {
@@ -270,15 +527,53 @@ model EmailLog {
   clickedAt         DateTime?
   bouncedAt         DateTime?
   scheduledAt       DateTime?
+  /// The brand this message was sent as. Frozen at send time along with the
+  /// rest of the attribution, so a later change of anything else never rewrites
+  /// which identity actually spoke to this person.
+  ///
+  /// NoAction against Brand; the lead key below carries `brandId` too, so a log
+  /// can never name a lead from a different brand.
+  brandId           String
+  brand             Brand          @relation(fields: [brandId], references: [id], onDelete: NoAction)
   leadId            String
   // C-10: cascade — delete logs when lead is deleted (campaign stats preserved)
-  lead              Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  lead              Lead           @relation(fields: [leadId, brandId], references: [id, brandId], onDelete: Cascade)
   campaignId        String?
   // C-10: SetNull — keep log for audit even if campaign deleted
   campaign          Campaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  // The user whose outreach this represents. Frozen at send time so later
+  // reassignment of the lead never rewrites history.
   sentById          String
   // C-10: cascade — delete logs when user is deleted
   sentBy            User           @relation(fields: [sentById], references: [id], onDelete: Cascade)
+  // Lead owner at send time. Usually equals sentById; kept separately so a
+  // reassignment is visible rather than silently rewritten.
+  ownerId           String?
+  owner             User?          @relation("EmailOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  // Set when an admin sent on another member's behalf. Never overwrites sentById.
+  actingUserId      String?
+  actingUser        User?          @relation("EmailActingUser", fields: [actingUserId], references: [id], onDelete: SetNull)
+  workspaceId       String?
+  // C-10: cascade — a deleted workspace takes its message history with it.
+  workspace         Workspace?     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  source            EmailSource    @default(MANUAL)
+  // Which batch/step produced this, when it came from a sequence.
+  batchId           String?
+  batch             OutreachBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  batchStepNumber   Int?
+  // The reply this message answers, for conversation threading. A real foreign
+  // key, so the pointer cannot outlive the message it names.
+  inReplyToEmailLogId String?
+  inReplyTo           EmailLog?  @relation("EmailThread", fields: [inReplyToEmailLogId], references: [id], onDelete: SetNull)
+  threadReplies       EmailLog[] @relation("EmailThread")
+  // Provider that accepted it, and the outcome we are certain of.
+  provider          String?
+  outcome           SendOutcome    @default(ACCEPTED)
+  // Set when a provider call timed out after the message may already have been
+  // accepted. Such a row must be reconciled, never blindly resent.
+  uncertainAt       DateTime?
+  // Caller-supplied key that makes a send idempotent across retries.
+  idempotencyKey    String?        @unique
   senderAccountId   String?
   // C-10: SetNull — keep log even if sender account deleted
   senderAccount     SenderAccount? @relation(fields: [senderAccountId], references: [id], onDelete: SetNull)
@@ -286,6 +581,11 @@ model EmailLog {
   providerMessageId String?
   retries           EmailRetry[]
   deadLetter        EmailDeadLetter?
+  // Correlation back-references. Each is SetNull on the far side, so removing
+  // a message never removes the reply or the work item that pointed at it.
+  replies             LeadReply[]
+  workItems           SendWorkItem[]
+  batchRecipientSteps BatchRecipientStep[]
   createdAt         DateTime       @default(now())
 
   @@index([leadId])
@@ -293,12 +593,41 @@ model EmailLog {
   @@index([campaignId])
   @@index([status])
   @@index([senderAccountId])
+  @@index([batchId])
+  @@index([workspaceId, createdAt])
+  @@index([ownerId])
+  @@index([outcome])
   // H-12: lead history by status
   @@index([leadId, status])
   // H-12: campaign analytics
   @@index([campaignId, status])
-  // H-12: webhook open/click lookup — heavily queried
+  // H-12: webhook open/click lookup — heavily queried.
+  // Deliberately NOT unique: a provider message id is unique within one
+  // provider at best, and two providers may issue the same string.
   @@index([providerMessageId])
+  // Provider message lookup, scoped by provider. A message id is only ever
+  // meaningful together with the provider that issued it.
+  @@index([provider, providerMessageId])
+  // The uncertain-sends queue, newest attempt first.
+  @@index([workspaceId, outcome, uncertainAt])
+  // Per-member metrics over a date range.
+  @@index([workspaceId, sentById, createdAt])
+  // Threading lookups, and the SetNull path when a message is removed.
+  @@index([inReplyToEmailLogId])
+  /// Referential-action index for `EmailLog_actingUserId_fkey` (SET NULL).
+  ///
+  /// EmailLog is the largest table in the schema. `countUserHistory` in
+  /// lib/db/users.ts refuses to delete a member who still has history, but it
+  /// counts `sentById` and not `actingUserId` — so an admin who only ever sent
+  /// on other members' behalf is still deletable, and that SET NULL would scan
+  /// the whole table.
+  @@index([actingUserId])
+  @@index([brandId])
+  // Per-brand history and metrics over a date range.
+  @@index([brandId, createdAt])
+  @@index([brandId, sentById, createdAt])
+  // The uncertain-sends queue, filtered to one brand.
+  @@index([brandId, outcome, uncertainAt])
 }
 
 model FollowUpSequence {
@@ -323,9 +652,13 @@ model FollowUp {
   note        String?
   done        Boolean           @default(false)
   completedAt DateTime?
+  /// FollowUp has no workspaceId of its own; the brand is what places it, and
+  /// the brand's own key places the brand in a workspace.
+  brandId     String
+  brand       Brand             @relation(fields: [brandId], references: [id], onDelete: NoAction)
   leadId      String
-  // C-10: cascade
-  lead        Lead              @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  // C-10: cascade, composite — the lead must belong to this same brand
+  lead        Lead              @relation(fields: [leadId, brandId], references: [id, brandId], onDelete: Cascade)
   userId      String
   // C-10: cascade
   user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -340,6 +673,14 @@ model FollowUp {
   @@index([scheduledAt])
   // H-12: dispatch query — pending follow-ups due now
   @@index([done, scheduledAt])
+  // Previously unindexed foreign key: deleting a sequence applied SetNull with
+  // a full scan of FollowUp.
+  @@index([sequenceId])
+  // A member's own pending follow-ups, in due order.
+  @@index([userId, done, scheduledAt])
+  @@index([brandId])
+  // Pending follow-ups for one brand, in due order.
+  @@index([brandId, done, scheduledAt])
 }
 
 model ActivityLog {
@@ -347,12 +688,23 @@ model ActivityLog {
   action      String
   description String
   userId      String
-  // C-10: cascade
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // C-10: cascade, composite — the actor must belong to this same workspace
+  user        User      @relation(fields: [userId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   workspaceId String
   // C-10: cascade
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   leadId      String?
+  // SetNull, not cascade: deleting a lead must not erase the audit trail of
+  // what was done to it. The description text carries the readable record.
+  lead        Lead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  /// Nullable: some activity is workspace-level (a member was added, the plan
+  /// changed) and belongs to no brand. SetNull for the same reason as `leadId`:
+  /// the audit line outlives what it describes.
+  ///
+  /// Brand consistency with `workspaceId` is application-enforced — a SET NULL
+  /// key cannot include the non-nullable `workspaceId`.
+  brandId     String?
+  brand       Brand?    @relation(fields: [brandId], references: [id], onDelete: SetNull)
 
   @@index([leadId])
   createdAt DateTime @default(now())
@@ -360,19 +712,10 @@ model ActivityLog {
   @@index([userId])
   @@index([workspaceId])
   @@index([createdAt])
-}
-
-model WebhookEvent {
-  id         String   @id @default(uuid())
-  provider   String
-  eventType  String
-  payload    Json
-  processed  Boolean  @default(false)
-  emailId    String?
-  receivedAt DateTime @default(now())
-
-  @@index([processed])
-  @@index([eventType])
+  // The activity feed: one workspace, newest first.
+  @@index([workspaceId, createdAt])
+  // The activity feed, filtered to one brand.
+  @@index([brandId, createdAt])
 }
 
 model RefreshToken {
@@ -400,6 +743,8 @@ model EmailRetry {
   @@index([emailLogId])
   @@index([scheduledAt])
   @@index([success])
+  /// The retry sweep: unsuccessful attempts whose time has come.
+  @@index([success, scheduledAt])
 }
 
 // H-06: dead-letter queue for emails that exhausted all retries
@@ -424,22 +769,56 @@ model EmailUsage {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  /// Enforces one usage row per provider per period, and is also the access
+  /// path for both consumers: `findUnique` and `upsert` in
+  /// lib/email/sendEmail.ts.
   @@unique([provider, periodKey])
-  @@index([provider, periodKey])
+  // A second, non-unique index on exactly these columns was removed in Phase 8.
+  // The catalog showed the two were identical in every respect that affects
+  // planning — same access method, same column order, same operator classes,
+  // no predicate, no included columns — differing only in uniqueness. A unique
+  // btree offers every access path a non-unique one does, so the duplicate only
+  // cost a second write on each insert and update.
 }
 
+/// A workspace-wide block on one address.
+///
+/// **Suppression is deliberately NOT brand-scoped, and the unique key below is
+/// deliberately still `(workspaceId, email)`.**
+///
+/// A complaint, a hard bounce or an unsubscribe is a statement by a person
+/// about being contacted by this business — not about one of its brands. If a
+/// suppression only stopped the brand it arose in, the same workspace could
+/// keep mailing the same person under a second brand, which is exactly the
+/// behaviour anti-spam law and every major provider treat as evasion. So one
+/// suppressed address blocks every brand in the workspace.
+///
+/// `sourceBrandId` records **where it came from**, for support and reporting.
+/// It must never appear in a suppression lookup: see `isSuppressed` in
+/// lib/email/suppression.ts, which filters on workspace and address only.
+///
+/// "Unsubscribe from this brand only" is not implemented in this phase and is
+/// not a gap to be filled casually — it needs per-brand consent records and a
+/// per-brand unsubscribe surface, not a narrower WHERE clause.
 model EmailSuppression {
-  id          String    @id @default(uuid())
-  email       String
-  reason      String
-  workspaceId String
+  id            String    @id @default(uuid())
+  email         String
+  reason        String
+  workspaceId   String
   // C-10: cascade
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  createdAt   DateTime  @default(now())
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// Provenance only. Never a filter. SetNull so removing a brand cannot
+  /// remove a block a person asked for.
+  sourceBrandId String?
+  sourceBrand   Brand?    @relation("SuppressionSourceBrand", fields: [sourceBrandId], references: [id], onDelete: SetNull)
+  createdAt     DateTime  @default(now())
 
+  /// Workspace-wide, not per brand. Changing this to include a brand would
+  /// silently re-enable cross-brand mailing of someone who opted out.
   @@unique([workspaceId, email])
   @@index([workspaceId])
   @@index([email])
+  @@index([sourceBrandId])
 }
 
 // Plain-text reply bodies for admin review only — HTML is never stored.
@@ -448,17 +827,55 @@ model LeadReply {
   workspaceId       String
   // C-10: cascade
   workspace         Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// The brand the original message was sent as. NoAction against Brand.
+  brandId           String
+  brand             Brand     @relation(fields: [brandId, workspaceId], references: [id, workspaceId], onDelete: NoAction)
   leadId            String
-  // C-10: cascade
-  lead              Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  /// Cascade, composite on the **brand**: a reply can only ever name a lead of
+  /// the same brand. Workspace consistency still holds, transitively — the
+  /// brand key above pins the workspace, and Lead's own brand key pins the
+  /// lead's workspace to the same brand.
+  lead              Lead      @relation(fields: [leadId, brandId], references: [id, brandId], onDelete: Cascade)
   fromEmail         String
   subject           String?
   bodyText          String
   receivedAt        DateTime
-  providerMessageId String    @unique
+  // Unique only for provider-matched mail. Manually recorded replies have no
+  // provider id, so the column is nullable; Postgres permits many NULLs under
+  // a unique index, which is exactly what that needs. The scope of the
+  // guarantee is one inbound provider — see docs/PHASE_6_DATABASE_BASELINE.md.
+  providerMessageId String?   @unique
+  // The exact email this answers. Replies are resolved through this, never by
+  // matching the recipient address, so two members who both own the same
+  // address keep separate conversations.
+  emailLogId        String?
+  // SetNull: a reply outlives the message it answers, but the pointer is a real
+  // foreign key so it can never name a message that does not exist.
+  emailLog          EmailLog? @relation(fields: [emailLogId], references: [id], onDelete: SetNull)
+  source            ReplySource @default(PROVIDER)
+  // Who recorded a MANUAL reply. Null for provider-matched mail.
+  recordedByUserId  String?
+  recordedBy        User?     @relation("ReplyRecordedBy", fields: [recordedByUserId], references: [id], onDelete: SetNull)
+  // Each reply needs attention on its own; handling one does not clear a later one.
+  handled           Boolean   @default(false)
+  handledAt         DateTime?
   createdAt         DateTime  @default(now())
 
   @@index([workspaceId, leadId])
+  @@index([emailLogId])
+  @@index([workspaceId, handled])
+  @@index([source])
+  // Previously unindexed foreign key: the composite index above starts with
+  // workspaceId, so a lead-only lookup was not served by it.
+  @@index([leadId])
+  @@index([brandId])
+  // The replies queue, filtered to one brand.
+  @@index([brandId, handled, receivedAt])
+  /// Referential-action index for `LeadReply_recordedByUserId_fkey` (SET NULL).
+  ///
+  /// Set only on manually recorded replies, so the column is mostly NULL, but
+  /// the table grows with every reply and the deletion guard does not count it.
+  @@index([recordedByUserId])
 }
 
 model WebhookLog {
@@ -477,6 +894,11 @@ model WebhookLog {
   @@index([provider])
   @@index([eventType])
   @@index([receivedAt])
+  /// Webhook-event deduplication. A provider redelivering the same event cannot
+  /// create a second row, so the dedup decision belongs to the database rather
+  /// than to a read-then-write race. `emailId` is nullable and Postgres permits
+  /// many NULLs here, so events carrying no id are unaffected.
+  @@unique([provider, eventType, emailId])
 }
 
 // C-03: distributed job locking — prevents duplicate cron execution across instances
@@ -497,4 +919,441 @@ model RateLimit {
   updatedAt DateTime @updatedAt
 
   @@index([resetAt])
+}
+
+// ─── Phase 5: approved outreach workflow ──────────────────────────────────────
+//
+// Everything below backs the approval-based sequence workflow the frontend
+// already implements. No SQL migration is created in this phase; Phase 6 must
+// generate one (see docs/PHASE_5_BACKEND.md for the required steps).
+
+/// Reply assessment, deliberately independent of the pipeline Stage.
+enum LeadQualification {
+  NOT_ASSESSED
+  QUALIFIED
+  NOT_QUALIFIED
+}
+
+/// How a reply reached us.
+enum ReplySource {
+  /// Matched to an original email through provider identifiers.
+  PROVIDER
+  /// Logged by a person. Never counted as a provider-confirmed reply.
+  MANUAL
+}
+
+/// What produced an EmailLog row. Kept distinct so metrics can separate
+/// automated outreach from manual messages and account mail.
+enum EmailSource {
+  MANUAL
+  SEQUENCE_INITIAL
+  SEQUENCE_FOLLOWUP
+  CAMPAIGN
+  REPLY
+  TRANSACTIONAL
+}
+
+/// Whether the provider actually accepted a message.
+enum SendOutcome {
+  /// Provider returned success. Counts against quota exactly once.
+  ACCEPTED
+  /// Provider rejected it. Does not count against quota.
+  FAILED
+  /// The call did not complete cleanly and the message may or may not have
+  /// been accepted. Must be reconciled against the provider before any resend.
+  UNCERTAIN
+}
+
+enum BatchState {
+  DRAFT
+  READY_FOR_REVIEW
+  APPROVED
+  SCHEDULED
+  SENDING
+  PAUSED_SENDER_CHANGE_REQUIRED
+  PAUSED_BY_USER
+  COMPLETED
+  CANCELLED
+}
+
+enum RecipientStepState {
+  PENDING
+  SENT
+  SKIPPED
+  FAILED
+}
+
+enum WorkItemState {
+  /// Waiting for its due time.
+  PENDING
+  /// Claimed by a worker; leaseExpiresAt guards against a dead worker.
+  CLAIMED
+  /// Provider accepted it.
+  SUCCEEDED
+  /// Terminal failure after classification.
+  FAILED
+  /// Cancelled by a stop condition.
+  CANCELLED
+  /// Provider outcome unknown; awaiting reconciliation.
+  UNCERTAIN
+}
+
+/// A reviewed, approved set of leads that an approved sequence is sent to.
+model OutreachBatch {
+  id              String         @id @default(uuid())
+  name            String
+  state           BatchState     @default(DRAFT)
+  workspaceId     String
+  workspace       Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// The member whose outreach this is. Sender eligibility is judged against
+  /// this user, not against whoever is operating the UI.
+  /// Composite: the owner must belong to this same workspace.
+  ownerId         String
+  owner           User           @relation("BatchOwner", fields: [ownerId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  /// Admin who created it on the owner's behalf, when applicable. Composite for
+  /// the same reason: an admin of another tenant cannot be recorded here.
+  createdById     String
+  createdBy       User           @relation("BatchCreatedBy", fields: [createdById, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  /// The brand this batch sends as. Inherited from its campaign content and
+  /// fixed for the life of the batch. NoAction: a brand with batches cannot be
+  /// hard-deleted.
+  brandId         String
+  brand           Brand          @relation(fields: [brandId, workspaceId], references: [id, workspaceId], onDelete: NoAction)
+  senderAccountId String?
+  /// Mirrors `brandId` when a sender is chosen, so the key below can be
+  /// SET NULL while still carrying the brand. See the same pattern on Campaign.
+  senderBrandId   String?
+  senderBrand     Brand?         @relation("BatchSenderBrand", fields: [senderBrandId], references: [id], onDelete: NoAction)
+  senderAccount   SenderAccount? @relation(fields: [senderAccountId, senderBrandId], references: [id, brandId], onDelete: SetNull)
+  scheduledAt     DateTime?
+  /// Increments on every approval. Work items carry the version they were
+  /// approved under, so edits cannot silently change queued messages.
+  approvalVersion Int            @default(0)
+  approvedAt      DateTime?
+  approvedById    String?
+  /// Fingerprint of the approved sequence + sender + schedule. A mismatch with
+  /// the live content means unsent work is blocked pending re-approval.
+  approvedSnapshot String?
+  pausedReason    String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  steps           BatchStep[]
+  recipients      BatchRecipient[]
+  approvals       BatchApproval[]
+  emailLogs       EmailLog[]
+  workItems       SendWorkItem[]
+
+  @@index([workspaceId, state])
+  @@index([ownerId])
+  @@index([workspaceId, scheduledAt])
+  @@index([brandId])
+  @@index([brandId, state])
+  @@index([senderAccountId])
+  /// Referential-action index for `OutreachBatch_createdById_workspaceId_fkey`.
+  ///
+  /// `ownerId` is indexed and counted by the deletion guard; `createdById` is
+  /// neither. An admin who created batches on other members' behalf is
+  /// therefore still deletable, and that cascade would scan every batch.
+  @@index([createdById, workspaceId])
+  /// Target of BatchRecipient's brand-carrying key.
+  @@unique([id, brandId])
+}
+
+/// One email in a batch's sequence. Copied from a template at review time;
+/// editing a step never edits the template it came from.
+model BatchStep {
+  id         String        @id @default(uuid())
+  batchId    String
+  batch      OutreachBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  stepNumber Int
+  /// Days after the previous accepted send. Always 0 for step 1, which is
+  /// governed by the batch schedule instead.
+  delayDays  Int           @default(0)
+  templateId String?
+  subject    String
+  body       String
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  @@unique([batchId, stepNumber])
+  @@index([batchId])
+}
+
+/// An immutable record of one approval, so a superseded snapshot stays auditable.
+model BatchApproval {
+  id           String        @id @default(uuid())
+  batchId      String
+  batch        OutreachBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  version      Int
+  snapshot     String
+  /// Full serialized sequence as approved, for dispute and audit.
+  sequenceJson Json
+  approvedById String
+  approvedBy   User          @relation(fields: [approvedById], references: [id], onDelete: Cascade)
+  approvedAt   DateTime      @default(now())
+
+  @@unique([batchId, version])
+  @@index([batchId])
+  @@index([approvedById])
+}
+
+model BatchRecipient {
+  id          String        @id @default(uuid())
+  /// Both keys below carry the brand, so a recipient row can only ever join a
+  /// batch and a lead that belong to the *same* brand as itself.
+  brandId     String
+  brand       Brand         @relation(fields: [brandId], references: [id], onDelete: NoAction)
+  batchId     String
+  batch       OutreachBatch @relation(fields: [batchId, brandId], references: [id, brandId], onDelete: Cascade)
+  leadId      String
+  /// Cascade: removing a lead removes its queued work, while EmailLog history
+  /// is retained separately for attribution.
+  lead        Lead          @relation(fields: [leadId, brandId], references: [id, brandId], onDelete: Cascade)
+  /// Denormalised so a completed batch still reads correctly after a lead is
+  /// deleted or renamed.
+  leadEmail   String
+  leadName    String
+  leadCompany String
+  stopReason  String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  steps       BatchRecipientStep[]
+
+  /// A lead may appear at most once in a batch.
+  @@unique([batchId, leadId])
+  @@index([batchId])
+  @@index([leadId])
+  @@index([brandId])
+  /// Target of BatchRecipientStep's brand-carrying key.
+  @@unique([id, brandId])
+}
+
+model BatchRecipientStep {
+  id          String             @id @default(uuid())
+  brandId     String
+  brand       Brand              @relation(fields: [brandId], references: [id], onDelete: NoAction)
+  recipientId String
+  recipient   BatchRecipient     @relation(fields: [recipientId, brandId], references: [id, brandId], onDelete: Cascade)
+  stepNumber  Int
+  state       RecipientStepState @default(PENDING)
+  stopReason  String?
+  /// SetNull: a step keeps its record even if the message row is removed.
+  emailLogId  String?
+  emailLog    EmailLog?          @relation(fields: [emailLogId], references: [id], onDelete: SetNull)
+  sentAt      DateTime?
+  /// When this step becomes eligible. Null until the previous step is accepted.
+  dueAt       DateTime?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  @@unique([recipientId, stepNumber])
+  @@index([recipientId, state])
+  /// Pending work ordered by due time.
+  @@index([state, dueAt])
+  @@index([emailLogId])
+  @@index([brandId])
+}
+
+/// A durable unit of sending work, claimed by a worker under a lease.
+///
+/// This is what makes dispatch safe across multiple workers: claiming is a
+/// conditional update, and idempotencyKey is unique so the same step can
+/// never be queued twice.
+model SendWorkItem {
+  id              String         @id @default(uuid())
+  workspaceId     String
+  workspace       Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// The member whose quota and sender eligibility apply.
+  ownerId         String
+  owner           User           @relation(fields: [ownerId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  /// The brand this item will send as. The worker re-checks it against the
+  /// batch before dispatching, so a queued item cannot outlive a brand change
+  /// it was not approved under.
+  brandId         String
+  brand           Brand          @relation(fields: [brandId, workspaceId], references: [id, workspaceId], onDelete: NoAction)
+  /// Composite on the **brand**: queued work can only ever name a lead of the
+  /// same brand, and the brand key above pins the workspace. Cascade is what
+  /// makes "deleting a lead stops its pending work" true in the database rather
+  /// than only in the application.
+  leadId          String
+  lead            Lead           @relation(fields: [leadId, brandId], references: [id, brandId], onDelete: Cascade)
+  senderAccountId String?
+  senderAccount   SenderAccount? @relation(fields: [senderAccountId], references: [id], onDelete: SetNull)
+  batchId         String?
+  /// Composite: an item can only belong to a batch of its own brand. `batchId`
+  /// is nullable and `brandId` is not, so under MATCH SIMPLE this is simply not
+  /// checked for a manual, batchless item — which is the intended behaviour.
+  batch           OutreachBatch? @relation(fields: [batchId, brandId], references: [id, brandId], onDelete: Cascade)
+  batchStepNumber Int?
+  /// Approval version this item was queued under. A worker refuses to send if
+  /// the batch has since been re-approved with different content.
+  approvalVersion Int?
+  source          EmailSource    @default(SEQUENCE_INITIAL)
+  subject         String
+  body            String
+  state           WorkItemState  @default(PENDING)
+  runAfter        DateTime       @default(now())
+  attempts        Int            @default(0)
+  maxAttempts     Int            @default(5)
+  lastError       String?
+  /// Worker identity and lease. A claim is only valid until leaseExpiresAt,
+  /// after which another worker may take over.
+  claimedBy       String?
+  claimedAt       DateTime?
+  leaseExpiresAt  DateTime?
+  /// Stable across retries, so a provider that supports idempotency keys will
+  /// not deliver the same message twice.
+  idempotencyKey  String         @unique
+  /// SetNull, not cascade: removing a message must not remove the record of the
+  /// work that produced it.
+  emailLogId      String?
+  emailLog        EmailLog?      @relation(fields: [emailLogId], references: [id], onDelete: SetNull)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  /// Worker polling: the hot path.
+  @@index([state, runAfter])
+  @@index([workspaceId, state])
+  @@index([batchId, state])
+  /// Lease recovery: find items whose holder died.
+  @@index([leaseExpiresAt])
+  /// A member's own queue, and the sender-quota view built from it.
+  @@index([ownerId, state])
+  @@index([senderAccountId])
+  @@index([emailLogId])
+  @@index([brandId])
+  @@index([brandId, state])
+  /// Referential-action index for `SendWorkItem_leadId_brandId_fkey`.
+  ///
+  /// Deleting a lead cascades here, and `DELETE /api/leads/[id]` is an exposed
+  /// route, so this scan is reachable in normal use. SendWorkItem is the work
+  /// queue and grows without bound; without this the cascade reads every row.
+  /// The column list matches the foreign key exactly, and the leading column
+  /// also serves any lead-scoped lookup of queued work.
+  @@index([leadId, brandId])
+}
+
+/// Provider-accepted sends per workspace + user + sender + workspace-local day.
+///
+/// reserved is incremented before the provider call and accepted after,
+/// so concurrent workers cannot collectively exceed the threshold.
+model SenderDayUsage {
+  id              String        @id @default(uuid())
+  workspaceId     String
+  workspace       Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// Composite on both: a counter can only ever be keyed to a user and a sender
+  /// that belong to the same workspace as the counter itself.
+  userId          String
+  user            User          @relation(fields: [userId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  senderAccountId String
+  senderAccount   SenderAccount @relation(fields: [senderAccountId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  /// Workspace-local calendar day, YYYY-MM-DD.
+  day             String
+  /// Capacity taken before dispatch. Released if the provider rejects.
+  reserved        Int           @default(0)
+  /// Provider-accepted sends. Never decremented — a later bounce does not
+  /// refund a send the provider already accepted.
+  accepted        Int           @default(0)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  /// Unique sender/day counter. Concurrent reservations serialise on this key.
+  @@unique([workspaceId, userId, senderAccountId, day])
+  @@index([workspaceId, day])
+  /// Referential-action index for `SenderDayUsage_userId_workspaceId_fkey`.
+  ///
+  /// The unique key above starts with `workspaceId`, so it cannot serve a
+  /// user-first lookup. One row accumulates per user × sender × day, so the
+  /// table grows without bound, and the deletion guard does not count it.
+  @@index([userId, workspaceId])
+  /// Sender quota lookup for one member on one day.
+  @@index([workspaceId, userId, day])
+  @@index([senderAccountId, day])
+}
+
+model Notification {
+  id          String    @id @default(uuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// Recipient. Admin-wide notifications are written once per admin so read
+  /// state is genuinely per user.
+  /// Composite: a notification cannot be addressed to a member of another
+  /// workspace than the one it was raised in.
+  userId      String
+  user        User      @relation(fields: [userId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  type        String
+  severity    String    @default("INFO")
+  title       String
+  message     String
+  /// Deep link. When `brandId` is set the target is brand-scoped, and the
+  /// handler behind that link performs its own brand check — following a
+  /// notification never widens access. See §11 of the Phase 6B document.
+  href        String?
+  /// Nullable: some notices are workspace-wide (a member joined, the plan
+  /// changed). SetNull rather than cascade so a notice survives its brand.
+  ///
+  /// Brand consistency with `workspaceId` is application-enforced: a SET NULL
+  /// key cannot include the non-nullable `workspaceId`.
+  brandId     String?
+  brand       Brand?    @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  /// The member the notification is about, when that differs from the reader.
+  actorId     String?
+  actorName   String?
+  read        Boolean   @default(false)
+  readAt      DateTime?
+  /// Suppresses duplicates for one logical event, per recipient.
+  dedupeKey   String
+  createdAt   DateTime  @default(now())
+
+  /// Notification deduplication, per recipient.
+  @@unique([userId, dedupeKey])
+  /// Unread badge and the unread filter.
+  @@index([userId, read])
+  @@index([workspaceId, createdAt])
+  /// The notification list: one reader, newest first.
+  @@index([userId, createdAt])
+  /// One reader's notices for one brand.
+  @@index([userId, brandId, createdAt])
+  @@index([brandId])
+}
+
+/// A server-validated import awaiting confirmation.
+///
+/// The parsed rows are stored server-side so confirmation cannot trust
+/// client-side validation results, and so duplicates can be re-checked against
+/// state as it stands at confirmation time.
+model LeadImportPreview {
+  id            String    @id @default(uuid())
+  workspaceId   String
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// Who uploaded it. Only this user may confirm it.
+  /// Composite: only a member of this workspace can have uploaded it.
+  createdById   String
+  createdBy     User      @relation(fields: [createdById, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  /// The brand the imported leads will belong to. Chosen at upload time and
+  /// re-validated at confirmation, so a confirmation cannot redirect an import
+  /// into a brand the uploader may not use.
+  brandId       String
+  brand         Brand     @relation(fields: [brandId, workspaceId], references: [id, workspaceId], onDelete: NoAction)
+  /// Whose leads these will become. A member may only ever target themselves.
+  targetOwnerId String
+  fileName      String
+  worksheetName String
+  /// Digest of the uploaded bytes, so a confirmation cannot swap the file.
+  fileHash      String
+  mappingJson   Json
+  rowsJson      Json
+  summaryJson   Json
+  /// Set once confirmed, making confirmation idempotent.
+  confirmedAt   DateTime?
+  importedCount Int       @default(0)
+  expiresAt     DateTime
+  createdAt     DateTime  @default(now())
+
+  @@index([workspaceId, createdById])
+  /// Expiry sweep: purgeExpiredPreviews deletes unconfirmed rows past this.
+  @@index([expiresAt])
+  @@index([brandId])
 }

@@ -31,7 +31,7 @@ export default function ActivityPage() {
       {error && <p className="text-danger text-sm mb-4">Failed to load activity.</p>}
 
       {isLoading && (
-        <div className="bg-[#111118] border border-[rgba(255,255,255,0.07)] rounded-card divide-y divide-[rgba(255,255,255,0.05)]">
+        <div className="bg-bg2 border border-border rounded-card divide-y divide-border">
           {Array.from({ length: 6 }).map((_, i) => <ActivityRowSkeleton key={i} />)}
         </div>
       )}
@@ -45,20 +45,20 @@ export default function ActivityPage() {
       )}
 
       {!isLoading && !error && entries.length > 0 && (
-        <div className="bg-[#111118] border border-[rgba(255,255,255,0.07)] rounded-card divide-y divide-[rgba(255,255,255,0.05)]">
+        <div className="bg-bg2 border border-border rounded-card divide-y divide-border">
           {entries.map((entry) => (
-            <div key={entry.id} className="px-6 py-4 flex items-start gap-4">
+            <div key={entry.id} className="px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-start gap-3 sm:gap-4">
               <div className="w-8 h-8 rounded-lg bg-[rgba(79,142,247,0.1)] flex items-center justify-center text-accent text-sm flex-shrink-0">
                 ◆
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-semibold text-[#f0f0f8]">{entry.action}</p>
+                <p className="text-sm font-semibold text-ink">{entry.action}</p>
                 <p className="text-xs text-muted mt-0.5">{entry.description}</p>
                 {entry.user && (
                   <p className="text-[11px] text-muted mt-1">by {entry.user.name}</p>
                 )}
               </div>
-              <span className="text-[11px] text-muted font-mono flex-shrink-0">
+              <span className="text-xs text-muted font-mono flex-shrink-0 sm:ml-auto">
                 {format(new Date(entry.createdAt), 'MMM d, HH:mm')}
               </span>
             </div>

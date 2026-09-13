@@ -2,6 +2,8 @@ import { API_ROUTES } from '@/lib/api/routes'
 import { apiRequest, type ApiResponse, type PaginatedResult } from './api'
 
 export interface Template {
+  brandId?: string
+  brand?: { id: string; name: string }
   id: string
   name: string
   subject: string
@@ -14,6 +16,13 @@ export interface Template {
 }
 
 export interface CreateTemplateData {
+  /**
+   * Required, and chosen explicitly in the form rather than inherited from the
+   * brand selector in the top bar. That selector can sit on "All Brands", which
+   * used to leave this field off the request entirely and make the API answer
+   * "Select a brand." with nowhere in the UI to select one.
+   */
+  brandId: string
   name: string
   subject: string
   body: string

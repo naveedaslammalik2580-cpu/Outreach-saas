@@ -1,3 +1,4 @@
+import { principalBrandAccessWithin } from '@/lib/server/brandAccess'
 import { prisma } from './client'
 import type { CreateTemplateInput, UpdateTemplateInput } from './types'
 
@@ -28,9 +29,21 @@ export async function getTemplatesByWorkspace(workspaceId: string) {
   }
 }
 
-export async function getTemplatesPage(workspaceId: string, skip: number, take: number) {
+/**
+ * `brandIds` is the caller's *already-authorized* set, produced by
+ * `listAccessibleBrandIds`. It is applied as `brandId: { in: … }`, so an empty
+ * array matches nothing — which is the correct result for a member with no
+ * brand assignments, and is why it is passed explicitly rather than defaulted.
+ */
+export async function getTemplatesPage(
+  workspaceId: string,
+  skip: number,
+  take: number,
+  brandIds: string[],
+  ownerId?: string,
+) {
   try {
-    const where = { workspaceId }
+    const where = { workspaceId, brandId: { in: brandIds }, ...(ownerId ? { ownerId } : {}) }
     const [items, total] = await Promise.all([
       prisma.emailTemplate.findMany({
         where,
@@ -49,7 +62,10 @@ export async function getTemplatesPage(workspaceId: string, skip: number, take: 
 
 export async function createTemplate(data: CreateTemplateInput) {
   try {
-    return await prisma.emailTemplate.create({ data })
+    return await prisma.$transaction(async tx => {
+      if (!await principalBrandAccessWithin(tx, data.ownerId, data.workspaceId, data.brandId)) return null
+      return tx.emailTemplate.create({ data })
+    })
   } catch (error) {
     console.error('[templates:createTemplate]', error)
     return null

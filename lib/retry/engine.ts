@@ -1,13 +1,14 @@
 import { prisma } from '@/lib/db/client'
 import {
   createEmailRetry,
-  getPendingRetries,
-  getRetriesByEmailLog,
+  getPendingRetriesForWorker,
+  getRetriesByEmailLogForWorker,
   markRetrySuccess,
   markRetryFailed,
 } from '@/lib/db/retries'
 import { createDeadLetter } from '@/lib/db/deadLetters'
-import { sendEmail } from '@/lib/email/sender'
+import { retryIdempotencyKey, sendEmail } from '@/lib/email/sender'
+import { SendOutcome } from '@prisma/client'
 import { shouldRetry, getNextRetryDate } from './backoff'
 
 export type ScheduleRetriesResult = {
@@ -21,6 +22,8 @@ export type ExecuteRetriesResult = {
   succeeded: number
   failed: number
   rescheduled: number
+  /** Attempts skipped because acceptance is unknown, or newly unknown. */
+  uncertain: number
 }
 
 export async function scheduleFailedEmailRetries(): Promise<ScheduleRetriesResult> {
@@ -36,7 +39,7 @@ export async function scheduleFailedEmailRetries(): Promise<ScheduleRetriesResul
   })
 
   for (const log of failedLogs) {
-    const existingRetries = await getRetriesByEmailLog(log.id)
+    const existingRetries = await getRetriesByEmailLogForWorker(log.id)
 
     const hasPending = existingRetries.some((r) => r.triedAt === null && !r.success)
     if (hasPending) {
@@ -76,9 +79,10 @@ export async function executePendingRetries(): Promise<ExecuteRetriesResult> {
     succeeded: 0,
     failed: 0,
     rescheduled: 0,
+    uncertain: 0,
   }
 
-  const pendingRetries = await getPendingRetries(50)
+  const pendingRetries = await getPendingRetriesForWorker(50)
   result.total = pendingRetries.length
 
   for (const retry of pendingRetries) {
@@ -98,6 +102,22 @@ export async function executePendingRetries(): Promise<ExecuteRetriesResult> {
         continue
       }
 
+      // A message whose provider outcome was never resolved must not be
+      // resent: it may already have been delivered. It stays parked until
+      // reconciliation establishes non-acceptance.
+      if (originalLog.outcome === SendOutcome.UNCERTAIN) {
+        try {
+          await markRetryFailed(
+            retry.id,
+            'Original send outcome is UNCERTAIN; awaiting reconciliation before any resend',
+          )
+        } catch (markErr) {
+          console.error(`[retry:engine] markRetryFailed threw for retry ${retry.id}:`, markErr)
+        }
+        result.uncertain++
+        continue
+      }
+
       if (!originalLog.senderAccountId) {
         try {
           await markRetryFailed(retry.id, 'No sender account on original log')
@@ -108,6 +128,9 @@ export async function executePendingRetries(): Promise<ExecuteRetriesResult> {
         continue
       }
 
+      // Routed through the shared dispatch service, so a retry re-checks
+      // suppression, ownership, sender eligibility and the daily counter as
+      // they stand now — not as they stood when the original was queued.
       const sendResult = await sendEmail({
         to: originalLog.to,
         subject: originalLog.subject,
@@ -116,6 +139,8 @@ export async function executePendingRetries(): Promise<ExecuteRetriesResult> {
         sentById: originalLog.sentById,
         campaignId: originalLog.campaignId ?? undefined,
         senderAccountId: originalLog.senderAccountId,
+        source: originalLog.source,
+        idempotencyKey: retryIdempotencyKey(originalLog.id, retry.attemptNumber),
       })
 
       if (sendResult.success) {
@@ -125,6 +150,15 @@ export async function executePendingRetries(): Promise<ExecuteRetriesResult> {
           data: { status: 'SENT' },
         })
         result.succeeded++
+      } else if (sendResult.uncertain) {
+        // Newly uncertain: do not reschedule, do not fall back to the other
+        // provider, do not count it as a clean failure.
+        try {
+          await markRetryFailed(retry.id, 'Provider outcome unknown; awaiting reconciliation')
+        } catch (markErr) {
+          console.error(`[retry:engine] markRetryFailed threw for retry ${retry.id}:`, markErr)
+        }
+        result.uncertain++
       } else {
         const errorMsg = sendResult.error ?? 'Send failed'
 

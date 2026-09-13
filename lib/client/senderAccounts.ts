@@ -2,6 +2,8 @@ import { API_ROUTES } from '@/lib/api/routes'
 import { apiRequest, type ApiResponse, type PaginatedResult } from './api'
 
 export interface SenderAccount {
+  brandId?: string
+  brand?: { id: string; name: string }
   id: string
   email: string
   name: string
@@ -9,6 +11,7 @@ export interface SenderAccount {
   dailySent: number
   isActive: boolean
   warmupStatus: string
+  /** The user this sender is assigned to. Only they may send through it. */
   ownerId: string
   workspaceId: string
   createdAt: string
@@ -16,6 +19,13 @@ export interface SenderAccount {
 }
 
 export interface CreateSenderAccountData {
+  /**
+   * Required, and chosen explicitly in the form rather than inherited from the
+   * brand selector in the top bar. That selector can sit on "All Brands", which
+   * used to leave this field off the request entirely and make the API answer
+   * "Select a brand." with nowhere in the UI to select one.
+   */
+  brandId: string
   email: string
   name: string
   dailyLimit?: number

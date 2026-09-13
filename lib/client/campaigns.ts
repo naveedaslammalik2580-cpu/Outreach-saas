@@ -2,8 +2,19 @@ import { API_ROUTES } from '@/lib/api/routes'
 import { apiRequest, type ApiResponse, type PaginatedResult } from './api'
 
 export interface Campaign {
+  brandId?: string
+  brand?: { id: string; name: string }
   id: string
   name: string
+  /** Set once a person has approved the content for sending. */
+  approvedAt?: string | null
+  approvedById?: string | null
+  /** Fingerprint of the approved content; a mismatch means it was edited. */
+  approvedSnapshot?: string | null
+  /** True when the campaign was edited after approval and must be re-approved. */
+  needsReapproval?: boolean
+  /** Why this campaign cannot dispatch, if it cannot. */
+  blockedReason?: string | null
   subject: string
   body: string
   fromEmail: string
@@ -78,4 +89,15 @@ export function addLeadToCampaign(campaignId: string, leadId: string): Promise<A
 
 export function removeLeadFromCampaign(campaignId: string, leadId: string): Promise<ApiResponse<null>> {
   return apiRequest<null>('DELETE', API_ROUTES.campaigns.removeLead(campaignId, leadId))
+}
+
+/**
+ * Approves a campaign's content for sending.
+ *
+ * Approval is separate from sending: this records that a person reviewed the
+ * recipients, copy and sender. Dispatch remains a distinct action, and the
+ * backend refuses to send anything that is unapproved or edited since.
+ */
+export function approveCampaign(id: string): Promise<ApiResponse<{ id: string; approved: boolean }>> {
+  return apiRequest('POST', `/api/campaigns/${id}/approve`, {})
 }

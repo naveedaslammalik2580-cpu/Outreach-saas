@@ -42,18 +42,63 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return applySecurityHeaders(res)
     }
 
-    // ── Rotation: invalidate the consumed token, issue a fresh pair ──────────
+    // The presented credential must belong to the current session generation.
+    // Checked here for a fast refusal and again inside the transaction below,
+    // which is what actually closes the race with a concurrent reset.
+    if (jwtPayload.sv !== user.sessionVersion) {
+      const res = NextResponse.json({ error: 'Invalid or expired refresh token' }, { status: 401 })
+      clearAuthCookies(res)
+      return applySecurityHeaders(res)
+    }
+
+    const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_SECONDS * 1000)
+
+    // ── Rotation, conditional on the session not having been revoked ─────────
+    //
+    // The whole rotation is one transaction and every step is conditional, so a
+    // password reset running concurrently cannot be overtaken:
+    //
+    //   * deleteMany on the exact token returns 0 if the reset already removed
+    //     it — the rotation aborts instead of minting a replacement;
+    //   * `sessionVersion` is re-read *inside* the transaction, so a reset that
+    //     lands between the earlier read and this point is still caught. The
+    //     integer generation is the authority here, not any timestamp.
+    const rotated = await prisma.$transaction(async (tx) => {
+      // Consuming the presented row is the lock: if a reset already deleted it,
+      // or another refresh already rotated it, this removes nothing and the
+      // rotation aborts instead of minting a replacement.
+      const consumed = await tx.refreshToken.deleteMany({ where: { token: rawToken } })
+      if (consumed.count !== 1) return null
+
+      // Re-read the generation *inside* the transaction, so a reset landing
+      // between the earlier check and this point is still caught.
+      const fresh = await tx.user.findUnique({
+        where: { id: user.id },
+        select: { sessionVersion: true },
+      })
+      if (!fresh || fresh.sessionVersion !== jwtPayload.sv) return null
+
+      // The new pair carries the generation confirmed in this transaction.
+      const rotatedRefresh = generateRefreshToken({ userId: user.id, sv: fresh.sessionVersion })
+      await tx.refreshToken.create({
+        data: { token: rotatedRefresh, userId: user.id, expiresAt },
+      })
+      return { refreshToken: rotatedRefresh, sessionVersion: fresh.sessionVersion }
+    })
+
+    if (!rotated) {
+      const res = NextResponse.json({ error: 'Invalid or expired refresh token' }, { status: 401 })
+      clearAuthCookies(res)
+      return applySecurityHeaders(res)
+    }
+
     const accessToken = generateAccessToken({
       userId: user.id,
       workspaceId: user.workspaceId,
       email: user.email,
+      sv: rotated.sessionVersion,
     })
-    const newRefreshToken = generateRefreshToken({ userId: user.id })
-    const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_SECONDS * 1000)
-    await prisma.$transaction([
-      prisma.refreshToken.delete({ where: { token: rawToken } }),
-      prisma.refreshToken.create({ data: { token: newRefreshToken, userId: user.id, expiresAt } }),
-    ])
+    const newRefreshToken = rotated.refreshToken
 
     const cookieBase = {
       httpOnly: true,

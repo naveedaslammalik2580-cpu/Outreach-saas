@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
-import { getUserById, getRepliesPage } from '@/lib/db'
-import { Role } from '@/lib/db/types'
+import { getRepliesPage } from '@/lib/db'
+import { resolveActor, resolveTargetOwner } from '@/lib/server/authz'
+import { resolveBrandContext, scopedBrandIds } from '@/lib/server/brandAccess'
 import { successResponse, errorResponse } from '@/lib/api/response'
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
@@ -13,13 +14,25 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       const limit = Math.min(50, parseInt(searchParams.get('limit') ?? '20', 10))
       const skip = (page - 1) * limit
 
-      const user = await getUserById(ctx.userId)
-      if (!user) return errorResponse('User not found', 404)
-
-      // ADMIN sees the whole workspace; USER sees only their own leads
-      const ownerId = user.role === Role.ADMIN ? null : ctx.userId
-
-      const result = await getRepliesPage(ctx.workspaceId, ownerId, skip, limit)
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
+      const { actor } = resolved
+      const requestedOwner = searchParams.get('ownerId')
+      let ownerId = actor.isAdmin ? null : actor.userId
+      if (requestedOwner) {
+        const target = await resolveTargetOwner(actor, requestedOwner)
+        if ('error' in target) return target.error
+        ownerId = target.ownerId
+      }
+      const brandCtx = await resolveBrandContext(actor, request.url)
+      const result = await getRepliesPage(
+        actor.workspaceId,
+        scopedBrandIds(brandCtx),
+        ownerId,
+        skip,
+        limit,
+        searchParams.get('handled') === 'true',
+      )
       if (!result) return errorResponse('Failed to fetch replies', 500)
 
       return successResponse({

@@ -1,4 +1,5 @@
 import { API_ROUTES } from '@/lib/api/routes'
+import { clientFetch } from './http'
 import { setAccessToken, getAccessToken } from './api'
 
 export interface AuthUser {
@@ -24,7 +25,7 @@ export async function login(
   password: string,
 ): Promise<{ user: AuthUser | null; error: string | null }> {
   try {
-    const res = await fetch(API_ROUTES.auth.login, {
+    const res = await clientFetch(API_ROUTES.auth.login, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
@@ -42,7 +43,7 @@ export async function login(
 export async function logout(): Promise<void> {
   try {
     const token = getAccessToken()
-    await fetch(API_ROUTES.auth.logout, {
+    await clientFetch(API_ROUTES.auth.logout, {
       method: 'POST',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       credentials: 'include',
@@ -51,13 +52,12 @@ export async function logout(): Promise<void> {
     // ignore
   } finally {
     setAccessToken(null)
-    if (typeof window !== 'undefined') window.location.href = '/login'
   }
 }
 
 export async function refreshToken(): Promise<{ accessToken: string | null; error: string | null }> {
   try {
-    const res = await fetch(API_ROUTES.auth.refresh, {
+    const res = await clientFetch(API_ROUTES.auth.refresh, {
       method: 'POST',
       credentials: 'include',
     })
@@ -76,13 +76,13 @@ export async function getMe(): Promise<{ user: AuthUser | null; error: string | 
     const headers: Record<string, string> = {}
     if (token) headers['Authorization'] = `Bearer ${token}`
 
-    const res = await fetch(API_ROUTES.auth.me, {
+    const res = await clientFetch(API_ROUTES.auth.me, {
       headers,
       credentials: 'include',
     })
     if (!res.ok) {
       if (res.status === 401) {
-        const refreshed = await fetch(API_ROUTES.auth.refresh, {
+        const refreshed = await clientFetch(API_ROUTES.auth.refresh, {
           method: 'POST',
           credentials: 'include',
         })
@@ -107,7 +107,7 @@ export async function forgotPassword(
   email: string,
 ): Promise<{ message: string; resetUrl: string | null; error: string | null }> {
   try {
-    const res = await fetch(API_ROUTES.auth.forgotPassword, {
+    const res = await clientFetch(API_ROUTES.auth.forgotPassword, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email }),
@@ -126,7 +126,7 @@ export async function resetPassword(
   newPassword: string,
 ): Promise<{ message: string | null; error: string | null }> {
   try {
-    const res = await fetch(API_ROUTES.auth.resetPassword, {
+    const res = await clientFetch(API_ROUTES.auth.resetPassword, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token, newPassword }),
@@ -147,7 +147,7 @@ export async function register(
   workspaceName: string,
 ): Promise<{ user: AuthUser | null; error: string | null }> {
   try {
-    const res = await fetch(API_ROUTES.auth.register, {
+    const res = await clientFetch(API_ROUTES.auth.register, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, email, password, workspaceName }),

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
-import { getAllUsers, getUserByEmail, createUser } from '@/lib/db/users'
+import { getAllUsers, getUserByEmail, createMemberWithBrands } from '@/lib/db/users'
+import { memberBrandIds } from '@/lib/db/brands'
 import { getUserById } from '@/lib/db/users'
 import { createActivity } from '@/lib/db/activity'
 import { hashPassword } from '@/lib/auth/password'
@@ -25,6 +26,7 @@ const addMemberSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
   role: z.nativeEnum(Role).optional().default(Role.USER),
+  brandIds: z.array(z.string().min(1)).default([]),
 })
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
@@ -33,10 +35,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       const actor = await getUserById(ctx.userId)
       if (!actor || actor.role !== Role.ADMIN) return forbiddenResponse()
 
-      const users = await getAllUsers(ctx.workspaceId)
+      const users = await getAllUsers(actor.workspaceId)
       if (!users) return errorResponse('Failed to fetch members', 500)
 
-      return successResponse(users)
+      return successResponse(await Promise.all(users.map(async (user) => ({
+        ...user, brandIds: await memberBrandIds(actor.workspaceId, user.id),
+      }))))
     } catch {
       return errorResponse('Failed to fetch members', 500)
     }
@@ -55,19 +59,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid input')
       }
 
-      const { name, email, password, role } = parsed.data
+      const { name, email, password, role, brandIds } = parsed.data
+      if (new Set(brandIds).size !== brandIds.length) return errorResponse('Duplicate brand assignments')
+      if (role === Role.USER && !brandIds.length) return errorResponse('Select at least one active brand')
 
       const existing = await getUserByEmail(email)
       if (existing) return errorResponse('A user with that email already exists', 409)
 
       const passwordHash = await hashPassword(password)
-      const user = await createUser({
+      const user = await createMemberWithBrands({
         name,
         email,
         passwordHash,
         role,
-        workspaceId: ctx.workspaceId,
-      })
+        workspaceId: actor.workspaceId,
+      }, brandIds, actor.id)
       if (!user) return errorResponse('Failed to create member', 500)
 
       await createActivity({
@@ -78,7 +84,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       })
 
       return successResponse(user, 201)
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && /brand|Administrator/.test(error.message)) return errorResponse(error.message, 400)
       return errorResponse('Failed to create member', 500)
     }
   })(request)

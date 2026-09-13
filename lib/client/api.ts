@@ -1,4 +1,6 @@
+import { brandScopedPath, requestBrand } from './brands'
 import { API_ROUTES } from '@/lib/api/routes'
+import { clientFetch } from './http'
 
 export interface ApiResponse<T> {
   data: T | null
@@ -46,9 +48,23 @@ async function doRequest(
   path: string,
   body?: unknown,
 ): Promise<Response> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+  path = brandScopedPath(path)
+  const brandId = requestBrand()
+  if (method.toUpperCase() === 'POST' && brandId && brandId !== 'all' && brandId !== '__none__') {
+    const target = path.split('?')[0]
+    if (body instanceof FormData && target === '/api/leads/import/preview' && !body.has('brandId')) body.set('brandId', brandId)
+    else if (body && typeof body === 'object' && ['/api/leads', '/api/campaigns', '/api/templates', '/api/sender-accounts', '/api/batches', '/api/leads/import/context'].includes(target ?? '')) {
+      body = { brandId, ...body }
+    }
   }
+  // A FormData body must keep the browser's own multipart Content-Type, which
+  // carries the boundary. Forcing application/json here would make the server
+  // unable to parse an uploaded workbook at all.
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData
+
+  const headers: Record<string, string> = {}
+  if (!isFormData) headers['Content-Type'] = 'application/json'
+
   const token = _accessToken
   if (token) headers['Authorization'] = `Bearer ${token}`
 
@@ -58,17 +74,21 @@ async function doRequest(
     if (csrf) headers['x-csrf-token'] = csrf
   }
 
-  return fetch(path, {
+  return clientFetch(path, {
     method,
     headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: isFormData
+      ? (body as FormData)
+      : body !== undefined
+        ? JSON.stringify(body)
+        : undefined,
     credentials: 'include',
   })
 }
 
 async function attemptRefresh(): Promise<boolean> {
   try {
-    const res = await fetch(API_ROUTES.auth.refresh, {
+    const res = await clientFetch(API_ROUTES.auth.refresh, {
       method: 'POST',
       credentials: 'include',
     })

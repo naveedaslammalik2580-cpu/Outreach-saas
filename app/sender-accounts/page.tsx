@@ -15,10 +15,14 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import {
   listSenderAccounts,
   createSenderAccount,
+  updateSenderAccount,
   deleteSenderAccount,
   verifySenderAccount,
+  type SenderAccount,
 } from '@/lib/client/senderAccounts'
 import { useAuth } from '@/lib/context/auth-context'
+import { useBrands } from '@/lib/context/brand-context'
+import { BrandField } from '@/components/brands/BrandField'
 import toast from 'react-hot-toast'
 
 const warmupBadge = (status: string) => {
@@ -38,12 +42,13 @@ const COLUMNS: Column<Record<string, unknown>>[] = [
 ]
 
 interface AccountForm {
+  brandId: string
   email: string
   name: string
   dailyLimit: string
 }
 
-const emptyForm: AccountForm = { email: '', name: '', dailyLimit: '50' }
+const emptyForm: AccountForm = { brandId: '', email: '', name: '', dailyLimit: '50' }
 
 function validateField(name: string, value: string): string {
   if (!value.trim()) return 'Required'
@@ -52,13 +57,16 @@ function validateField(name: string, value: string): string {
 }
 
 export default function SenderAccountsPage() {
-  const { isAdmin } = useAuth()
+  const { user, isAdmin } = useAuth()
+  const { activeBrand } = useBrands()
   const [page, setPage] = useState(1)
   const [modalOpen, setModalOpen] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState<AccountForm>(emptyForm)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
   const [verifying, setVerifying] = useState<string | null>(null)
+  const [updating, setUpdating] = useState<string | null>(null)
   const [confirmState, setConfirmState] = useState<{ open: boolean; id: string | null; loading: boolean }>({
     open: false, id: null, loading: false,
   })
@@ -75,12 +83,31 @@ export default function SenderAccountsPage() {
     )
   }
 
-  const handleCreate = async () => {
+  const openCreate = () => {
+    setEditingId(null)
+    // Preselect whatever brand the top bar is filtered to, when that is a single
+    // active brand. On "All Brands" it stays empty and the person picks one.
+    const preset = activeBrand && activeBrand.status === 'ACTIVE' ? activeBrand.id : ''
+    setForm({ ...emptyForm, brandId: preset })
+    setFieldErrors({}); setModalOpen(true)
+  }
+
+  const openEdit = (account: SenderAccount) => {
+    setEditingId(account.id)
+    setForm({
+      brandId: account.brandId ?? '',
+      email: account.email, name: account.name, dailyLimit: String(account.dailyLimit),
+    })
+    setFieldErrors({}); setModalOpen(true)
+  }
+
+  const handleSave = async () => {
     const newErrors: Record<string, string> = {}
     ;(['email', 'name'] as const).forEach((f) => {
       const err = validateField(f, form[f])
       if (err) newErrors[f] = err
     })
+    if (!editingId && !form.brandId) newErrors.brandId = 'Select a brand.'
     if (Object.keys(newErrors).length > 0) {
       setFieldErrors(newErrors)
       toast.error('Please fix the errors below')
@@ -88,17 +115,25 @@ export default function SenderAccountsPage() {
     }
 
     setSaving(true)
-    const { error: err } = await createSenderAccount({
-      email: form.email,
-      name: form.name,
-      dailyLimit: form.dailyLimit ? parseInt(form.dailyLimit) : undefined,
-    })
+    const dailyLimit = form.dailyLimit ? parseInt(form.dailyLimit) : undefined
+    const { error: err } = editingId
+      ? await updateSenderAccount(editingId, { name: form.name, dailyLimit })
+      : await createSenderAccount({ brandId: form.brandId, email: form.email, name: form.name, dailyLimit })
     setSaving(false)
     if (err) { toast.error(err); return }
-    toast.success(`Sender account "${form.name}" added`)
+    toast.success(editingId ? 'Sender account updated' : `Sender account "${form.name}" added`)
     setModalOpen(false)
     setForm(emptyForm)
     setFieldErrors({})
+    void mutate()
+  }
+
+  const handleToggleActive = async (account: SenderAccount) => {
+    setUpdating(account.id)
+    const { error: err } = await updateSenderAccount(account.id, { isActive: !account.isActive })
+    setUpdating(null)
+    if (err) { toast.error(err); return }
+    toast.success(`Sender account ${account.isActive ? 'disabled' : 'enabled'}`)
     void mutate()
   }
 
@@ -107,8 +142,9 @@ export default function SenderAccountsPage() {
     const { data: result, error: err } = await verifySenderAccount(id)
     setVerifying(null)
     if (err) { toast.error(err); return }
-    if (result?.ok) toast.success(result.message ?? 'API providers are configured')
-    else toast.error(result?.message ?? 'API providers not configured')
+    if (result?.ok) toast.success(result.message ?? 'Sender verified')
+    else toast.error(result?.message ?? 'Sender verification failed')
+    void mutate()
   }
 
   const handleConfirmDelete = async () => {
@@ -130,7 +166,7 @@ export default function SenderAccountsPage() {
     return {
       id: a.id,
       email: <span className="text-accent font-mono text-xs">{a.email}</span>,
-      name: <span className="font-semibold text-[#f0f0f8]">{a.name}</span>,
+      name: <span className="font-semibold text-ink">{a.name}</span>,
       warmup: warmupBadge(a.warmupStatus),
       progress: (
         <div className="min-w-[120px]">
@@ -141,21 +177,27 @@ export default function SenderAccountsPage() {
           <div className="h-1.5 bg-bg3 rounded-full overflow-hidden">
             <div
               className="h-full rounded-full transition-all"
-              style={{ width: `${pct}%`, backgroundColor: pct >= 90 ? '#ef4444' : '#4f8ef7' }}
+              style={{ width: `${pct}%`, backgroundColor: pct >= 90 ? 'rgb(var(--color-danger))' : 'rgb(var(--color-accent))' }}
             />
           </div>
         </div>
       ),
       status: <Badge variant={a.isActive ? 'success' : 'neutral'} label={a.isActive ? 'Active' : 'Inactive'} />,
-      actions: isAdmin ? (
+      actions: isAdmin || a.ownerId === user?.id ? (
         <div className="flex gap-2 justify-end" onClick={(e) => e.stopPropagation()}>
-          <Button
-            variant="ghost"
-            size="sm"
-            loading={verifying === a.id}
-            onClick={() => void handleVerify(a.id)}
-          >
-            Check API
+          {isAdmin && (
+            <Button
+              variant="ghost"
+              size="sm"
+              loading={verifying === a.id}
+              onClick={() => void handleVerify(a.id)}
+            >
+              Verify (simulated)
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" onClick={() => openEdit(a)}>Edit</Button>
+          <Button variant="secondary" size="sm" loading={updating === a.id} onClick={() => void handleToggleActive(a)}>
+            {a.isActive ? 'Disable' : 'Enable'}
           </Button>
           <Button
             variant="danger"
@@ -182,13 +224,7 @@ export default function SenderAccountsPage() {
       <PageHeader
         title="Sender Accounts"
         subtitle={`${data?.data?.pagination?.total ?? 0} accounts`}
-        actions={
-          isAdmin ? (
-            <Button onClick={() => { setForm(emptyForm); setFieldErrors({}); setModalOpen(true) }}>
-              + Add Account
-            </Button>
-          ) : undefined
-        }
+        actions={<Button onClick={openCreate}>+ Add Sender Account</Button>}
       />
 
       {error && <p className="text-danger text-sm mb-4">Failed to load sender accounts.</p>}
@@ -198,7 +234,7 @@ export default function SenderAccountsPage() {
           icon="📧"
           title="No sender accounts"
           description="Add a sender identity to start sending outreach emails via Brevo and Resend."
-          action={isAdmin ? { label: '+ Add Account', onClick: () => { setForm(emptyForm); setFieldErrors({}); setModalOpen(true) } } : undefined}
+          action={{ label: 'Add Sender Account', onClick: openCreate }}
         />
       ) : (
         <Table
@@ -222,21 +258,33 @@ export default function SenderAccountsPage() {
       <Modal
         isOpen={modalOpen}
         onClose={() => { setModalOpen(false); setFieldErrors({}) }}
-        title="Add Sender Account"
+        title={editingId ? 'Edit Sender Account' : 'Add Sender Account'}
       >
         <div className="space-y-4">
+          <BrandField
+            noun="sender account"
+            value={form.brandId}
+            onChange={(brandId) => {
+              setForm((f) => ({ ...f, brandId }))
+              setFieldErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => k !== 'brandId')))
+            }}
+            error={fieldErrors.brandId}
+            disabled={Boolean(editingId)}
+          />
           <Input label="Display Name" required {...field('name')} />
-          <Input label="Sender Email" type="email" required {...field('email')} />
-          <Input label="Daily Limit" type="number" {...field('dailyLimit')} />
+          <Input label="Sender Email" type="email" required disabled={Boolean(editingId)} {...field('email')} />
+          <Input label="Daily Limit" type="number" min={1} max={1000} {...field('dailyLimit')} />
           <p className="text-xs text-muted leading-relaxed">
-            Emails send via Brevo (primary) with Resend as fallback. Make sure this email domain is verified in both providers.
+            {editingId
+              ? 'Emails send via Brevo (primary) with Resend as fallback. Make sure this email domain is verified in both providers.'
+              : 'The account is added disabled and cold, and sends nothing until you enable it. Adding it contacts no email provider.'}
           </p>
           <div className="flex gap-3 pt-2">
-            <Button variant="ghost" onClick={() => { setModalOpen(false); setFieldErrors({}) }} className="flex-1">
+            <Button variant="ghost" disabled={saving} onClick={() => { setModalOpen(false); setFieldErrors({}) }} className="flex-1">
               Cancel
             </Button>
-            <Button loading={saving} onClick={() => void handleCreate()} className="flex-1">
-              Add Account
+            <Button loading={saving} onClick={() => void handleSave()} className="flex-1">
+              {editingId ? 'Save Changes' : 'Add Account'}
             </Button>
           </div>
         </div>

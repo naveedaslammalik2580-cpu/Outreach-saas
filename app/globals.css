@@ -1,3 +1,42 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --overlay-modal-menu: 450;
+    --color-bg: 247 248 252;
+    --color-bg2: 255 255 255;
+    --color-bg3: 243 241 255;
+    --color-ink: 17 24 39;
+    --color-accent: 109 40 217;
+    --color-accent2: 91 33 182;
+    --color-gold: 244 180 30;
+    --color-muted: 71 85 105;
+    --color-success: 4 120 87;
+    --color-warning: 146 64 14;
+    --color-danger: 185 28 28;
+    --color-border: 226 232 240;
+    --color-border2: 148 163 184;
+  }
+  body { @apply bg-bg text-ink antialiased; }
+  input, select, textarea { color-scheme: light; }
+  input::placeholder, textarea::placeholder { color: rgb(var(--color-muted)); opacity: 1; }
+  button:disabled { cursor: not-allowed; }
+  ::selection { background: #ddd6fe; color: #111827; }
+}
+
+/* Brand navigation retains its own readable palette; portals use root tokens. */
+.brand-sidebar {
+  --color-bg2: 33 29 77;
+  --color-bg3: 53 48 113;
+  --color-ink: 242 241 250;
+  --color-muted: 203 199 230;
+  --color-border: 74 69 128;
+  --color-accent: 244 180 30;
+  --color-danger: 252 165 165;
+}
+
+/* After utilities so legacy outline-none never removes keyboard focus. */
+:focus-visible { outline: 2px solid rgb(var(--color-accent)); outline-offset: 3px; }

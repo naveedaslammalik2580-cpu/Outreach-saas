@@ -1,3 +1,8 @@
+import {
+  EMAIL_DELIVERY_DISABLED_MESSAGE,
+  isEmailDeliveryEnabled,
+} from '@/lib/safety/controls'
+
 export interface ProviderSendOptions {
   to: string
   from: string
@@ -5,6 +10,15 @@ export interface ProviderSendOptions {
   html: string
   text: string
   replyTo?: string
+  /**
+   * Stable key for one logical send.
+   *
+   * Only honoured by providers that actually implement idempotent requests.
+   * Resend does (see providers/resend.ts); Brevo's transactional API has no
+   * equivalent, so a Brevo send that ends uncertain must be reconciled through
+   * message lookup rather than resent. Never assume the two behave alike.
+   */
+  idempotencyKey?: string
 }
 
 export interface ProviderSendResult {
@@ -20,6 +34,10 @@ function getApiKey(): string {
 }
 
 export async function sendViaBrevo(opts: ProviderSendOptions): Promise<ProviderSendResult> {
+  if (!isEmailDeliveryEnabled()) {
+    return { success: false, error: EMAIL_DELIVERY_DISABLED_MESSAGE }
+  }
+
   try {
     const apiKey = getApiKey()
 

@@ -1,7 +1,9 @@
 'use client'
+import { useBrands } from '@/lib/context/brand-context'
 
-import { useState, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
+import type { Route } from 'next'
 import useSWR from 'swr'
 import { format } from 'date-fns'
 import { DashboardLayout } from '@/components/layout/DashboardLayout'
@@ -13,9 +15,11 @@ import { Table, type Column } from '@/components/ui/Table'
 import { Modal } from '@/components/ui/Modal'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { listLeads, createLead, deleteLead, markReplied, markHandled, type Lead } from '@/lib/client/leads'
-import { CsvImportModal } from '@/components/leads/CsvImportModal'
-import { SendEmailModal } from '@/components/leads/SendEmailModal'
+import { listLeads, createLead, updateLead, deleteLead, markReplied, markHandled, type Lead } from '@/lib/client/leads'
+import { XlsxImportModal } from '@/components/leads/import/XlsxImportModal'
+import { OneOffSendModal } from '@/components/leads/OneOffSendModal'
+import { AddToBatchModal } from '@/components/leads/AddToBatchModal'
+import { ActionMenu } from '@/components/ui/ActionMenu'
 import { Pagination } from '@/components/ui/Pagination'
 import toast from 'react-hot-toast'
 
@@ -53,14 +57,17 @@ function validateField(name: string, value: string): string {
 }
 
 export default function LeadsPage() {
+  const { activeBrand } = useBrands()
   const router = useRouter()
   const [search, setSearch] = useState('')
   const [stageFilter, setStageFilter] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [page, setPage] = useState(1)
   const [modalOpen, setModalOpen] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [sendModal, setSendModal] = useState<{ open: boolean; lead: Lead | null }>({ open: false, lead: null })
+  const [batchModal, setBatchModal] = useState<{ open: boolean; lead: Lead | null }>({ open: false, lead: null })
   const [form, setForm] = useState<NewLeadForm>(emptyForm)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
@@ -68,12 +75,28 @@ export default function LeadsPage() {
     open: false, id: null, loading: false,
   })
 
-  const debounce = useCallback((val: string) => {
-    setSearch(val)
-    setPage(1)
-    const t = setTimeout(() => setDebouncedSearch(val), 300)
-    return () => clearTimeout(t)
-  }, [])
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search), 300)
+    return () => window.clearTimeout(timer)
+  }, [search])
+
+  const openCreate = () => {
+    if (!activeBrand) { toast.error('Select an active brand before creating a lead'); return }
+    setEditingId(null)
+    setForm(emptyForm)
+    setFieldErrors({})
+    setModalOpen(true)
+  }
+
+  const openEdit = (lead: Lead) => {
+    setEditingId(lead.id)
+    setForm({
+      firstName: lead.firstName, lastName: lead.lastName, email: lead.email,
+      company: lead.company, phone: lead.phone ?? '', notes: lead.notes ?? '', stage: lead.stage,
+    })
+    setFieldErrors({})
+    setModalOpen(true)
+  }
 
   const { data, error, isLoading, mutate } = useSWR(
     ['leads', debouncedSearch, stageFilter, page],
@@ -108,9 +131,11 @@ export default function LeadsPage() {
       name: (
         <span className="flex items-center gap-2">
           {`${l.firstName} ${l.lastName}`}
+          {/* The stage column already shows REPLIED, so repeating it here would
+              be noise. What the list cannot show is that it still needs a human. */}
           {needsAttention && (
-            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-[rgba(16,185,129,0.15)] text-[#10b981] border border-[rgba(16,185,129,0.3)] uppercase tracking-wide">
-              Replied
+            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-[rgba(16,185,129,0.15)] text-success border border-[rgba(16,185,129,0.3)] uppercase tracking-wide">
+              Needs attention
             </span>
           )}
         </span>
@@ -120,38 +145,47 @@ export default function LeadsPage() {
       stage: stageBadge(l.stage),
       createdAt: format(new Date(l.createdAt), 'MMM d, yyyy'),
       actions: (
-        <div className="flex gap-1.5 justify-end flex-wrap" onClick={(e) => e.stopPropagation()}>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => setSendModal({ open: true, lead: l })}
-          >
-            Send Email
-          </Button>
-          {needsAttention ? (
+        <div className="flex gap-1.5 justify-end flex-wrap items-center" onClick={(e) => e.stopPropagation()}>
+          {/* Automated outreach is the main workflow, so it is the primary
+              button. A lead already enrolled links to its batch instead. */}
+          {l.activeBatchId ? (
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => void handleMarkHandled(l.id)}
+              onClick={() => router.push(`/batches/${l.activeBatchId}` as Route)}
             >
-              Mark Handled
+              View batch
             </Button>
           ) : (
             <Button
-              variant="ghost"
+              variant="primary"
               size="sm"
-              onClick={() => void handleMarkReplied(l.id)}
+              disabled={l.unsubscribed}
+              onClick={() => setBatchModal({ open: true, lead: l })}
             >
-              Replied?
+              Add to batch
             </Button>
           )}
-          <Button
-            variant="danger"
-            size="sm"
-            onClick={() => setConfirmState({ open: true, id: l.id, loading: false })}
-          >
-            Delete
-          </Button>
+          <ActionMenu
+            label={`More actions for ${l.firstName} ${l.lastName}`}
+            items={[
+              {
+                label: 'Send one-off email',
+                onSelect: () => setSendModal({ open: true, lead: l }),
+                disabled: l.unsubscribed,
+                hint: l.unsubscribed ? 'This lead has unsubscribed' : undefined,
+              },
+              { label: 'Edit lead', onSelect: () => openEdit(l) },
+              needsAttention
+                ? { label: 'Mark reply handled', onSelect: () => void handleMarkHandled(l.id) }
+                : { label: 'Record external reply', onSelect: () => void handleMarkReplied(l.id) },
+              {
+                label: 'Delete lead',
+                destructive: true,
+                onSelect: () => setConfirmState({ open: true, id: l.id, loading: false }),
+              },
+            ]}
+          />
         </div>
       ),
       _raw: l,
@@ -173,7 +207,7 @@ export default function LeadsPage() {
     }
 
     setSaving(true)
-    const { error: err } = await createLead({
+    const payload = {
       firstName: form.firstName,
       lastName: form.lastName,
       email: form.email,
@@ -181,10 +215,13 @@ export default function LeadsPage() {
       phone: form.phone || undefined,
       notes: form.notes || undefined,
       stage: form.stage,
-    })
+    }
+    const { error: err } = editingId
+      ? await updateLead(editingId, payload)
+      : await createLead(payload)
     setSaving(false)
     if (err) { toast.error(err); return }
-    toast.success('Lead created')
+    toast.success(editingId ? 'Lead updated' : 'Lead created')
     setModalOpen(false)
     setForm(emptyForm)
     setFieldErrors({})
@@ -219,8 +256,8 @@ export default function LeadsPage() {
         subtitle={`${data?.data?.pagination?.total ?? 0} total`}
         actions={
           <div className="flex gap-2">
-            <Button variant="ghost" onClick={() => setImportOpen(true)}>Import CSV</Button>
-            <Button onClick={() => { setForm(emptyForm); setFieldErrors({}); setModalOpen(true) }}>
+            <Button variant="ghost" onClick={() => activeBrand ? setImportOpen(true) : toast.error('Select an active brand before importing')}>Import Excel</Button>
+            <Button onClick={openCreate}>
               + New Lead
             </Button>
           </div>
@@ -231,13 +268,15 @@ export default function LeadsPage() {
         <input
           placeholder="Search name, email, company…"
           value={search}
-          onChange={(e) => debounce(e.target.value)}
-          className="flex-1 px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] placeholder-muted outline-none focus:border-accent min-h-[44px] md:min-h-0"
+          onChange={(e) => { setSearch(e.target.value); setPage(1) }}
+          aria-label="Search leads"
+          className="flex-1 px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink placeholder-muted outline-none focus:border-accent min-h-[44px] md:min-h-0"
         />
         <select
+          aria-label="Filter leads by stage"
           value={stageFilter}
           onChange={(e) => { setStageFilter(e.target.value); setPage(1) }}
-          className="px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent cursor-pointer min-h-[44px] md:min-h-0"
+          className="px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink outline-none focus:border-accent cursor-pointer min-h-[44px] md:min-h-0"
         >
           <option value="">All Stages</option>
           {STAGES.map((s) => <option key={s} value={s}>{s}</option>)}
@@ -251,7 +290,7 @@ export default function LeadsPage() {
           icon="👤"
           title="No leads yet"
           description="Add your first lead to start managing your pipeline."
-          action={{ label: '+ New Lead', onClick: () => { setForm(emptyForm); setFieldErrors({}); setModalOpen(true) } }}
+          action={{ label: '+ New Lead', onClick: openCreate }}
         />
       ) : (
         <Table
@@ -276,24 +315,34 @@ export default function LeadsPage() {
         />
       )}
 
-      <CsvImportModal
+      <XlsxImportModal
         isOpen={importOpen}
         onClose={() => setImportOpen(false)}
         onSuccess={() => void mutate()}
       />
 
+      {batchModal.lead && (
+        <AddToBatchModal
+          isOpen={batchModal.open}
+          onClose={() => setBatchModal({ open: false, lead: null })}
+          leadIds={[batchModal.lead.id]}
+          ownerId={batchModal.lead.ownerId}
+          onDone={(id) => { void mutate(); router.push(`/batches/${id}` as Route) }}
+        />
+      )}
       {sendModal.lead && (
-        <SendEmailModal
+        <OneOffSendModal
           isOpen={sendModal.open}
           onClose={() => setSendModal({ open: false, lead: null })}
           lead={sendModal.lead}
+          onSuccess={() => void mutate()}
         />
       )}
 
       <Modal
         isOpen={modalOpen}
         onClose={() => { setModalOpen(false); setFieldErrors({}) }}
-        title="New Lead"
+        title={editingId ? 'Edit Lead' : 'New Lead'}
       >
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
@@ -304,30 +353,32 @@ export default function LeadsPage() {
           <Input label="Company" required {...field('company')} />
           <Input label="Phone" type="tel" {...field('phone')} />
           <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-bold text-muted uppercase tracking-wider">Stage</label>
+            <label htmlFor="lead-stage" className="text-xs font-bold text-muted uppercase tracking-wider">Stage</label>
             <select
+              id="lead-stage"
               value={form.stage}
               onChange={(e) => setForm((f) => ({ ...f, stage: e.target.value }))}
-              className="w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent"
+              className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink outline-none focus:border-accent"
             >
               {STAGES.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
           </div>
           <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-bold text-muted uppercase tracking-wider">Notes</label>
+            <label htmlFor="lead-notes" className="text-xs font-bold text-muted uppercase tracking-wider">Notes</label>
             <textarea
+              id="lead-notes"
               value={form.notes}
               onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
               rows={3}
-              className="w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] placeholder-muted outline-none focus:border-accent resize-y"
+              className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink placeholder-muted outline-none focus:border-accent resize-y"
             />
           </div>
           <div className="flex gap-3 pt-2">
-            <Button variant="ghost" onClick={() => { setModalOpen(false); setFieldErrors({}) }} className="flex-1">
+            <Button variant="ghost" disabled={saving} onClick={() => { setModalOpen(false); setFieldErrors({}) }} className="flex-1">
               Cancel
             </Button>
             <Button loading={saving} onClick={() => void handleSubmit()} className="flex-1">
-              Create Lead
+              {editingId ? 'Save Changes' : 'Create Lead'}
             </Button>
           </div>
         </div>

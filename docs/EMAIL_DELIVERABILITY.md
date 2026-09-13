@@ -1,5 +1,9 @@
 # Email Deliverability Guide
 
+> **Reference material, not a status report.** Nothing in this guide has been
+> exercised: no email has ever been sent from this application, and no provider
+> has been contacted. Delivery remains disabled.
+
 This project sends outreach emails via **Brevo** (primary) and **Resend** (fallback).
 Both are HTTP-API providers that handle the transport layer — you do not configure SMTP.
 

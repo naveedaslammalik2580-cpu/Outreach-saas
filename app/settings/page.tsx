@@ -13,7 +13,10 @@ import { Table, type Column } from '@/components/ui/Table'
 import { Modal } from '@/components/ui/Modal'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { useBrands } from '@/lib/context/brand-context'
 import { useAuth } from '@/lib/context/auth-context'
+import { MemberSenderSelect } from '@/components/settings/MemberSenderSelect'
+import { listSenderAccounts } from '@/lib/client/senderAccounts'
 import {
   getWorkspace,
   updateWorkspace,
@@ -30,6 +33,7 @@ const MEMBER_COLUMNS: Column<Record<string, unknown>>[] = [
   { key: 'name', header: 'Name' },
   { key: 'email', header: 'Email' },
   { key: 'role', header: 'Role' },
+  { key: 'defaultSender', header: 'Default sender' },
   { key: 'joined', header: 'Joined' },
   { key: 'actions', header: '' },
 ]
@@ -38,10 +42,11 @@ interface AddMemberForm {
   name: string
   email: string
   password: string
+  brandIds: string[]
   role: 'USER' | 'ADMIN'
 }
 
-const emptyForm: AddMemberForm = { name: '', email: '', password: '', role: 'USER' }
+const emptyForm: AddMemberForm = { name: '', email: '', password: '', role: 'USER', brandIds: [] }
 
 function validateField(name: string, value: string): string {
   if (!value.trim()) return 'Required'
@@ -52,6 +57,7 @@ function validateField(name: string, value: string): string {
 
 export default function SettingsPage() {
   const router = useRouter()
+  const { brands } = useBrands()
   const { user, loading, isAdmin } = useAuth()
   const [activeTab, setActiveTab] = useState<Tab>('workspace')
   const [workspaceName, setWorkspaceName] = useState('')
@@ -65,7 +71,14 @@ export default function SettingsPage() {
     open: boolean; id: string | null; name: string; loading: boolean
   }>({ open: false, id: null, name: '', loading: false })
 
-  const { data: workspaceData, mutate: mutateWorkspace } = useSWR('workspace', getWorkspace)
+  const { data: workspaceData, error: workspaceError, isLoading: workspaceLoading, mutate: mutateWorkspace } = useSWR('workspace', getWorkspace)
+  // Admins assign from every sender in the workspace.
+  const { data: sendersData, mutate: mutateSenders } = useSWR(
+    activeTab === 'members' && isAdmin ? 'settings-senders' : null,
+    () => listSenderAccounts(1, 100),
+  )
+  const senderAccounts = sendersData?.data?.items ?? []
+
   const { data: membersData, isLoading: membersLoading, mutate: mutateMembers } = useSWR(
     activeTab === 'members' ? 'workspace/members' : null,
     getMembers,
@@ -118,6 +131,7 @@ export default function SettingsPage() {
     }
 
     setAddingMember(true)
+    if (form.role === 'USER' && !form.brandIds.length) { setAddingMember(false); toast.error('Select at least one active brand'); return }
     const { error } = await inviteMember(form)
     setAddingMember(false)
     if (error) { setFieldErrors({ _form: error }); return }
@@ -144,9 +158,23 @@ export default function SettingsPage() {
 
   const memberRows = (membersData?.data ?? []).map((m: WorkspaceMember) => ({
     id: m.id,
-    name: <span className="font-semibold text-[#f0f0f8]">{m.name}</span>,
+    name: <span className="font-semibold text-ink">{m.name}</span>,
     email: <span className="text-muted font-mono text-xs">{m.email}</span>,
     role: <Badge variant={m.role === 'ADMIN' ? 'warning' : 'info'} label={m.role} />,
+    defaultSender: (
+      <div onClick={(e) => e.stopPropagation()}>
+        <MemberSenderSelect
+          memberId={m.id}
+          memberName={m.name}
+          current={m.defaultSenderAccountId}
+          senders={senderAccounts}
+          onChanged={() => {
+            void mutateMembers()
+            void mutateSenders()
+          }}
+        />
+      </div>
+    ),
     joined: format(new Date(m.createdAt), 'MMM d, yyyy'),
     actions: m.id === user?.id ? (
       <span className="text-xs text-muted px-4">You</span>
@@ -178,15 +206,17 @@ export default function SettingsPage() {
     <DashboardLayout title="Settings">
       <PageHeader title="Settings" subtitle="Manage your workspace and team" />
 
-      <div className="flex gap-1 mb-6 border-b border-[rgba(255,255,255,0.07)]">
+      <div role="tablist" aria-label="Settings sections" className="flex gap-1 mb-6 border-b border-border">
         {(['workspace', 'members'] as Tab[]).map((tab) => (
           <button
             key={tab}
+            role="tab"
+            aria-selected={activeTab === tab}
             onClick={() => setActiveTab(tab)}
             className={`px-4 py-2.5 text-sm font-medium capitalize transition-colors border-b-2 -mb-px ${
               activeTab === tab
                 ? 'border-accent text-accent'
-                : 'border-transparent text-muted hover:text-[#f0f0f8]'
+                : 'border-transparent text-muted hover:text-ink'
             }`}
           >
             {tab === 'workspace' ? 'Workspace' : 'Members'}
@@ -196,19 +226,23 @@ export default function SettingsPage() {
 
       {activeTab === 'workspace' && (
         <div className="max-w-lg space-y-5">
+          {workspaceError && <p role="alert" className="text-sm text-danger">Failed to load workspace settings.</p>}
           <Input
             label="Workspace Name"
             required
             value={workspaceName}
             onChange={(v) => setWorkspaceName(v)}
+            disabled={workspaceLoading}
           />
 
           <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-bold text-muted uppercase tracking-wider">Email Provider</label>
+            <label htmlFor="email-provider" className="text-xs font-bold text-muted uppercase tracking-wider">Email Provider</label>
             <select
+              id="email-provider"
               value={emailProvider}
+              disabled={workspaceLoading}
               onChange={(e) => setEmailProvider(e.target.value as 'auto' | 'brevo' | 'resend')}
-              className="w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent"
+              className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink outline-none focus:border-accent"
             >
               <option value="auto">Auto (Brevo → Resend fallback)</option>
               <option value="brevo">Brevo only</option>
@@ -230,7 +264,7 @@ export default function SettingsPage() {
 
               <div className="flex flex-col gap-1.5">
                 <span className="text-[11px] font-bold text-muted uppercase tracking-wider">Created</span>
-                <span className="text-sm text-[#f0f0f8]">
+                <span className="text-sm text-ink">
                   {format(new Date(workspace.createdAt), 'MMMM d, yyyy')}
                 </span>
               </div>
@@ -238,7 +272,7 @@ export default function SettingsPage() {
           )}
 
           <div className="pt-2">
-            <Button loading={saving} onClick={() => void handleSaveWorkspace()}>
+            <Button loading={saving} disabled={workspaceLoading || !workspace} onClick={() => void handleSaveWorkspace()}>
               Save Changes
             </Button>
           </div>
@@ -318,13 +352,19 @@ export default function SettingsPage() {
             <select
               value={form.role}
               onChange={(e) => setForm((f) => ({ ...f, role: e.target.value as 'USER' | 'ADMIN' }))}
-              className="w-full px-3 py-2.5 rounded-lg text-sm bg-[#18181f] border border-[rgba(255,255,255,0.07)] text-[#f0f0f8] outline-none focus:border-accent"
+              className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink outline-none focus:border-accent"
             >
               <option value="USER">User</option>
               <option value="ADMIN">Admin</option>
             </select>
           </div>
 
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-semibold">Brand assignments{form.role === 'USER' ? ' (required)' : ''}</legend>
+            {brands.filter(b => b.status === 'ACTIVE').map(brand => <label key={brand.id} className="flex gap-2 text-sm">
+              <input type="checkbox" checked={form.brandIds.includes(brand.id)} onChange={event => setForm(previous => ({ ...previous, brandIds: event.target.checked ? [...previous.brandIds, brand.id] : previous.brandIds.filter(id => id !== brand.id) }))} />{brand.name}
+            </label>)}
+          </fieldset>
           {fieldErrors._form && <p className="text-sm text-danger">{fieldErrors._form}</p>}
 
           <div className="flex gap-3 pt-2">

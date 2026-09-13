@@ -1,5 +1,14 @@
+import { assertSafeDatabaseRoles } from './databaseRoles'
+
 export function validateEnv(): void {
   const prod = process.env.NODE_ENV === 'production'
+
+  // Which role each connection authenticates as is checked before the missing
+  // -variable list below, because connecting as the schema owner is worse than
+  // a missing variable: it starts successfully and silently disables every RLS
+  // policy. Fatal in production, a warning elsewhere. Names variables, never
+  // values.
+  assertSafeDatabaseRoles({ strict: prod })
 
   // Unconditionally required — absence breaks a core prod flow:
   //   DATABASE_URL       → Prisma refuses to connect
@@ -20,12 +29,25 @@ export function validateEnv(): void {
     'RESEND_WEBHOOK_SECRET',
     'BREVO_API_KEY',
     'INBOUND_EMAIL_ADDRESS',
-    // M-09: ENCRYPTION_KEY is required by lib/security/encryption.ts — absence
-    // causes AES-256-GCM encrypt/decrypt to throw at runtime.
-    'ENCRYPTION_KEY',
   ]
 
   const missing: string[] = required.filter((v) => !process.env[v])
+
+  // ENCRYPTION_KEY is deliberately NOT in the list above.
+  //
+  // `lib/security/encryption.ts` implements AES-256-GCM and reads the key, but
+  // the Phase 8 audit found no code path that calls `encrypt`, `decrypt` or
+  // `isEncrypted`. Requiring the variable was therefore blocking production
+  // startup for a capability nothing currently uses.
+  //
+  // The module is kept — it is a correct primitive, and encrypting stored
+  // sender credentials is a plausible near-term need — so the key is still
+  // validated when present, and this becomes a hard requirement the moment
+  // anything imports the module. To wire it up, move it into `required`.
+  const encryptionKey = process.env.ENCRYPTION_KEY
+  if (encryptionKey && encryptionKey.length !== 64) {
+    missing.push('ENCRYPTION_KEY (set, but must be a 64-character hex string — 32 bytes)')
+  }
 
   // Conditional: if Brevo is configured as a campaign provider its webhook secret is also required
   // (verifyBrevoSignature() rejects all webhook events in prod without it)

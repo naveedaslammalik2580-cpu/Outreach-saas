@@ -11,14 +11,18 @@ const NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard', icon: '⊞' },
   { href: '/leads', label: 'Leads', icon: '👤' },
   { href: '/replies', label: 'Replies', icon: '💬' },
+  { href: '/batches', label: 'Batches', icon: '🗂' },
   { href: '/campaigns', label: 'Campaigns', icon: '📨' },
   { href: '/followups', label: 'Follow-ups', icon: '🔔' },
   { href: '/templates', label: 'Templates', icon: '📝' },
   { href: '/sender-accounts', label: 'Sender Accounts', icon: '📧' },
   { href: '/activity', label: 'Activity', icon: '📋' },
+  { href: '/notifications', label: 'Notifications', icon: '🔔' },
 ]
 
 const ADMIN_ITEMS = [
+  { href: '/brands', label: 'Brands', icon: 'B' },
+  { href: '/team-performance', label: 'Team Performance', icon: '📊' },
   { href: '/emails', label: 'Email Logs', icon: '📬' },
   { href: '/settings', label: 'Settings', icon: '⚙' },
 ]
@@ -44,6 +48,15 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
     return () => { document.body.style.overflow = '' }
   }, [isOpen])
 
+  useEffect(() => {
+    if (!isOpen) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', closeOnEscape)
+    return () => document.removeEventListener('keydown', closeOnEscape)
+  }, [isOpen, onClose])
+
   return (
     <>
       {/* Backdrop — mobile only, fades in/out */}
@@ -60,9 +73,10 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
 
       {/* Sidebar panel */}
       <aside
+        id="dashboard-sidebar"
         className={`
           fixed top-0 left-0 h-full w-[220px] z-50
-          bg-bg2 border-r border-[#353071]
+          brand-sidebar bg-bg2 border-r border-border
           flex flex-col
           transition-transform duration-200 ease-in-out
           md:translate-x-0
@@ -70,9 +84,13 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
         `}
         aria-label="Sidebar"
       >
-        <div className="px-6 py-7 border-b border-[#353071]">
-          <span className="text-lg font-extrabold tracking-tight text-[#F2F1FA]">
-            iSkill<span className="text-accent">Spot</span>
+        <div className="px-6 py-7 border-b border-border">
+          {/* The product wordmark, identical to the marketing header in
+              `app/page.tsx`. It is the application's name, not the tenant's —
+              the workspace and brand are shown by the brand selector in the top
+              bar. */}
+          <span className="text-lg font-extrabold tracking-tight text-ink">
+            out<span className="text-accent">reach</span>
           </span>
         </div>
 
@@ -87,14 +105,15 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
             return (
               <Link
                 key={item.href}
+                aria-current={active ? 'page' : undefined}
                 href={item.href as Route}
                 onClick={onClose}
                 className={`
                   flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] font-medium
                   min-h-[44px] transition-all duration-150
                   ${active
-                    ? 'bg-accent/10 text-accent'
-                    : 'text-muted hover:bg-bg3 hover:text-[#F2F1FA]'
+                    ? 'bg-accent/10 text-accent font-bold ring-1 ring-accent/40'
+                    : 'text-muted hover:bg-bg3 hover:text-ink'
                   }
                 `}
               >
@@ -106,10 +125,10 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
           })}
         </nav>
 
-        <div className="px-5 py-4 border-t border-[#353071]">
+        <div className="px-5 py-4 border-t border-border">
           {user && (
             <div className="mb-3">
-              <p className="text-[12px] font-semibold text-[#F2F1FA] truncate">{user.name}</p>
+              <p className="text-[12px] font-semibold text-ink truncate">{user.name}</p>
               <p className="text-[11px] text-muted font-mono truncate">{user.email}</p>
             </div>
           )}

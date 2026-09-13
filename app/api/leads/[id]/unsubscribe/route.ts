@@ -1,3 +1,5 @@
+import { resolveActor } from '@/lib/server/authz'
+import { requireBrandRecordAccess } from '@/lib/server/brandAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
@@ -11,9 +13,11 @@ export async function POST(
 ): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
       const existing = await getLeadById(params.id)
       if (!existing) return notFoundResponse('Lead')
-      if (existing.workspaceId !== ctx.workspaceId) return forbiddenResponse()
+      if (!(await requireBrandRecordAccess(resolved.actor, existing, 'Lead')).ok) return notFoundResponse('Lead')
       const user = await getUserById(ctx.userId)
       if (!user) return errorResponse('User not found', 404)
       if (user.role === Role.USER && existing.ownerId !== ctx.userId) return forbiddenResponse()

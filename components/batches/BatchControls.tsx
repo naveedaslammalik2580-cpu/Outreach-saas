@@ -1,0 +1,239 @@
+'use client'
+
+/**
+ * Lifecycle controls for an approved batch: pause, resume, cancel, the manual
+ * sender change required after the daily threshold, and the simulated send.
+ *
+ * The sender is never rotated automatically — the user must pick one of the
+ * senders assigned to them, or wait for the daily reset.
+ */
+import { useCallback, useState } from 'react'
+import useSWR from 'swr'
+import toast from 'react-hot-toast'
+import { Button } from '@/components/ui/Button'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import {
+  cancelBatch,
+  changeBatchSender,
+  pauseBatch,
+  resumeBatch,
+  simulateBatchSend,
+  type BatchView,
+} from '@/lib/client/batches'
+import { getMemberSenders } from '@/lib/client/workspace'
+import { PAUSABLE_BATCH_STATES, TERMINAL_BATCH_STATES } from '@/lib/workflow/types'
+
+const SELECT_STYLE: React.CSSProperties = {
+  background: 'rgb(var(--color-bg2))',
+  border: '1px solid rgb(var(--color-border))',
+  color: 'rgb(var(--color-ink))',
+  borderRadius: '0.5rem',
+  padding: '0.45rem 0.6rem',
+  fontSize: '12px',
+  width: '100%',
+  cursor: 'pointer',
+}
+
+export function BatchControls({
+  batch,
+  onUpdated,
+}: {
+  batch: BatchView
+  onUpdated: () => void
+}) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const [confirmCancel, setConfirmCancel] = useState(false)
+  const [newSenderId, setNewSenderId] = useState('')
+
+  const needsSenderChange = batch.state === 'PAUSED_SENDER_CHANGE_REQUIRED'
+
+  const { data: sendersRes } = useSWR(`controls-senders-${batch.ownerId}`, () =>
+    getMemberSenders(batch.ownerId),
+  )
+  const senders = sendersRes?.data ?? []
+  // Only senders below the daily threshold are usable right now.
+  const available = senders.filter((s) => s.isActive && s.id !== batch.senderAccountId)
+
+  const run = useCallback(
+    async (key: string, fn: () => Promise<{ error: string | null }>, success: string) => {
+      setBusy(key)
+      const { error } = await fn()
+      setBusy(null)
+      if (error) {
+        toast.error(error)
+        return
+      }
+      toast.success(success)
+      onUpdated()
+    },
+    [onUpdated],
+  )
+
+  const terminal = TERMINAL_BATCH_STATES.includes(batch.state)
+
+  return (
+    <div className="rounded-xl border border-border bg-bg2 p-4 space-y-4">
+      <div>
+        <h2 className="text-[13px] font-bold text-ink">Sending controls</h2>
+        <p className="text-[11px] text-muted mt-1 leading-relaxed">
+          {batch.stateDescription}
+        </p>
+      </div>
+
+      {/* Daily sender usage */}
+      {batch.senderAccountId && (
+        <div className="rounded-lg border border-border p-3">
+          <div className="flex items-center justify-between text-[11px] mb-1.5">
+            <span className="text-muted">
+              {batch.senderName ?? 'Sender'} · today
+            </span>
+            <span
+              className={
+                batch.dailySuccessCount >= batch.dailyThreshold
+                  ? 'text-danger font-semibold'
+                  : 'text-ink'
+              }
+            >
+              {batch.dailySuccessCount} / {batch.dailyThreshold}
+            </span>
+          </div>
+          <div
+            className="h-1.5 rounded-full overflow-hidden"
+            style={{ background: 'rgb(var(--color-border))' }}
+            role="progressbar"
+            aria-valuenow={batch.dailySuccessCount}
+            aria-valuemin={0}
+            aria-valuemax={batch.dailyThreshold}
+            aria-label="Successful sends from this sender today"
+          >
+            <div
+              style={{
+                width: `${Math.min(100, (batch.dailySuccessCount / batch.dailyThreshold) * 100)}%`,
+                height: '100%',
+                background:
+                  batch.dailySuccessCount >= batch.dailyThreshold ? 'rgb(var(--color-danger))' : 'rgb(var(--color-accent))',
+              }}
+            />
+          </div>
+          <p className="text-[10px] text-muted mt-1.5">
+            Only emails the provider accepted are counted. Failed, bounced,
+            skipped and unsubscribed recipients are not.
+          </p>
+        </div>
+      )}
+
+      {/* Manual sender change */}
+      {needsSenderChange && (
+        <div
+          className="rounded-lg p-3 space-y-2"
+          style={{
+            background: 'rgba(245,158,11,0.08)',
+            border: '1px solid rgba(245,158,11,0.28)',
+          }}
+        >
+          <p className="text-[12px] font-semibold text-warning">
+            Manual sender change required
+          </p>
+          <p className="text-[11px] text-muted leading-relaxed">
+            This batch paused after {batch.dailyThreshold} successful sends from{' '}
+            {batch.senderName}. Choose another sender assigned to you, or leave it
+            paused until the daily reset. Senders are never switched automatically.
+          </p>
+
+          {available.length === 0 ? (
+            <p className="text-[11px] text-muted">
+              You have no other active sender available. Wait for the daily reset,
+              or ask an admin to assign another sender.
+            </p>
+          ) : (
+            <div className="flex flex-col sm:flex-row gap-2">
+              <select
+                aria-label="New sender account"
+                value={newSenderId}
+                onChange={(e) => setNewSenderId(e.target.value)}
+                style={SELECT_STYLE}
+              >
+                <option value="">— Select a sender —</option>
+                {available.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.email})
+                  </option>
+                ))}
+              </select>
+              <Button
+                onClick={() =>
+                  void run(
+                    'sender',
+                    () => changeBatchSender(batch.id, newSenderId),
+                    'Sender changed — batch resumed',
+                  )
+                }
+                loading={busy === 'sender'}
+                disabled={!newSenderId}
+              >
+                Switch sender
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Lifecycle actions */}
+      <div className="flex flex-wrap gap-2">
+        {PAUSABLE_BATCH_STATES.includes(batch.state) && (
+          <Button
+            variant="secondary"
+            onClick={() => void run('pause', () => pauseBatch(batch.id), 'Batch paused')}
+            loading={busy === 'pause'}
+          >
+            Pause
+          </Button>
+        )}
+
+        {(batch.state === 'PAUSED_BY_USER' || needsSenderChange) && (
+          <Button
+            variant="secondary"
+            onClick={() => void run('resume', () => resumeBatch(batch.id), 'Batch resumed')}
+            loading={busy === 'resume'}
+          >
+            Resume
+          </Button>
+        )}
+
+        {(batch.state === 'SCHEDULED' || batch.state === 'SENDING') && (
+          <Button
+            onClick={() =>
+              void run('send', () => simulateBatchSend(batch.id), 'Simulated send advanced')
+            }
+            loading={busy === 'send'}
+          >
+            Run simulated send
+          </Button>
+        )}
+
+        {!terminal && (
+          <Button variant="danger" onClick={() => setConfirmCancel(true)}>
+            Cancel batch
+          </Button>
+        )}
+      </div>
+
+      <p className="text-[10px] text-muted">
+        Simulated sending is mock-mode only: no provider is contacted, no email
+        leaves the app and no scheduler or cron job is started.
+      </p>
+
+      <ConfirmDialog
+        isOpen={confirmCancel}
+        onClose={() => setConfirmCancel(false)}
+        onConfirm={() => {
+          setConfirmCancel(false)
+          void run('cancel', () => cancelBatch(batch.id), 'Batch cancelled')
+        }}
+        title="Cancel this batch?"
+        message="Remaining recipients will not be contacted. This cannot be undone."
+        confirmLabel="Cancel batch"
+      />
+    </div>
+  )
+}

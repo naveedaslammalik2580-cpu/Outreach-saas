@@ -15,11 +15,11 @@ import type { UserMetrics, AdminMetrics } from '@/lib/db/types'
 
 // Stage colors — brand-aware but semantically distinct
 const STAGE_COLORS: Record<string, string> = {
-  NEW: '#F4B41E',
-  CONTACTED: '#60A5FA',
-  REPLIED: '#34D399',
-  MEETING: '#A78BFA',
-  CLOSED: '#A9A4CE',
+  NEW: 'rgb(var(--color-gold))',
+  CONTACTED: 'rgb(var(--color-accent))',
+  REPLIED: 'rgb(var(--color-success))',
+  MEETING: 'rgb(var(--color-accent))',
+  CLOSED: 'rgb(var(--color-muted))',
 }
 
 function MetricsContent({ metrics, isAdmin, adminMetrics }: {
@@ -35,30 +35,30 @@ function MetricsContent({ metrics, isAdmin, adminMetrics }: {
       {/* KPI cards — all 7 cards, clickable */}
       <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
         <Link href="/leads" className="block">
-          <StatCard label="Total Leads" value={metrics.totalLeads} accentColor="#F4B41E" />
+          <StatCard label="Total Leads" value={metrics.totalLeads} accentColor="rgb(var(--color-gold))" />
         </Link>
         <Link href="/campaigns" className="block">
-          <StatCard label="Emails Sent" value={metrics.totalEmailsSent} accentColor="#F4B41E" />
+          <StatCard label="Emails Sent" value={metrics.totalEmailsSent} accentColor="rgb(var(--color-gold))" />
         </Link>
-        <StatCard label="Open Rate" value={`${metrics.openRate.toFixed(1)}%`} accentColor="#34D399" />
-        <StatCard label="Reply Rate" value={`${metrics.replyRate.toFixed(1)}%`} accentColor="#34D399" />
-        <StatCard label="Click Rate" value={`${metrics.clickRate.toFixed(1)}%`} accentColor="#FFC633" />
+        <StatCard label="Open Rate" value={`${metrics.openRate.toFixed(1)}%`} accentColor="rgb(var(--color-success))" />
+        <StatCard label="Reply Rate" value={`${metrics.replyRate.toFixed(1)}%`} accentColor="rgb(var(--color-success))" />
+        <StatCard label="Click Rate" value={`${metrics.clickRate.toFixed(1)}%`} accentColor="rgb(var(--color-gold))" />
         <Link href="/followups" className="block">
-          <StatCard label="Follow-ups Due" value={metrics.followUpsDue ?? 0} accentColor="#F4B41E" />
+          <StatCard label="Follow-ups Due" value={metrics.followUpsDue ?? 0} accentColor="rgb(var(--color-gold))" />
         </Link>
         <Link href="/followups" className="block">
           <StatCard
             label="Follow-ups Overdue"
             value={metrics.followUpsOverdue ?? 0}
-            accentColor="#F87171"
+            accentColor="rgb(var(--color-danger))"
             trend={(metrics.followUpsOverdue ?? 0) > 0 ? 'down' : 'neutral'}
           />
         </Link>
       </div>
 
       {/* Leads by Stage */}
-      <div className="bg-bg2 border border-[#353071] rounded-card p-6">
-        <h2 className="text-base font-bold tracking-tight text-[#F2F1FA] mb-5">Leads by Stage</h2>
+      <div className="bg-bg2 border border-border rounded-card p-6">
+        <h2 className="text-base font-bold tracking-tight text-ink mb-5">Leads by Stage</h2>
         {totalLeads === 0 ? (
           <p className="text-sm text-muted py-4 text-center">
             No leads yet — add or import your first lead to see pipeline data.
@@ -67,12 +67,12 @@ function MetricsContent({ metrics, isAdmin, adminMetrics }: {
           <div className="space-y-4">
             {leadsPerStage.map(([stage, count]) => {
               const pct = totalLeads > 0 ? (count / totalLeads) * 100 : 0
-              const color = STAGE_COLORS[stage] ?? '#A9A4CE'
+              const color = STAGE_COLORS[stage] ?? 'rgb(var(--color-muted))'
               return (
                 <div key={stage}>
                   <div className="flex justify-between text-[12px] mb-1.5">
                     <span className="text-muted uppercase tracking-wider font-mono">{stage}</span>
-                    <span className="font-mono text-[#F2F1FA]">{count}</span>
+                    <span className="font-mono text-ink">{count}</span>
                   </div>
                   <div className="h-1.5 rounded-full bg-bg3 overflow-hidden">
                     <div
@@ -89,11 +89,11 @@ function MetricsContent({ metrics, isAdmin, adminMetrics }: {
 
       {/* Admin section */}
       {isAdmin && adminMetrics && (
-        <div className="bg-bg2 border border-[#353071] rounded-card p-6">
-          <h2 className="text-base font-bold tracking-tight text-[#F2F1FA] mb-5">Workspace (Admin)</h2>
+        <div className="bg-bg2 border border-border rounded-card p-6">
+          <h2 className="text-base font-bold tracking-tight text-ink mb-5">Workspace (Admin)</h2>
           <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
-            <StatCard label="Total Users" value={adminMetrics.totalUsers} accentColor="#F4B41E" />
-            <StatCard label="Bounce Rate" value={`${adminMetrics.bounceRate.toFixed(1)}%`} accentColor="#F87171" />
+            <StatCard label="Total Users" value={adminMetrics.totalUsers ?? 0} accentColor="rgb(var(--color-gold))" />
+            <StatCard label="Bounce Rate" value={`${(adminMetrics.bounceRate ?? 0).toFixed(1)}%`} accentColor="rgb(var(--color-danger))" />
             <StatCard
               label="Top Performer"
               value={adminMetrics.topPerformer?.name ?? '—'}
@@ -102,7 +102,7 @@ function MetricsContent({ metrics, isAdmin, adminMetrics }: {
                   ? `${adminMetrics.topPerformer.emailCount} email${adminMetrics.topPerformer.emailCount === 1 ? '' : 's'}`
                   : undefined
               }
-              accentColor="#34D399"
+              accentColor="rgb(var(--color-success))"
             />
           </div>
         </div>
@@ -140,14 +140,14 @@ export default function DashboardPage() {
         <div className="flex items-start justify-between gap-3 mb-4 px-4 py-3 bg-[rgba(244,180,30,0.1)] border border-[rgba(244,180,30,0.25)] rounded-lg text-sm text-accent">
           <span>
             Please verify your email address. Check your inbox for the verify link, or visit{' '}
-            <Link href="/verify-email" className="underline hover:text-[#F2F1FA]">
+            <Link href="/verify-email" className="underline hover:text-ink">
               /verify-email
             </Link>
             .
           </span>
           <button
             onClick={() => setBannerDismissed(true)}
-            className="shrink-0 text-accent hover:text-[#F2F1FA] text-lg leading-none"
+            className="shrink-0 text-accent hover:text-ink text-lg leading-none"
             aria-label="Dismiss"
           >
             ×

@@ -1,0 +1,607 @@
+'use client'
+
+/**
+ * Review wizard for an automation batch.
+ *
+ * Steps: leads → template → edit copy → personalization preview → sender →
+ * schedule → summary. Nothing is approved or scheduled until the explicit
+ * "Approve and schedule" action on the final step.
+ *
+ * Editing subject/body here changes the batch's own copy; the source template
+ * is never modified.
+ */
+import { useCallback, useMemo, useState } from 'react'
+import useSWR from 'swr'
+import toast from 'react-hot-toast'
+import { Button } from '@/components/ui/Button'
+import { Spinner } from '@/components/ui/Spinner'
+import { listTemplates } from '@/lib/client/templates'
+import {
+  listBatchRecipients,
+  updateBatch,
+  approveBatch,
+  saveBatchSteps,
+  type BatchView,
+  type SequenceStepInput,
+} from '@/lib/client/batches'
+import { getMemberSenders } from '@/lib/client/workspace'
+import { renderEmailTemplate } from '@/lib/email/renderTemplate'
+import { MAX_SEQUENCE_STEPS } from '@/lib/workflow/sequence'
+import { PERSONALIZATION_PREVIEW_COUNT } from '@/lib/workflow/constants'
+
+const STEPS = ['Leads', 'Template', 'Sequence', 'Preview', 'Sender', 'Schedule', 'Summary'] as const
+type StepIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6
+
+const FIELD_STYLE: React.CSSProperties = {
+  background: 'rgb(var(--color-bg2))',
+  border: '1px solid rgb(var(--color-border))',
+  color: 'rgb(var(--color-ink))',
+  borderRadius: '0.5rem',
+  padding: '0.5rem 0.7rem',
+  fontSize: '13px',
+  width: '100%',
+}
+
+interface BatchReviewWizardProps {
+  batch: BatchView
+  onUpdated: () => void
+}
+
+export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) {
+  const [step, setStep] = useState<StepIndex>(0)
+  const [templateId, setTemplateId] = useState(batch.templateId ?? '')
+  // The whole sequence: step 1 is the initial email, the rest are follow-ups.
+  const [sequence, setSequence] = useState<SequenceStepInput[]>(() =>
+    batch.steps && batch.steps.length > 0
+      ? batch.steps.map((x) => ({
+          id: x.id,
+          templateId: x.templateId,
+          subject: x.subject,
+          body: x.body,
+          delayDays: x.delayDays,
+        }))
+      : [{ subject: batch.subject, body: batch.body, delayDays: 0 }],
+  )
+  const subject = sequence[0]?.subject ?? ''
+  const body = sequence[0]?.body ?? ''
+
+  const updateStep = useCallback((index: number, patch: Partial<SequenceStepInput>) => {
+    setSequence((prev) => prev.map((x, i) => (i === index ? { ...x, ...patch } : x)))
+  }, [])
+  const [senderAccountId, setSenderAccountId] = useState(batch.senderAccountId ?? '')
+  const [scheduledAt, setScheduledAt] = useState(
+    batch.scheduledAt ? batch.scheduledAt.slice(0, 16) : '',
+  )
+  const [saving, setSaving] = useState(false)
+  const [approving, setApproving] = useState(false)
+
+  const { data: templatesRes } = useSWR('wizard-templates', () => listTemplates(1, 100))
+  const templates = templatesRes?.data?.items ?? []
+
+  const { data: sendersRes } = useSWR(`wizard-senders-${batch.ownerId}`, () =>
+    getMemberSenders(batch.ownerId),
+  )
+  const senders = sendersRes?.data ?? []
+
+  const { data: recipientsRes } = useSWR(`wizard-recipients-${batch.id}`, () =>
+    listBatchRecipients(batch.id, 1, 200),
+  )
+  const recipients = useMemo(() => recipientsRes?.data?.items ?? [], [recipientsRes])
+
+  const previews = useMemo(
+    () =>
+      recipients.slice(0, PERSONALIZATION_PREVIEW_COUNT).map((r) => {
+        const [firstName = '', ...rest] = r.leadName.split(' ')
+        const lead = {
+          firstName,
+          lastName: rest.join(' '),
+          email: r.leadEmail,
+          company: r.leadCompany,
+        }
+        return {
+          id: r.id,
+          to: r.leadEmail,
+          // Every step is previewed, so a variable that only breaks in the
+          // follow-up is visible before approval.
+          steps: sequence.map((x, index) => ({
+            stepNumber: index + 1,
+            delayDays: index === 0 ? 0 : (x.delayDays ?? 3),
+            rendered: renderEmailTemplate({ subject: x.subject, body: x.body }, lead),
+          })),
+        }
+      }),
+    [recipients, sequence],
+  )
+
+  /** Variables left unresolved after rendering — a common cause of bad sends. */
+  const missingVariables = useMemo(() => {
+    const found = new Set<string>()
+    for (const preview of previews) {
+      for (const step of preview.steps) {
+        const text = `${step.rendered.subject} ${step.rendered.body}`
+        for (const match of text.matchAll(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g)) {
+          found.add(match[1] as string)
+        }
+      }
+    }
+    return [...found]
+  }, [previews])
+
+  const save = useCallback(async () => {
+    setSaving(true)
+    const { error: stepsError } = await saveBatchSteps(batch.id, sequence)
+    if (stepsError) {
+      setSaving(false)
+      toast.error(stepsError)
+      return false
+    }
+    const { error } = await updateBatch(batch.id, {
+      templateId: templateId || null,
+      senderAccountId: senderAccountId || undefined,
+      scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null,
+    })
+    setSaving(false)
+    if (error) {
+      toast.error(error)
+      return false
+    }
+    onUpdated()
+    return true
+  }, [batch.id, templateId, sequence, senderAccountId, scheduledAt, onUpdated])
+
+  const next = useCallback(async () => {
+    // Persist the wizard's edits as each meaningful step is left.
+    if (step === 2 || step === 4 || step === 5) {
+      const okSaved = await save()
+      if (!okSaved) return
+    }
+    setStep((s) => Math.min(6, s + 1) as StepIndex)
+  }, [step, save])
+
+  const approve = useCallback(async () => {
+    const okSaved = await save()
+    if (!okSaved) return
+    setApproving(true)
+    const { error } = await approveBatch(batch.id)
+    setApproving(false)
+    if (error) {
+      toast.error(error)
+      return
+    }
+    toast.success('Batch approved and scheduled')
+    onUpdated()
+  }, [batch.id, save, onUpdated])
+
+  const chosenSender = senders.find((s) => s.id === senderAccountId)
+  const scheduleInPast = scheduledAt ? new Date(scheduledAt).getTime() < Date.now() : false
+
+  const canAdvance =
+    step === 1 ? true
+    : step === 2 ? sequence.every((x) => x.subject.trim() && x.body.trim())
+    : step === 4 ? Boolean(senderAccountId)
+    : step === 5 ? Boolean(scheduledAt) && !scheduleInPast
+    : true
+
+  return (
+    <div className="rounded-xl border border-border bg-bg2 overflow-hidden">
+      {/* Step rail */}
+      <ol className="flex overflow-x-auto border-b border-border" aria-label="Review steps">
+        {STEPS.map((label, index) => {
+          const active = index === step
+          const done = index < step
+          return (
+            <li key={label} className="shrink-0">
+              <button
+                type="button"
+                onClick={() => setStep(index as StepIndex)}
+                aria-current={active ? 'step' : undefined}
+                className={`px-3 py-2.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                  active
+                    ? 'text-accent border-b-2 border-accent'
+                    : done
+                      ? 'text-ink hover:text-accent'
+                      : 'text-muted hover:text-ink'
+                }`}
+              >
+                <span aria-hidden="true" className="mr-1.5 opacity-60">
+                  {index + 1}
+                </span>
+                {label}
+              </button>
+            </li>
+          )
+        })}
+      </ol>
+
+      <div className="p-4 space-y-4">
+        {/* 1 — Leads */}
+        {step === 0 && (
+          <div className="space-y-3">
+            <p className="text-sm text-muted">
+              {batch.totalRecipients} lead{batch.totalRecipients === 1 ? '' : 's'} in this
+              batch, owned by <strong className="text-ink">{batch.ownerName}</strong>.
+            </p>
+            {!recipientsRes ? (
+              <div className="flex justify-center py-6"><Spinner /></div>
+            ) : (
+              <ul className="max-h-[36vh] overflow-y-auto rounded-lg border border-border divide-y divide-border">
+                {recipients.map((r) => (
+                  <li key={r.id} className="px-3 py-2 flex items-center justify-between gap-3">
+                    <span className="min-w-0">
+                      <span className="block text-[13px] text-ink truncate">{r.leadName || r.leadEmail}</span>
+                      <span className="block text-[11px] text-muted font-mono truncate">{r.leadEmail}</span>
+                    </span>
+                    <span className="text-[11px] text-muted shrink-0">{r.leadCompany}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {/* 2 — Template */}
+        {step === 1 && (
+          <div className="space-y-3">
+            <label htmlFor="wizard-template" className="block text-[12px] font-semibold text-ink">
+              Template
+            </label>
+            <select
+              id="wizard-template"
+              value={templateId}
+              onChange={(e) => {
+                const id = e.target.value
+                setTemplateId(id)
+                const template = templates.find((t) => t.id === id)
+                if (template) {
+                  updateStep(0, {
+                    templateId: template.id,
+                    subject: template.subject,
+                    body: template.body,
+                  })
+                }
+              }}
+              style={{ ...FIELD_STYLE, cursor: 'pointer' }}
+            >
+              <option value="">— Write from scratch —</option>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>{t.name}</option>
+              ))}
+            </select>
+            <p className="text-[11px] text-muted">
+              Selecting a template copies its subject and body into this batch. Edits
+              you make next apply to this batch only — the template is never changed.
+            </p>
+          </div>
+        )}
+
+        {/* 3 — Sequence: the initial email plus any follow-ups */}
+        {step === 2 && (
+          <div className="space-y-4">
+            <p className="text-[12px] text-muted">
+              Step 1 sends at the scheduled time. Each follow-up waits the given number of days
+              after the <strong>previous email was accepted</strong> — not after import — and is
+              skipped if the lead replies, unsubscribes or bounces first.
+            </p>
+
+            {sequence.map((entry, index) => (
+              <div
+                key={entry.id ?? index}
+                className="rounded-lg border border-border p-3 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[12px] font-semibold text-ink">
+                    {index === 0 ? 'Step 1 — initial email' : `Step ${index + 1} — follow-up`}
+                  </span>
+                  {index > 0 && (
+                    <div className="flex items-center gap-2">
+                      <label htmlFor={`wizard-delay-${index}`} className="text-[11px] text-muted">
+                        Send
+                      </label>
+                      <input
+                        id={`wizard-delay-${index}`}
+                        type="number"
+                        min={1}
+                        max={90}
+                        value={entry.delayDays ?? 3}
+                        onChange={(e) => updateStep(index, { delayDays: Number(e.target.value) || 1 })}
+                        style={{ ...FIELD_STYLE, width: 70 }}
+                      />
+                      <span className="text-[11px] text-muted">days after step {index}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSequence((prev) => {
+                            const copy = [...prev]
+                            const item = copy[index]
+                            const above = copy[index - 1]
+                            // Step 1 always stays first; only follow-ups reorder.
+                            if (index > 1 && item && above) {
+                              copy[index - 1] = item
+                              copy[index] = above
+                            }
+                            return copy
+                          })
+                        }
+                        disabled={index <= 1}
+                        aria-label={`Move step ${index + 1} earlier`}
+                        className="text-[11px] text-muted hover:text-ink disabled:opacity-30 min-h-[32px] px-1"
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSequence((prev) => prev.filter((_, i) => i !== index))}
+                        className="text-[11px] text-danger hover:underline min-h-[32px] px-1"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label htmlFor={`wizard-subject-${index}`} className="block text-[11px] text-muted mb-1">
+                    Subject
+                  </label>
+                  <input
+                    id={`wizard-subject-${index}`}
+                    value={entry.subject}
+                    onChange={(e) => updateStep(index, { subject: e.target.value })}
+                    style={FIELD_STYLE}
+                    placeholder="Quick question about {{company}}"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor={`wizard-body-${index}`} className="block text-[11px] text-muted mb-1">
+                    Body
+                  </label>
+                  <textarea
+                    id={`wizard-body-${index}`}
+                    value={entry.body}
+                    onChange={(e) => updateStep(index, { body: e.target.value })}
+                    style={{ ...FIELD_STYLE, minHeight: 150, fontFamily: 'inherit' }}
+                  />
+                </div>
+              </div>
+            ))}
+
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <p className="text-[11px] text-muted">
+                Variables: <code>{'{{firstName}}'}</code> <code>{'{{lastName}}'}</code>{' '}
+                <code>{'{{company}}'}</code> <code>{'{{email}}'}</code>
+              </p>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={sequence.length >= MAX_SEQUENCE_STEPS}
+                onClick={() => setSequence((prev) => [...prev, { subject: '', body: '', delayDays: 3 }])}
+              >
+                + Add follow-up step
+              </Button>
+            </div>
+
+            <p className="text-[11px] text-muted">
+              Editing here changes this batch only — the original template is never modified.
+            </p>
+          </div>
+        )}
+
+        {/* 4 — Personalization preview, for every step */}
+        {step === 3 && (
+          <div className="space-y-3">
+            <p className="text-sm text-muted">
+              Every step, rendered for the first {previews.length} lead
+              {previews.length === 1 ? '' : 's'} in this batch.
+            </p>
+
+            {missingVariables.length > 0 && (
+              <div
+                role="alert"
+                className="px-3 py-2 rounded-lg text-xs"
+                style={{
+                  background: 'rgba(245,158,11,0.1)',
+                  border: '1px solid rgba(245,158,11,0.3)',
+                  color: 'rgb(var(--color-warning))',
+                }}
+              >
+                These variables did not resolve and would send literally:{' '}
+                {missingVariables.map((v) => `{{${v}}}`).join(', ')}
+              </div>
+            )}
+
+            {previews.map((preview) => (
+              <div key={preview.id} className="rounded-lg border border-border p-3 space-y-3">
+                <p className="text-[11px] text-muted">
+                  To <span className="font-mono text-accent">{preview.to}</span>
+                </p>
+                {preview.steps.map((entry) => (
+                  <div
+                    key={entry.stepNumber}
+                    className="border-t border-border pt-2 first:border-t-0 first:pt-0"
+                  >
+                    <p className="text-[10px] uppercase tracking-wide text-muted mb-1">
+                      Step {entry.stepNumber}
+                      {entry.stepNumber > 1
+                        ? ` · ${entry.delayDays} days after the previous send`
+                        : ' · at the scheduled time'}
+                    </p>
+                    <p className="text-[13px] font-semibold text-ink mb-1">
+                      {entry.rendered.subject || <span className="italic text-muted">(no subject)</span>}
+                    </p>
+                    <p className="text-[12px] text-muted whitespace-pre-wrap leading-relaxed">
+                      {entry.rendered.body || '(empty body)'}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* 5 — Sender */}
+        {step === 4 && (
+          <div className="space-y-3">
+            <label htmlFor="wizard-sender" className="block text-[12px] font-semibold text-ink">
+              Sending account
+            </label>
+            {senders.length === 0 ? (
+              <div
+                role="alert"
+                className="px-3 py-2.5 rounded-lg text-xs"
+                style={{
+                  background: 'rgba(239,68,68,0.1)',
+                  border: '1px solid rgba(239,68,68,0.3)',
+                  color: 'rgb(var(--color-danger))',
+                }}
+              >
+                No sender account is assigned to {batch.ownerName}. An admin must
+                assign one in Settings → Members before this batch can be approved.
+              </div>
+            ) : (
+              <>
+                <select
+                  id="wizard-sender"
+                  value={senderAccountId}
+                  onChange={(e) => setSenderAccountId(e.target.value)}
+                  style={{ ...FIELD_STYLE, cursor: 'pointer' }}
+                >
+                  <option value="">— Select a sender —</option>
+                  {senders.map((s) => (
+                    <option key={s.id} value={s.id} disabled={!s.isActive}>
+                      {s.name} ({s.email}){s.isActive ? '' : ' — inactive'}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-muted">
+                  Only senders assigned to {batch.ownerName} are listed. Sending
+                  pauses automatically after {batch.dailyThreshold} successful
+                  emails from one sender in a day.
+                </p>
+                {chosenSender && !chosenSender.isActive && (
+                  <p className="text-[11px] text-danger">
+                    “{chosenSender.name}” is inactive and cannot be used until an
+                    admin activates it.
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* 6 — Schedule */}
+        {step === 5 && (
+          <div className="space-y-3">
+            <label htmlFor="wizard-schedule" className="block text-[12px] font-semibold text-ink">
+              Start sending at
+            </label>
+            <input
+              id="wizard-schedule"
+              type="datetime-local"
+              value={scheduledAt}
+              onChange={(e) => setScheduledAt(e.target.value)}
+              style={FIELD_STYLE}
+            />
+            {scheduleInPast && (
+              <p className="text-[11px] text-warning">
+                That time is in the past. Sending would begin as soon as the batch
+                is approved.
+              </p>
+            )}
+            <p className="text-[11px] text-muted">
+              Scheduling records the intended time. Nothing is dispatched until the
+              batch is approved, and in mock mode sending is simulated on demand.
+            </p>
+          </div>
+        )}
+
+        {/* 7 — Summary + the single approval action */}
+        {step === 6 && (
+          <div className="space-y-3">
+            <dl className="rounded-lg border border-border divide-y divide-border text-[12px]">
+              {[
+                ['Owner', batch.ownerName],
+                ['Recipients', String(batch.totalRecipients)],
+                ['Template', templates.find((t) => t.id === templateId)?.name ?? 'Written from scratch'],
+                ['Sequence', `${sequence.length} step${sequence.length === 1 ? '' : 's'}`],
+                ['First subject', subject || '—'],
+                ['Sender', chosenSender ? `${chosenSender.name} (${chosenSender.email})` : 'Not selected'],
+                ['Scheduled', scheduledAt ? new Date(scheduledAt).toLocaleString() : 'Not scheduled'],
+              ].map(([label, value]) => (
+                <div key={label} className="flex gap-3 px-3 py-2">
+                  <dt className="w-28 shrink-0 text-muted">{label}</dt>
+                  <dd className="text-ink min-w-0 break-words">{value}</dd>
+                </div>
+              ))}
+            </dl>
+
+            {batch.approvalBlocker && (
+              <div
+                role="alert"
+                className="px-3 py-2.5 rounded-lg text-xs"
+                style={{
+                  background: 'rgba(245,158,11,0.1)',
+                  border: '1px solid rgba(245,158,11,0.3)',
+                  color: 'rgb(var(--color-warning))',
+                }}
+              >
+                {batch.approvalBlocker}
+              </div>
+            )}
+
+            <ol className="rounded-lg border border-border divide-y divide-border text-[12px]">
+              {sequence.map((entry, index) => (
+                <li key={entry.id ?? index} className="px-3 py-2">
+                  <p className="text-muted text-[11px]">
+                    Step {index + 1}
+                    {index === 0
+                      ? ' · at the scheduled time'
+                      : ` · ${entry.delayDays ?? 3} days after the previous accepted send`}
+                  </p>
+                  <p className="text-ink break-words">{entry.subject || '—'}</p>
+                </li>
+              ))}
+            </ol>
+
+            <p className="text-[11px] text-muted">
+              Approving marks this batch as scheduled and freezes this sequence. Until you press the
+              button below, nothing is approved and nothing will be sent. Editing the sequence
+              afterwards requires approving it again before any unsent step goes out.
+            </p>
+
+            <Button
+              onClick={() => void approve()}
+              loading={approving || saving}
+              disabled={!subject.trim() || !body.trim() || !senderAccountId || !scheduledAt}
+              className="w-full"
+            >
+              Approve and schedule
+            </Button>
+          </div>
+        )}
+
+        {/* Navigation */}
+        {step < 6 && (
+          <div className="flex gap-3 pt-1">
+            <Button
+              variant="ghost"
+              onClick={() => setStep((s) => Math.max(0, s - 1) as StepIndex)}
+              disabled={step === 0}
+              className="flex-1"
+            >
+              Back
+            </Button>
+            <Button
+              onClick={() => void next()}
+              loading={saving}
+              disabled={!canAdvance}
+              className="flex-1"
+            >
+              Continue
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

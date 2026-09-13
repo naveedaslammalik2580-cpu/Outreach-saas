@@ -1,7 +1,9 @@
 import { API_ROUTES } from '@/lib/api/routes'
-import { apiRequest, type ApiResponse } from './api'
+import { apiRequest, type ApiResponse, type Pagination } from './api'
 
 export interface EmailLog {
+  brandId?: string
+  brand?: { id: string; name: string }
   id: string
   to: string
   subject: string
@@ -9,8 +11,18 @@ export interface EmailLog {
   status: string
   leadId: string
   campaignId?: string
+  /** Automation batch that produced this email, when it came from one. */
+  batchId?: string
   senderAccountId?: string
   sentById?: string
+  /** Owner of the lead this email was sent to. Drives per-user visibility. */
+  ownerId?: string
+  /** Provider-side id; replies are matched on this, never on address alone. */
+  providerMessageId?: string
+  /** Who physically sent it — differs from ownerId when an admin acts. */
+  actingUserId?: string
+  /** AUTOMATED (a batch step) or MANUAL (a one-off send). */
+  source?: 'AUTOMATED' | 'MANUAL'
   sentBy?: { name: string }
   openedAt?: string
   repliedAt?: string
@@ -31,4 +43,38 @@ export function listEmails(
 
 export function getEmail(id: string): Promise<ApiResponse<EmailLog>> {
   return apiRequest<EmailLog>('GET', API_ROUTES.emails.get(id))
+}
+
+/** One send whose provider outcome was never resolved. */
+export interface UncertainSend {
+  id: string
+  to: string
+  subject: string
+  attemptedAt: string
+  provider: string | null
+  providerMessageId: string | null
+  idempotencyKey: string | null
+  batchId: string | null
+  batchStepNumber: number | null
+  leadId: string | null
+  leadName: string | null
+  leadCompany: string | null
+  ownerId: string | null
+  ownerName: string | null
+  actingUserName: string | null
+  senderName: string | null
+  senderEmail: string | null
+}
+
+/**
+ * Admin-only list of sends awaiting reconciliation.
+ *
+ * Read-only by design: there is no safe automated action on an attempt whose
+ * acceptance is unknown.
+ */
+export function listUncertainSends(
+  page = 1,
+  limit = 20,
+): Promise<ApiResponse<{ items: UncertainSend[]; pagination: Pagination }>> {
+  return apiRequest('GET', `/api/emails/uncertain?page=${page}&limit=${limit}`)
 }

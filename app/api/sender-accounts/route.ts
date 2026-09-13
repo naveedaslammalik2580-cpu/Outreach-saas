@@ -1,10 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
-import { getSenderAccountsPage, createSenderAccount, getUserById } from '@/lib/db'
-import { Role } from '@prisma/client'
-import { successResponse, errorResponse, forbiddenResponse } from '@/lib/api/response'
+import { getSenderAccountsPage, createSenderAccount } from '@/lib/db'
+import { successResponse, errorResponse } from '@/lib/api/response'
 import { createSenderAccountSchema } from '@/lib/api/validation'
+import { resolveActor } from '@/lib/server/authz'
+import {
+  requireBrandAccess,
+  resolveBrandContext,
+  scopedBrandIds,
+} from '@/lib/server/brandAccess'
 
 const DEFAULT_LIMIT = 20
 
@@ -16,7 +21,17 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') ?? String(DEFAULT_LIMIT)) || DEFAULT_LIMIT))
       const skip = (page - 1) * limit
 
-      const result = await getSenderAccountsPage(ctx.workspaceId, skip, limit)
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
+      const brandCtx = await resolveBrandContext(resolved.actor, request.url)
+
+      const result = await getSenderAccountsPage(
+        resolved.actor.workspaceId,
+        skip,
+        limit,
+        scopedBrandIds(brandCtx),
+        resolved.actor.isAdmin ? undefined : resolved.actor.userId,
+      )
       if (!result) return errorResponse('Failed to fetch sender accounts', 500)
 
       const totalPages = Math.max(1, Math.ceil(result.total / limit))
@@ -30,9 +45,13 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 export async function POST(request: NextRequest): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
-      const user = await getUserById(ctx.userId)
-      if (!user) return errorResponse('User not found', 404)
-      if (user.role !== Role.ADMIN) return forbiddenResponse()
+      // Owning a sending identity is not an administrative act: a member sends
+      // as themselves. The gate is brand access rather than role — the brand
+      // must be one they are assigned to and still active — and the row is
+      // stamped with their own id, so a member can neither reach outside their
+      // brands nor create a sender for another person.
+      const resolved = await resolveActor(ctx)
+      if ('error' in resolved) return resolved.error
 
       const body: unknown = await request.json()
       const parsed = createSenderAccountSchema.safeParse(body)
@@ -40,10 +59,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid input')
       }
 
+      // A sender speaks for exactly one brand, and the brand is stored rather
+      // than inferred from the address: two brands may share a domain, and one
+      // brand may use several.
+      const access = await requireBrandAccess(resolved.actor, parsed.data.brandId, {
+        requireActive: true,
+      })
+      if (!access.ok) return access.error
+
       const account = await createSenderAccount({
         ...parsed.data,
-        ownerId: ctx.userId,
-        workspaceId: ctx.workspaceId,
+        brandId: access.value.id,
+        ownerId: resolved.actor.userId,
+        workspaceId: resolved.actor.workspaceId,
       })
 
       return successResponse(account, 201)

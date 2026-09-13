@@ -1,9 +1,11 @@
 import { Resend } from 'resend'
 import { escapeHtml } from '@/lib/security/sanitiser'
+import { assertEmailDeliveryEnabled } from '@/lib/safety/controls'
 
 const FROM = () => process.env.RESEND_FROM_EMAIL ?? 'onboarding@resend.dev'
 
 function getResend(): Resend {
+  assertEmailDeliveryEnabled()
   const key = process.env.RESEND_API_KEY
   if (!key) throw new Error('RESEND_API_KEY is not configured')
   return new Resend(key)
@@ -149,7 +151,7 @@ export async function sendWelcomeEmail({
         <td style="padding:12px 0;">
           <span style="display:inline-block;width:24px;height:24px;background:#4f8ef7;color:#fff;border-radius:50%;text-align:center;line-height:24px;font-size:13px;font-weight:700;margin-right:12px;">3</span>
           <span style="font-size:14px;color:#333;font-weight:600;">Add leads and launch a campaign</span>
-          <span style="font-size:13px;color:#888;margin-left:8px;">Import a CSV or add leads one by one</span>
+          <span style="font-size:13px;color:#888;margin-left:8px;">Import an Excel workbook or add leads one by one</span>
         </td>
       </tr>
     </table>

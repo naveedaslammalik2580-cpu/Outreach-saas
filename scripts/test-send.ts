@@ -17,6 +17,15 @@ const FROM_EMAIL = 'test@yourdomain.com' // ← must be verified in Brevo / Rese
 const FROM_NAME = 'Outreach Test'
 
 async function main() {
+  if (
+    process.env.ALLOW_EXTERNAL_DIAGNOSTICS !== 'true' ||
+    process.env.EMAIL_DELIVERY_ENABLED !== 'true'
+  ) {
+    throw new Error(
+      'External email diagnostics are disabled by server safety controls',
+    )
+  }
+
   console.log('\n🚀 test-send: starting\n')
   console.log('  BREVO_API_KEY  :', process.env.BREVO_API_KEY ? '✅ set' : '❌ missing')
   console.log('  RESEND_API_KEY :', process.env.RESEND_API_KEY ? '✅ set' : '❌ missing')
