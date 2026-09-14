@@ -25,6 +25,7 @@ import { sendEmail as dispatchToProvider } from '@/lib/email/sendEmail'
 import type { Provider } from '@/lib/email/sendEmail'
 import { renderTemplate, buildLeadVariables } from '@/lib/email/renderer'
 import { normalizeProviderMessageId } from '@/lib/email/messageId'
+import { notifyUser, notifyOwnerAndAdmins } from './notifications'
 import {
   EMAIL_DELIVERY_DISABLED_MESSAGE,
   isEmailDeliveryEnabled,
@@ -294,6 +295,15 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       provider: providerResult.provider ?? null,
     })
     await releaseSenderCapacity(quotaKey)
+    // A rejected send is rare and actionable, so it is always reported —
+    // whatever path produced it. Keyed on the EmailLog so a retry of the same
+    // attempt cannot notify twice.
+    await announceSendOutcome(input, {
+      failed: true,
+      emailLogId: log.id,
+      leadName: `${lead.firstName} ${lead.lastName}`.trim(),
+      error: providerResult.error ?? 'Send failed',
+    })
     return {
       ok: false,
       outcome: SendOutcome.FAILED,
@@ -331,12 +341,77 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     })
     .catch(() => undefined)
 
+  await announceSendOutcome(input, {
+    failed: false,
+    emailLogId: log.id,
+    leadName: `${lead.firstName} ${lead.lastName}`.trim(),
+  })
+
   return {
     ok: true,
     outcome: SendOutcome.ACCEPTED,
     emailLogId: log.id,
     providerMessageId: providerResult.providerMessageId,
     provider: providerResult.provider,
+  }
+}
+
+/**
+ * Raises a notification for a send, when the send is one a person should hear
+ * about.
+ *
+ * The restraint here is the point. A sequence step or a campaign send happens
+ * hundreds of times an hour and already reports itself through the batch
+ * notifications (`BATCH_READY_FOR_REVIEW`, `SEQUENCE_COMPLETED`) and the email
+ * log, so announcing each one individually would bury everything else in the
+ * bell. What actually warrants an entry is:
+ *
+ *   - a **failure**, on any path — rare, and someone has to act on it;
+ *   - a **manual one-off send**, which is a single deliberate act by a person
+ *     and whose confirmation is genuinely useful.
+ *
+ * Automated successes stay silent by design. `dedupeKey` is the EmailLog id, so
+ * a replayed dispatch of the same attempt updates nothing and notifies nobody a
+ * second time.
+ */
+async function announceSendOutcome(
+  input: DispatchInput,
+  outcome: { failed: boolean; emailLogId: string; leadName: string; error?: string },
+): Promise<void> {
+  const manual = input.source === EmailSource.MANUAL
+  if (!outcome.failed && !manual) return
+
+  try {
+    if (outcome.failed) {
+      await notifyOwnerAndAdmins({
+        workspaceId: input.workspaceId,
+        brandId: input.brandId ?? null,
+        ownerId: input.ownerId,
+        type: 'EMAIL_FAILED',
+        severity: 'WARNING',
+        title: `Email to ${outcome.leadName || 'a lead'} could not be sent`,
+        message: outcome.error ?? 'The email provider rejected the message.',
+        href: `/leads/${input.leadId}`,
+        dedupeKey: `email-failed:${outcome.emailLogId}`,
+      })
+      return
+    }
+
+    // Success, manual only: the person who sent it, not the whole workspace.
+    await notifyUser({
+      workspaceId: input.workspaceId,
+      brandId: input.brandId ?? null,
+      userId: input.ownerId,
+      type: 'EMAIL_SENT',
+      severity: 'SUCCESS',
+      title: `Email sent to ${outcome.leadName || 'a lead'}`,
+      message: 'Your one-off email was accepted by the provider.',
+      href: `/leads/${input.leadId}`,
+      dedupeKey: `email-sent:${outcome.emailLogId}`,
+    })
+  } catch (error) {
+    // A notification must never turn a delivered email into a failed one.
+    console.error('[dispatch:announceSendOutcome]', error)
   }
 }
 

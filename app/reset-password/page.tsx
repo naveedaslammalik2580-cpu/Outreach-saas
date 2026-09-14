@@ -77,6 +77,7 @@ function ResetPasswordContent() {
             <Input
               label="New Password"
               type="password"
+              revealable
               value={password}
               onChange={setPassword}
               placeholder="••••••••"
@@ -85,6 +86,7 @@ function ResetPasswordContent() {
             <Input
               label="Confirm Password"
               type="password"
+              revealable
               value={confirm}
               onChange={setConfirm}
               placeholder="••••••••"

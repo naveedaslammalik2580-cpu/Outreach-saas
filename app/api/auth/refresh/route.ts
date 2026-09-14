@@ -6,6 +6,13 @@ import { prisma } from '@/lib/db/client'
 import { applySecurityHeaders } from '@/lib/security/headers'
 import { generateCsrfToken, setCsrfCookie } from '@/lib/security/csrf'
 
+/**
+ * Clears the auth pair.
+ *
+ * Used only where the presented credential is provably unusable — a bad
+ * signature or an expired JWT. It is deliberately **not** used when a rotation
+ * simply loses a race: see the `rotated` branch below.
+ */
 function clearAuthCookies(response: NextResponse): void {
   const base = { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const, maxAge: 0, path: '/' }
   response.cookies.set('access_token', '', base)
@@ -30,9 +37,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     const dbRecord = await validateRefreshToken(rawToken)
     if (!dbRecord) {
-      const res = NextResponse.json({ error: 'Invalid or expired refresh token' }, { status: 401 })
-      clearAuthCookies(res)
-      return applySecurityHeaders(res)
+      // No row for a signature-valid token means either a genuine revocation or
+      // — far more often — that a concurrent refresh already rotated it a
+      // moment ago. Those are indistinguishable here, so the cookies are left
+      // alone: a revoked session is already dead (every later call still 401s
+      // and the layout sends the person to /login), whereas clearing during a
+      // race destroys the perfectly good pair the winning request just set.
+      return applySecurityHeaders(
+        NextResponse.json({ error: 'Invalid or expired refresh token' }, { status: 401 }),
+      )
     }
 
     const user = await getUserById(dbRecord.userId)
@@ -87,9 +100,22 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     })
 
     if (!rotated) {
-      const res = NextResponse.json({ error: 'Invalid or expired refresh token' }, { status: 401 })
-      clearAuthCookies(res)
-      return applySecurityHeaders(res)
+      // The rotation aborted: this exact row was consumed between the read
+      // above and the transaction. Two requests refreshing at once is ordinary
+      // — React's development double-invoke does it on every mount, and a
+      // dashboard firing several API calls in parallel does it in production —
+      // and exactly one of them must lose.
+      //
+      // The loser used to call `clearAuthCookies`, which wiped the brand-new
+      // pair the winner had just issued. The session died a few hundred
+      // milliseconds after being successfully renewed, which is why a reload
+      // after the access token expired still ended at the login form.
+      //
+      // Losing a race is not evidence of an invalid session, so the cookies are
+      // left exactly as the winner set them and this caller simply retries.
+      return applySecurityHeaders(
+        NextResponse.json({ error: 'Refresh already in progress' }, { status: 409 }),
+      )
     }
 
     const accessToken = generateAccessToken({

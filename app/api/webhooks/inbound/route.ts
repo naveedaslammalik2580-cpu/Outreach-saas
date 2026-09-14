@@ -91,6 +91,30 @@ function parseAddress(raw: string | undefined): string {
   return (match ? match[1] : raw).toLowerCase().trim()
 }
 
+/** Everything the reply recorder needs off the message being answered. */
+const ORIGINATING_SELECT = {
+  id: true,
+  leadId: true,
+  // The brand is read off the exact message being answered. A reply belongs to
+  // the identity that sent the original, never to whatever brand the address
+  // happens to appear under elsewhere.
+  brandId: true,
+  workspaceId: true,
+  lead: { select: { id: true, workspaceId: true, firstName: true, lastName: true } },
+} as const
+
+/** Message ids out of a References header, newest last, normalised as stored. */
+function parseReferences(raw: string | undefined): string[] {
+  if (!raw) return []
+  const ids = raw.match(/<[^>]+>/g) ?? raw.split(/\s+/)
+  const seen = new Set<string>()
+  for (const id of ids) {
+    const normalised = normalizeProviderMessageId(id)
+    if (normalised) seen.add(normalised)
+  }
+  return Array.from(seen)
+}
+
 // ─── Route ────────────────────────────────────────────────────────────────────
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -196,23 +220,87 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       leadId: string
       brandId: string
       workspaceId: string | null
-      lead: { id: string; workspaceId: string; firstName: string; lastName: string }
+      lead: { id: string; workspaceId: string; firstName: string; lastName: string } | null
     } | null = null
 
     if (inReplyTo) {
       originating = await prisma.emailLog.findFirst({
         where: { providerMessageId: inReplyTo },
-        select: {
-          id: true,
-          leadId: true,
-          // The brand is read off the exact message being answered. A reply
-          // belongs to the identity that sent the original, never to whatever
-          // brand the address happens to appear under elsewhere.
-          brandId: true,
-          workspaceId: true,
-          lead: { select: { id: true, workspaceId: true, firstName: true, lastName: true } },
-        },
+        select: ORIGINATING_SELECT,
       })
+    }
+
+    // The References header carries the whole thread. When a mail client
+    // answers a later message in a conversation, In-Reply-To can point at
+    // something we did not send while References still contains the message we
+    // did — so it is worth reading before giving up.
+    if (!originating) {
+      const referenced = parseReferences(data.headers?.references)
+      if (referenced.length) {
+        originating = await prisma.emailLog.findFirst({
+          where: { providerMessageId: { in: referenced } },
+          orderBy: { createdAt: 'desc' },
+          select: ORIGINATING_SELECT,
+        })
+      }
+    }
+
+    // Last resort: resolve through the sender account the reply was addressed
+    // to.
+    //
+    // This exists because the two providers return different things as the
+    // "message id". Brevo returns the real RFC Message-ID, which is exactly
+    // what a reply's In-Reply-To contains, so the header match above works.
+    // Resend returns its own API UUID, which is *not* the Message-ID it stamps
+    // on the outgoing mail — so a reply to anything sent through Resend could
+    // never match, and was being dropped as an unresolved conversation. That is
+    // the reason replies were not appearing.
+    //
+    // Matching on the from-address alone is still refused: two members of one
+    // workspace may each own the same lead address. What makes this safe is the
+    // **recipient** side. The reply arrived at one of our sender addresses, and
+    // a sender account belongs to exactly one owner, brand and workspace. So we
+    // pin the sender account first and only then look for a lead of that owner
+    // with this address. No attribution is guessed.
+    if (!originating) {
+      const deliveredTo = Array.isArray(data.to) ? data.to.map(parseAddress).filter(Boolean) : []
+      if (deliveredTo.length) {
+        const sender = await prisma.senderAccount.findFirst({
+          where: { email: { in: deliveredTo, mode: 'insensitive' } },
+          select: { id: true, ownerId: true, workspaceId: true, brandId: true },
+        })
+        if (sender) {
+          // Resolved in two explicit steps rather than one relation filter: the
+          // lead set is pinned to this sender's own owner, brand and workspace
+          // first, so the message lookup cannot reach outside it.
+          const candidates = await prisma.lead.findMany({
+            where: {
+              normalizedEmail: fromEmail,
+              workspaceId: sender.workspaceId,
+              brandId: sender.brandId,
+              ownerId: sender.ownerId,
+            },
+            select: { id: true },
+          })
+          originating = candidates.length
+            ? await prisma.emailLog.findFirst({
+                where: {
+                  senderAccountId: sender.id,
+                  workspaceId: sender.workspaceId,
+                  brandId: sender.brandId,
+                  leadId: { in: candidates.map((c) => c.id) },
+                },
+                orderBy: { createdAt: 'desc' },
+                select: ORIGINATING_SELECT,
+              })
+            : null
+          if (originating) {
+            console.info('[webhook/inbound] Resolved by sender account + lead address', {
+              senderAccountId: sender.id,
+            })
+          }
+        }
+      }
     }
 
     if (!originating) {
@@ -253,11 +341,22 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // One reply, attached to exactly one conversation. recordProviderReply is
     // idempotent on the provider message id, stops the lead's remaining cold
     // outreach and notifies the owner once.
+    // Taken from the message's own columns rather than through its lead
+    // relation: they are the authoritative placement of the thing being
+    // answered, and `recordProviderReply` re-validates the three together
+    // before it writes anything.
+    const workspaceId = originating.workspaceId ?? originating.lead?.workspaceId
+    if (!workspaceId) {
+      console.warn('[webhook/inbound] Originating message has no workspace, skipping')
+      await finaliseLog(logId, true, 'no-workspace-on-originating', t0)
+      return NextResponse.json({ ok: true, skipped: true })
+    }
+
     if (emailId) {
       await recordProviderReply({
-        workspaceId: originating.lead.workspaceId,
+        workspaceId,
         brandId: originating.brandId,
-        leadId: originating.lead.id,
+        leadId: originating.leadId,
         emailLogId: originating.id,
         providerMessageId: emailId,
         fromEmail,
@@ -267,13 +366,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       })
     } else {
       // No provider id to deduplicate on; flag the lead without storing a body.
-      await markLeadReplied(originating.lead.id)
+      await markLeadReplied(originating.leadId)
       await markEmailReplied(originating.id)
     }
 
     console.info(
-      `[webhook/inbound] Reply attached to ${originating.lead.firstName} ${originating.lead.lastName}`,
-      { leadId: originating.lead.id, emailLogId: originating.id },
+      '[webhook/inbound] Reply attached to ' +
+        `${originating.lead?.firstName ?? ''} ${originating.lead?.lastName ?? ''}`.trim(),
+      { leadId: originating.leadId, emailLogId: originating.id },
     )
 
     await finaliseLog(logId, true, null, t0)

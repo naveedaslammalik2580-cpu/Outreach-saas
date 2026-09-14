@@ -9,6 +9,32 @@ if (!process.env.JWT_ACCESS_SECRET) {
 }
 const secret = new TextEncoder().encode(process.env.JWT_ACCESS_SECRET)
 
+// The refresh secret is read too, so an expired access token can be told apart
+// from an absent session without a database round trip at the edge.
+if (!process.env.JWT_REFRESH_SECRET) {
+  throw new Error('JWT_REFRESH_SECRET environment variable is not set')
+}
+const refreshSecret = new TextEncoder().encode(process.env.JWT_REFRESH_SECRET)
+
+/**
+ * Whether a refresh token is present, correctly signed and unexpired.
+ *
+ * Signature and expiry only — revocation and `sessionVersion` live in the
+ * database, which the edge runtime cannot reach. This is deliberately just a
+ * cheap "is it worth letting the app try to refresh?" check; `/api/auth/refresh`
+ * still makes the real decision, and every API route re-authorises on its own.
+ */
+async function hasRenewableSession(request: NextRequest): Promise<boolean> {
+  const refresh = request.cookies.get('refresh_token')?.value
+  if (!refresh) return false
+  try {
+    await jwtVerify(refresh, refreshSecret)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export async function middleware(request: NextRequest) {
   // Development-only mock mode: the demo session lives in browser memory, so
   // there is no access_token cookie here to verify and every protected route
@@ -37,20 +63,40 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next()
   }
 
-  // All other matched routes are protected
-  if (!token) {
-    return NextResponse.redirect(new URL('/login', request.url))
+  // All other matched routes are protected.
+  //
+  // The access token lives 15 minutes, the refresh token 7 days. This branch
+  // used to redirect to /login **and delete both cookies** whenever the access
+  // token failed to verify — which is the normal state of any tab older than
+  // fifteen minutes. Reloading such a page destroyed a perfectly valid 7-day
+  // refresh token before a single line of client code could spend it, so the
+  // session could never be renewed and the person was sent back to the login
+  // form. That is the whole of the "logged out after a while" report.
+  //
+  // An expired access token now falls through to the app when a renewable
+  // refresh token is present. The client's auth bootstrap calls /api/auth/me,
+  // gets a 401, posts to /api/auth/refresh, and carries on with a new pair.
+  // Nothing is trusted by doing this: the page shell renders, but every piece
+  // of data on it comes from an API route that authorises independently.
+  if (token) {
+    try {
+      await jwtVerify(token, secret)
+      return NextResponse.next()
+    } catch {
+      // Expired or invalid — fall through to the refresh check below.
+    }
   }
 
-  try {
-    await jwtVerify(token, secret)
+  if (await hasRenewableSession(request)) {
     return NextResponse.next()
-  } catch {
-    const response = NextResponse.redirect(new URL('/login', request.url))
-    response.cookies.delete('access_token')
-    response.cookies.delete('refresh_token')
-    return response
   }
+
+  // No usable credential of either kind. Now — and only now — clear the pair
+  // and send the person to the login page.
+  const response = NextResponse.redirect(new URL('/login', request.url))
+  response.cookies.delete('access_token')
+  response.cookies.delete('refresh_token')
+  return response
 }
 
 export const config = {

@@ -19,12 +19,29 @@ export default function LoginForm() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    // A second submit while the first is in flight would mint a second session
+    // and race two navigations.
+    if (loading) return
     setError('')
     if (!email || !password) { setError('Email and password are required'); return }
+
     setLoading(true)
     const err = await login(email, password)
-    setLoading(false)
-    if (err) { setError(err); return }
+
+    if (err) {
+      // Only a failure returns the form to its resting state. The error is
+      // rendered into the existing block, so the form is never torn down and
+      // rebuilt around it.
+      setLoading(false)
+      setError(err)
+      return
+    }
+
+    // Deliberately no `setLoading(false)` on success. Clearing it here flipped
+    // the button from "Signing in…" back to "Sign In" for the frames between
+    // the API resolving and the route transition committing — the visible blink
+    // on this page. The loading state now stays put and this component unmounts
+    // during navigation, so there is one clean transition to the dashboard.
     router.push('/dashboard')
   }
 
@@ -59,6 +76,7 @@ export default function LoginForm() {
             <Input
               label="Password"
               type="password"
+              revealable
               value={password}
               onChange={setPassword}
               placeholder="••••••••"
@@ -75,7 +93,7 @@ export default function LoginForm() {
             loading={loading}
             className="w-full mt-2"
           >
-            Sign In
+            {loading ? 'Signing in…' : 'Sign In'}
           </Button>
         </form>
 

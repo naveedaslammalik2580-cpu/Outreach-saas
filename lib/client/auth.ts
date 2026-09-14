@@ -55,12 +55,37 @@ export async function logout(): Promise<void> {
   }
 }
 
-export async function refreshToken(): Promise<{ accessToken: string | null; error: string | null }> {
-  try {
-    const res = await clientFetch(API_ROUTES.auth.refresh, {
+/**
+ * A single shared refresh, however many callers ask at once.
+ *
+ * Refresh rotates the token: the first request consumes it and issues a new
+ * pair, and any other request still holding the old one necessarily loses. That
+ * happens constantly — React's development double-invoke fires the auth
+ * bootstrap twice, and a dashboard mounting several hooks 401s in parallel — so
+ * the fix is to make concurrent callers await one in-flight call instead of
+ * racing each other for a credential only one of them can spend.
+ *
+ * The promise is cleared as soon as it settles, so the next genuine expiry
+ * starts a fresh rotation rather than replaying a stale result.
+ */
+let inFlightRefresh: Promise<Response> | null = null
+
+function refreshOnce(): Promise<Response> {
+  if (!inFlightRefresh) {
+    inFlightRefresh = clientFetch(API_ROUTES.auth.refresh, {
       method: 'POST',
       credentials: 'include',
+    }).finally(() => {
+      inFlightRefresh = null
     })
+  }
+  // Each caller reads its own copy: a Response body can only be consumed once.
+  return inFlightRefresh.then((res) => res.clone())
+}
+
+export async function refreshToken(): Promise<{ accessToken: string | null; error: string | null }> {
+  try {
+    const res = await refreshOnce()
     const json = (await res.json()) as { accessToken?: string } & ApiError
     if (!res.ok) return { accessToken: null, error: json.error ?? 'Refresh failed' }
     if (json.accessToken) setAccessToken(json.accessToken)
@@ -82,10 +107,7 @@ export async function getMe(): Promise<{ user: AuthUser | null; error: string | 
     })
     if (!res.ok) {
       if (res.status === 401) {
-        const refreshed = await clientFetch(API_ROUTES.auth.refresh, {
-          method: 'POST',
-          credentials: 'include',
-        })
+        const refreshed = await refreshOnce()
         if (refreshed.ok) {
           const refreshJson = (await refreshed.json()) as { accessToken?: string }
           if (refreshJson.accessToken) {

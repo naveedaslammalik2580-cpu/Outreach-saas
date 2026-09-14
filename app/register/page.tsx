@@ -53,7 +53,7 @@ export default function RegisterPage() {
           )}
           <Input label="Your Name" value={name} onChange={setName} placeholder="Jane Doe" required />
           <Input label="Email" type="email" value={email} onChange={setEmail} placeholder="you@company.com" required />
-          <Input label="Password" type="password" value={password} onChange={setPassword} placeholder="••••••••" required />
+          <Input label="Password" type="password" revealable value={password} onChange={setPassword} placeholder="••••••••" required />
           <Input label="Workspace Name" value={workspaceName} onChange={setWorkspaceName} placeholder="Acme Outreach" required />
           <Button type="submit" loading={loading} className="w-full mt-2">
             Create Account
