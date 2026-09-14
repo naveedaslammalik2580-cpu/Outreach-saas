@@ -174,9 +174,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   const { email, reason, isSoft, rawEventType } = parsed
 
-  // Log soft bounces but do not suppress — a single soft bounce is transient
+  // Log soft bounces but do not suppress — a single soft bounce is transient.
+  //
+  // The address is deliberately absent from every log line below. A webhook log
+  // is operational telemetry and ends up wherever the platform ships logs, so a
+  // bounce notice would otherwise quietly accumulate a list of real customer
+  // addresses there. The event type and provider are what make the line useful;
+  // the address adds nothing an operator can act on, and the suppression rows
+  // themselves record which address was affected.
   if (isSoft) {
-    console.info(`[webhook/email] Soft bounce from ${provider} for ${email} — skipping suppression`)
+    console.info(`[webhook/email] ${provider} soft bounce — skipping suppression`)
     return NextResponse.json({ ok: true, soft: true })
   }
 
@@ -187,20 +194,20 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const workspaceIds = await resolveWorkspacesForEmail(email)
 
     if (workspaceIds.length === 0) {
-      console.warn(`[webhook/email] No workspace found for ${email} (${rawEventType}) — cannot suppress`)
+      console.warn(`[webhook/email] ${provider} ${rawEventType}: no workspace for this address — cannot suppress`)
       return NextResponse.json({ ok: true, noWorkspace: true })
     }
 
     for (const workspaceId of workspaceIds) {
       const result = await suppressAddress(email, reason, workspaceId)
       console.info(
-        `[webhook/email] ${provider} ${rawEventType} → suppressed ${email}`,
+        `[webhook/email] ${provider} ${rawEventType} → address suppressed`,
         { workspaceId, leadUpdated: result.leadUpdated, alreadyExisted: result.alreadyExisted },
       )
     }
   } catch (err) {
     // Log but acknowledge — the provider shouldn't retry our DB errors
-    console.error('[webhook/email] Failed to suppress address:', email, err)
+    console.error('[webhook/email] Failed to suppress address', { provider, rawEventType }, err)
   }
 
   return NextResponse.json({ ok: true })
