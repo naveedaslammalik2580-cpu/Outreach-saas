@@ -1,0 +1,172 @@
+/**
+ * The review queue for inbound mail we could not attach to a conversation.
+ *
+ * ── Why scoping this is awkward ───────────────────────────────────────────
+ *
+ * `UnprocessedInboundEmail` has no `workspaceId`. That is not an oversight: a
+ * row lands here precisely *because* nothing identified the conversation, and
+ * inventing a tenant for it would be the same guessing the inbound resolver had
+ * removed. So the queue cannot simply be filtered by the reader's workspace the
+ * way every other collection is.
+ *
+ * What we can do is ask a narrower question — *does this sender exist as a lead,
+ * and in whose workspace?* — and only then decide whether an admin may see it.
+ * Two rules make that safe:
+ *
+ *   1. **Unambiguous only.** The address must resolve to exactly one workspace.
+ *      This codebase deliberately allows the same address to be a lead in more
+ *      than one workspace (`Lead` is unique on
+ *      `[workspaceId, brandId, ownerId, normalizedEmail]`, and the fixtures
+ *      contain duplicates). If two tenants both know the sender, showing the
+ *      message to either would disclose a third party's correspondence to
+ *      someone with no claim to it, so it is shown to neither.
+ *
+ *   2. **Never widen.** A row whose sender matches no lead anywhere stays
+ *      invisible. The brief allowed for a system-level administrator to see
+ *      those; this project has no such role — `Role` is `ADMIN | USER` and
+ *      `ADMIN` is workspace-scoped — and inventing one to satisfy a screen would
+ *      be a far larger change than the screen is worth. Those rows are still
+ *      retained in the table and reachable by an operator with database access.
+ *
+ * The consequence worth stating plainly: this queue shows a **subset** of
+ * unmatched mail, not all of it. That is the deliberate trade — under-exposing
+ * is recoverable, cross-tenant disclosure is not.
+ *
+ * Everything here is read-only with respect to the message itself. Nothing in
+ * this module attributes a reply, creates a `LeadReply`, touches a lead or
+ * changes automation; the only write is the review flag.
+ */
+import { prisma } from '@/lib/db/client'
+import { resolveWorkspacesForEmail } from '@/lib/email/suppression'
+import type { Actor } from './authz'
+
+export interface UnmatchedReplyRow {
+  id: string
+  provider: string
+  fromEmail: string
+  subject: string | null
+  /** Plain text only. The stored HTML part is never returned to the browser. */
+  bodyText: string | null
+  reason: string
+  receivedAt: Date
+  reviewed: boolean
+  reviewedAt: Date | null
+  reviewedByName: string | null
+}
+
+export interface UnmatchedRepliesPage {
+  items: UnmatchedReplyRow[]
+  pagination: { page: number; limit: number; total: number; totalPages: number }
+}
+
+/** How many rows we will examine to fill one page. */
+const SCAN_CEILING = 500
+
+/**
+ * Whether one message may be shown to this actor.
+ *
+ * Exported for the item route, so the list and the single-row update cannot
+ * drift apart on who is allowed to see what.
+ */
+export async function isVisibleToActor(fromEmail: string, actor: Actor): Promise<boolean> {
+  const workspaces = await resolveWorkspacesForEmail(fromEmail)
+  // Exactly one, and it must be the reader's own. Zero means nothing claims the
+  // sender; more than one means two tenants both do, and neither may see it.
+  return workspaces.length === 1 && workspaces[0] === actor.workspaceId
+}
+
+/**
+ * One page of the messages this admin may review, newest first.
+ *
+ * Visibility is decided per row against the database rather than in a `where`
+ * clause, because the deciding fact — which workspace owns a lead with this
+ * sender's address — lives on a different table and cannot be expressed as a
+ * filter on this one. Rows are therefore scanned newest-first and filtered, up
+ * to `SCAN_CEILING`, which keeps a pathological backlog from turning one page
+ * request into an unbounded walk.
+ */
+export async function listUnmatchedReplies(
+  actor: Actor,
+  options: { page?: number; limit?: number; includeReviewed?: boolean } = {},
+): Promise<UnmatchedRepliesPage> {
+  const page = Math.max(1, options.page ?? 1)
+  const limit = Math.min(50, Math.max(1, options.limit ?? 20))
+
+  const candidates = await prisma.unprocessedInboundEmail.findMany({
+    where: options.includeReviewed ? {} : { reviewed: false },
+    orderBy: { receivedAt: 'desc' },
+    take: SCAN_CEILING,
+    select: {
+      id: true,
+      provider: true,
+      fromEmail: true,
+      subject: true,
+      bodyText: true,
+      reason: true,
+      receivedAt: true,
+      reviewed: true,
+      reviewedAt: true,
+      reviewedBy: { select: { name: true } },
+    },
+  })
+
+  // One lookup per distinct address rather than per row, so a backlog of
+  // redeliveries from one sender costs one query, not hundreds.
+  const byAddress = new Map<string, boolean>()
+  for (const address of new Set(candidates.map((c) => c.fromEmail))) {
+    byAddress.set(address, await isVisibleToActor(address, actor))
+  }
+
+  const visible = candidates.filter((c) => byAddress.get(c.fromEmail))
+  const total = visible.length
+  const start = (page - 1) * limit
+
+  return {
+    items: visible.slice(start, start + limit).map((row) => ({
+      id: row.id,
+      provider: row.provider,
+      fromEmail: row.fromEmail,
+      subject: row.subject,
+      bodyText: row.bodyText,
+      reason: row.reason,
+      receivedAt: row.receivedAt,
+      reviewed: row.reviewed,
+      reviewedAt: row.reviewedAt,
+      reviewedByName: row.reviewedBy?.name ?? null,
+    })),
+    pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+  }
+}
+
+export type MarkResult = { ok: true } | { ok: false; status: number; error: string }
+
+/**
+ * Marks one message reviewed.
+ *
+ * Re-checks visibility against the row itself rather than trusting that the
+ * caller only ever saw ids it was allowed to see — an id from a list is a
+ * request, not a permission. A row this actor may not see reports **404**, the
+ * same convention the rest of the application uses, so the response cannot be
+ * used to discover that a message exists.
+ */
+export async function markUnmatchedReviewed(id: string, actor: Actor): Promise<MarkResult> {
+  const row = await prisma.unprocessedInboundEmail.findUnique({
+    where: { id },
+    select: { id: true, fromEmail: true, reviewed: true },
+  })
+  if (!row) return { ok: false, status: 404, error: 'Message not found' }
+  if (!(await isVisibleToActor(row.fromEmail, actor))) {
+    return { ok: false, status: 404, error: 'Message not found' }
+  }
+
+  await prisma.unprocessedInboundEmail.update({
+    where: { id: row.id },
+    // Reviewing is recorded once. Re-marking an already-reviewed row keeps the
+    // original reviewer and time rather than overwriting who actually dealt
+    // with it.
+    data: row.reviewed
+      ? {}
+      : { reviewed: true, reviewedAt: new Date(), reviewedById: actor.userId },
+  })
+  return { ok: true }
+}

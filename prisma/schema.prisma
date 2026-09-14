@@ -101,6 +101,8 @@ model Workspace {
 }
 
 model User {
+  /// Unmatched inbound messages this admin has marked reviewed.
+  reviewedUnprocessedInbound UnprocessedInboundEmail[] @relation("UnprocessedInboundReviewer")
   id                String          @id @default(uuid())
   email             String          @unique
   passwordHash      String
@@ -1420,6 +1422,10 @@ model UnprocessedInboundEmail {
   workspaceId       String?
   reviewed          Boolean   @default(false)
   reviewedAt        DateTime?
+  /// Which admin marked it reviewed. SetNull rather than cascade: the record of
+  /// a message having been dealt with outlives the account that dealt with it.
+  reviewedById      String?
+  reviewedBy        User?     @relation("UnprocessedInboundReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
   createdAt         DateTime  @default(now())
 
   /// Idempotency for webhook retries. A provider redelivering the same inbound
@@ -1427,6 +1433,7 @@ model UnprocessedInboundEmail {
   /// fails on this constraint and the handler treats that as "already stored".
   @@unique([provider, providerInboundId, eventId])
   @@index([reviewed, receivedAt])
+  @@index([reviewedById])
   @@index([provider, receivedAt])
   @@index([workspaceId])
 }

@@ -112,5 +112,8 @@ export const config = {
     '/activity/:path*',
     '/settings/:path*',
     '/replies/:path*',
+    // Admin screens are protected like every other signed-in route; the role
+    // check itself lives in the page and the API, not at the edge.
+    '/admin/:path*',
   ],
 }
