@@ -35,6 +35,7 @@ const REASONS: Record<string, string> = {
   'no-threading-headers': 'No In-Reply-To or References header — probably a new message, not a reply',
   'no-matching-message': 'Threading headers present, but no message we sent matches them',
   'no-workspace-on-originating': 'The matched message has no workspace recorded',
+  'headers-unavailable': 'The message could not be fetched from Resend, so its threading headers were never read',
 }
 
 export default function UnmatchedRepliesPage() {

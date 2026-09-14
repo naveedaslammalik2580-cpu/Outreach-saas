@@ -33,9 +33,26 @@ export interface FakeProvider {
   providerMessageId: string
 }
 
+/** A received message as Resend's Received Emails API would return it. */
+export interface FakeReceivedEmail {
+  headers: Record<string, string>
+  text: string | null
+  html: string | null
+}
+
+export interface FakeReceiving {
+  /** Every `email_id` fetched, in order. */
+  calls: string[]
+  /** Messages by `email_id`. An id not listed fails with `failure`. */
+  messages: Record<string, FakeReceivedEmail>
+  failure: 'not-configured' | 'restricted-key' | 'not-found' | 'http-error' | 'network-error'
+}
+
 export interface Harness {
   prisma: FakePrisma
   provider: FakeProvider
+  /** Stands in for Resend's Received Emails API; never touches the network. */
+  receiving: FakeReceiving
   /** Requires a service module with the fakes already installed. */
   load: <T = Record<string, unknown>>(relative: string) => T
 }
@@ -99,6 +116,28 @@ export function createHarness(): Harness {
     },
   } as unknown as NodeJS.Module
 
+  // Received-mail reads. Defaults to "not configured", which is what a unit
+  // test environment genuinely is, so no test can reach Resend by accident.
+  const receiving: FakeReceiving = { calls: [], messages: {}, failure: 'not-configured' }
+  const receivingPath = resolveBuilt('lib/email/inbound/resendReceiving.js')
+  require.cache[receivingPath] = {
+    id: receivingPath,
+    filename: receivingPath,
+    loaded: true,
+    exports: {
+      RECEIVING_KEY_VAR: 'RESEND_INBOUND_API_KEY',
+      receivingApiKey: () => undefined,
+      fetchReceivedEmail: async (emailId: string) => {
+        receiving.calls.push(emailId)
+        const message = receiving.messages[emailId]
+        if (!message) return { ok: false, reason: receiving.failure }
+        const headers: Record<string, string> = {}
+        for (const [k, v] of Object.entries(message.headers)) headers[k.toLowerCase()] = v
+        return { ok: true, headers, text: message.text, html: message.html }
+      },
+    },
+  } as unknown as NodeJS.Module
+
   // Delivery is gated by the Phase 0 control; tests enable it explicitly so the
   // pipeline under test actually runs.
   process.env['EMAIL_DELIVERY_ENABLED'] = 'true'
@@ -111,6 +150,7 @@ export function createHarness(): Harness {
   return {
     prisma,
     provider,
+    receiving,
     load: <T = Record<string, unknown>>(relative: string): T =>
       require(resolveBuilt(relative)) as T,
   }

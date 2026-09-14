@@ -12,9 +12,9 @@
  *   1. `In-Reply-To`  → `rfcMessageId`
  *   2. `References`   → `rfcMessageId`, walked from the end so the *most
  *                       precise* referenced message wins rather than our newest row
- *   3. legacy: `In-Reply-To`/`References` → `providerMessageId`, for historical
- *      **Brevo** rows only (`rfcMessageId` null), where that value genuinely is
- *      the RFC Message-ID
+ *   3. `In-Reply-To`/`References` → `providerMessageId`, for **Brevo** rows only
+ *      (where that value is the Message-ID Brevo put on the wire), and only when
+ *      exactly one row carries it
  *   4. unmatched → retained for review
  *
  * There is deliberately no step that looks at an address. The previous
@@ -266,6 +266,10 @@ test('an unknown identifier is never resolved by address guessing', async () => 
 
 test('a reply with no threading headers at all is not attributed', async () => {
   const h = await setup()
+  // The message itself, as fetched from Resend, genuinely has no threading
+  // headers. (A failed fetch is a different case: see headers-unavailable in
+  // inbound-received-email-fetch.test.ts.)
+  h.receiving.messages['in-bare'] = { headers: { subject: 'hello' }, text: 'hi', html: null }
   const res = await post(h, reply({ emailId: 'in-bare', from: 'lead-a@example.invalid' }))
   assert.equal(res.body.unmatched, true)
   assert.equal(res.body.reason, 'no-threading-headers')
