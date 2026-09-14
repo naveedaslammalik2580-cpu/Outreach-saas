@@ -3,7 +3,7 @@ import { prisma } from '@/lib/db/client'
 import { markLeadReplied } from '@/lib/db/leads'
 import { verifyResendWebhook } from '@/lib/webhooks/verifyResend'
 import { markEmailReplied } from '@/lib/db/emails'
-import { normalizeProviderMessageId } from '@/lib/email/messageId'
+import { normalizeMessageId, parseMessageIdList } from '@/lib/email/messageId'
 import { recordProviderReply } from '@/lib/server/replies'
 import { getResend } from '@/lib/email/providers/resend'
 
@@ -103,16 +103,13 @@ const ORIGINATING_SELECT = {
   lead: { select: { id: true, workspaceId: true, firstName: true, lastName: true } },
 } as const
 
-/** Message ids out of a References header, newest last, normalised as stored. */
-function parseReferences(raw: string | undefined): string[] {
-  if (!raw) return []
-  const ids = raw.match(/<[^>]+>/g) ?? raw.split(/\s+/)
-  const seen = new Set<string>()
-  for (const id of ids) {
-    const normalised = normalizeProviderMessageId(id)
-    if (normalised) seen.add(normalised)
-  }
-  return Array.from(seen)
+/** The shape `ORIGINATING_SELECT` returns. */
+type OriginatingMessage = {
+  id: string
+  leadId: string
+  brandId: string
+  workspaceId: string | null
+  lead: { id: string; workspaceId: string; firstName: string; lastName: string } | null
 }
 
 // ─── Route ────────────────────────────────────────────────────────────────────
@@ -205,116 +202,107 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ ok: true, skipped: true })
   }
 
-  // 8. Resolve the conversation from provider identifiers, not from the address.
+  // 8. Resolve the conversation from message identifiers, never from addresses.
   //
-  //    Two members of the same workspace may each own the same address. Matching
-  //    on the address alone would attach one person's reply to the other's lead
-  //    and mix their conversations, so the In-Reply-To header is authoritative:
-  //    it identifies the exact EmailLog we sent, which in turn identifies the
-  //    lead, its owner and its workspace.
+  //    All outbound mail shares one common Reply-To, so the address a reply
+  //    arrives at says nothing about who it belongs to. Identity comes from the
+  //    threading headers: `In-Reply-To` names the exact message being answered,
+  //    and that message already knows its workspace, owner, lead and campaign.
+  //
+  //    There is deliberately no address-based fallback. Two members of one
+  //    workspace may each own the same lead address, and two workspaces may each
+  //    register the same sender address, so any guess from an address can credit
+  //    the wrong person or the wrong tenant. An identifier we do not recognise
+  //    produces an unmatched record for review — never an attribution.
   try {
-    const inReplyTo = normalizeProviderMessageId(data.headers?.['in-reply-to'])
+    const inReplyTo = normalizeMessageId(data.headers?.['in-reply-to'])
+    const references = parseMessageIdList(data.headers?.references)
 
-    let originating: {
-      id: string
-      leadId: string
-      brandId: string
-      workspaceId: string | null
-      lead: { id: string; workspaceId: string; firstName: string; lastName: string } | null
-    } | null = null
+    let originating: OriginatingMessage | null = null
+    let matchedBy: string | null = null
 
+    // ── 1. In-Reply-To against our own RFC Message-ID ───────────────────────
+    //
+    // The primary path. We mint this identifier ourselves before the send and
+    // put it on the wire, so it is the same value whichever provider delivered
+    // the message — which is what makes Resend-sent conversations resolvable at
+    // all. The column is unique, so a match is unambiguous.
     if (inReplyTo) {
       originating = await prisma.emailLog.findFirst({
-        where: { providerMessageId: inReplyTo },
+        where: { rfcMessageId: inReplyTo },
         select: ORIGINATING_SELECT,
       })
+      if (originating) matchedBy = 'in-reply-to/rfc'
     }
 
-    // The References header carries the whole thread. When a mail client
-    // answers a later message in a conversation, In-Reply-To can point at
-    // something we did not send while References still contains the message we
-    // did — so it is worth reading before giving up.
-    if (!originating) {
-      const referenced = parseReferences(data.headers?.references)
-      if (referenced.length) {
-        originating = await prisma.emailLog.findFirst({
-          where: { providerMessageId: { in: referenced } },
-          orderBy: { createdAt: 'desc' },
+    // ── 2. References against our own RFC Message-ID ────────────────────────
+    //
+    // Used when In-Reply-To is absent or names a message we did not send.
+    // `References` is ordered oldest-first and ends with the message being
+    // answered, so the **last** entry we recognise is the most precise answer.
+    // Walking from the end rather than taking the newest row by `createdAt` is
+    // what keeps campaign attribution on the message the customer actually
+    // replied to: answering Tuesday's mail must credit Tuesday, not Wednesday's
+    // later message in the same thread.
+    if (!originating && references.length) {
+      for (const candidate of [...references].reverse()) {
+        const found = await prisma.emailLog.findFirst({
+          where: { rfcMessageId: candidate },
           select: ORIGINATING_SELECT,
         })
+        if (found) {
+          originating = found
+          matchedBy = 'references/rfc'
+          break
+        }
       }
     }
 
-    // Last resort: resolve through the sender account the reply was addressed
-    // to.
+    // ── 3. Legacy compatibility: historical Brevo mail ──────────────────────
     //
-    // This exists because the two providers return different things as the
-    // "message id". Brevo returns the real RFC Message-ID, which is exactly
-    // what a reply's In-Reply-To contains, so the header match above works.
-    // Resend returns its own API UUID, which is *not* the Message-ID it stamps
-    // on the outgoing mail — so a reply to anything sent through Resend could
-    // never match, and was being dropped as an unresolved conversation. That is
-    // the reason replies were not appearing.
+    // Messages sent before we minted our own identifier have `rfcMessageId`
+    // null and only a `providerMessageId`. For Brevo that value *is* the RFC
+    // Message-ID, so the match is exact and deterministic — the same kind of
+    // identifier comparison as above, not a guess. Resend rows are unreachable
+    // this way by construction, because their stored value is an API UUID that
+    // never appears in a reply header; those remain unmatched, which is correct.
     //
-    // Matching on the from-address alone is still refused: two members of one
-    // workspace may each own the same lead address. What makes this safe is the
-    // **recipient** side. The reply arrived at one of our sender addresses, and
-    // a sender account belongs to exactly one owner, brand and workspace. So we
-    // pin the sender account first and only then look for a lead of that owner
-    // with this address. No attribution is guessed.
+    // Scoped to rows with no `rfcMessageId` so it can only ever serve genuinely
+    // historical mail, and cannot shadow the primary path for new messages.
     if (!originating) {
-      const deliveredTo = Array.isArray(data.to) ? data.to.map(parseAddress).filter(Boolean) : []
-      if (deliveredTo.length) {
-        const sender = await prisma.senderAccount.findFirst({
-          where: { email: { in: deliveredTo, mode: 'insensitive' } },
-          select: { id: true, ownerId: true, workspaceId: true, brandId: true },
+      for (const candidate of [inReplyTo, ...[...references].reverse()].filter(Boolean) as string[]) {
+        const found = await prisma.emailLog.findFirst({
+          where: { providerMessageId: candidate, rfcMessageId: null, provider: 'brevo' },
+          select: ORIGINATING_SELECT,
         })
-        if (sender) {
-          // Resolved in two explicit steps rather than one relation filter: the
-          // lead set is pinned to this sender's own owner, brand and workspace
-          // first, so the message lookup cannot reach outside it.
-          const candidates = await prisma.lead.findMany({
-            where: {
-              normalizedEmail: fromEmail,
-              workspaceId: sender.workspaceId,
-              brandId: sender.brandId,
-              ownerId: sender.ownerId,
-            },
-            select: { id: true },
-          })
-          originating = candidates.length
-            ? await prisma.emailLog.findFirst({
-                where: {
-                  senderAccountId: sender.id,
-                  workspaceId: sender.workspaceId,
-                  brandId: sender.brandId,
-                  leadId: { in: candidates.map((c) => c.id) },
-                },
-                orderBy: { createdAt: 'desc' },
-                select: ORIGINATING_SELECT,
-              })
-            : null
-          if (originating) {
-            console.info('[webhook/inbound] Resolved by sender account + lead address', {
-              senderAccountId: sender.id,
-            })
-          }
+        if (found) {
+          originating = found
+          matchedBy = 'legacy/brevo-provider-id'
+          break
         }
       }
     }
 
     if (!originating) {
-      // Without a resolvable identifier we deliberately do not guess. Attaching
-      // by address could credit the wrong owner, so the event is acknowledged
-      // and recorded as unmatched instead. See docs/PHASE_5_BACKEND.md for the
-      // provider configuration needed to make In-Reply-To reliable.
-      console.info(
-        '[webhook/inbound] No originating email resolved for reply from',
+      // Nothing recognised it. The message is kept for manual review rather than
+      // discarded: before this, an unresolvable reply was acknowledged with 200
+      // and the body thrown away, so a real customer answer could vanish without
+      // trace. No attribution is invented here.
+      const reason = !inReplyTo && references.length === 0
+        ? 'no-threading-headers'
+        : 'no-matching-message'
+      await retainUnmatched({
+        payload,
+        emailId,
         fromEmail,
-        inReplyTo ? '(In-Reply-To did not match a sent message)' : '(no In-Reply-To header)',
-      )
-      await finaliseLog(logId, true, 'unresolved-conversation', t0)
-      return NextResponse.json({ ok: true, unmatched: true })
+        data,
+        inReplyToRaw: data.headers?.['in-reply-to'] ?? null,
+        referencesRaw: data.headers?.references ?? null,
+        reason,
+      })
+      console.info('[webhook/inbound] Unmatched reply retained for review', { reason, emailId })
+      await finaliseLog(logId, true, reason, t0)
+      return NextResponse.json({ ok: true, unmatched: true, reason })
     }
 
     // BUG 1 FIX: Resend's inbound webhook delivers only metadata — text/html are
@@ -371,7 +359,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     console.info(
-      '[webhook/inbound] Reply attached to ' +
+      `[webhook/inbound] Reply attached via ${matchedBy ?? 'unknown'} to ` +
         `${originating.lead?.firstName ?? ''} ${originating.lead?.lastName ?? ''}`.trim(),
       { leadId: originating.leadId, emailLogId: originating.id },
     )
@@ -405,6 +393,61 @@ async function finaliseLog(
     })
   } catch {
     // Best-effort — don't let log update failure bubble
+  }
+}
+
+/**
+ * Keeps an inbound message we could not attach to any conversation.
+ *
+ * The point is that nothing is lost and nothing is guessed. The row records the
+ * message as it arrived — addresses, subject, both body parts, the threading
+ * headers and the untouched payload — together with the reason resolution
+ * failed, so a person can see *why* it did not match and reprocess it later
+ * without asking the provider to redeliver.
+ *
+ * It is not attributed to anybody. There is no lead, no owner and no workspace
+ * on it unless the inbound address itself named one, because inferring those
+ * from a from-address is exactly the guessing this phase removed.
+ *
+ * Retries are idempotent: `(provider, providerInboundId, eventId)` is unique, so
+ * a provider redelivering the same message three times leaves one row. A unique
+ * violation here means "already stored", which is a success, not an error.
+ */
+async function retainUnmatched(input: {
+  payload: ResendInboundPayload
+  emailId: string | null
+  fromEmail: string
+  data: InboundData
+  inReplyToRaw: string | null
+  referencesRaw: string | null
+  reason: string
+}): Promise<void> {
+  try {
+    await prisma.unprocessedInboundEmail.create({
+      data: {
+        provider: 'resend-inbound',
+        providerInboundId: input.emailId,
+        eventId: input.emailId,
+        fromEmail: input.fromEmail,
+        toAddresses: Array.isArray(input.data.to) ? input.data.to : [],
+        subject: typeof input.data.subject === 'string' ? input.data.subject : null,
+        bodyText: input.data.text ?? null,
+        bodyHtml: input.data.html ?? null,
+        inReplyTo: input.inReplyToRaw,
+        references: input.referencesRaw,
+        receivedAt: input.payload.created_at ? new Date(input.payload.created_at) : new Date(),
+        reason: input.reason,
+        rawPayload: input.payload as object,
+      },
+    })
+  } catch (err) {
+    if (isUniqueViolation(err)) {
+      console.info('[webhook/inbound] Unmatched reply already retained:', input.emailId)
+      return
+    }
+    // Never fail the webhook over bookkeeping — a 500 here would make the
+    // provider retry a message we already decided we cannot route.
+    console.error('[webhook/inbound] Failed to retain unmatched reply:', err)
   }
 }
 

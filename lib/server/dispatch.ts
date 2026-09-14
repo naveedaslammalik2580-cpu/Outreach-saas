@@ -24,7 +24,7 @@ import { prisma } from '@/lib/db/client'
 import { sendEmail as dispatchToProvider } from '@/lib/email/sendEmail'
 import type { Provider } from '@/lib/email/sendEmail'
 import { renderTemplate, buildLeadVariables } from '@/lib/email/renderer'
-import { normalizeProviderMessageId } from '@/lib/email/messageId'
+import { normalizeProviderMessageId, generateRfcMessageId } from '@/lib/email/messageId'
 import { notifyUser, notifyOwnerAndAdmins } from './notifications'
 import {
   EMAIL_DELIVERY_DISABLED_MESSAGE,
@@ -231,6 +231,12 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     `<p style="font-size:11px;color:#999;margin:0;">Don't want these emails? ` +
     `<a href="${unsubscribeUrl}" style="color:#999;">Unsubscribe</a></p>`
 
+  // Minted here, once, before any provider is chosen. The dispatch layer owns
+  // the logical message identity: if Brevo refuses and Resend sends the retry,
+  // both carry this same value, so the conversation has one identifier whatever
+  // path it took. Adapters never generate their own.
+  const rfcMessageId = generateRfcMessageId()
+
   let providerResult: Awaited<ReturnType<typeof dispatchToProvider>>
   let ambiguous = false
   try {
@@ -243,6 +249,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       forceProvider: (workspace.emailProvider ?? 'auto') as 'auto' | Provider,
       workspaceId: input.workspaceId,
       replyTo: process.env.INBOUND_EMAIL_ADDRESS?.trim() || undefined,
+      rfcMessageId,
       idempotencyKey: input.idempotencyKey,
     })
   } catch (error) {
@@ -267,6 +274,9 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       from: fromHeader,
       unsubscribeToken: null,
       providerMessageId: null,
+      // Recorded even though the outcome is uncertain: if the message did go
+      // out, a reply to it must still be recognisable.
+      rfcMessageId,
       provider: null,
     })
     // Reservation deliberately kept: the message may have gone out.
@@ -292,6 +302,9 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       from: fromHeader,
       unsubscribeToken: null,
       providerMessageId: null,
+      // Recorded even on a failed or uncertain attempt: the message may still
+      // have gone out, and if a reply arrives we must be able to recognise it.
+      rfcMessageId,
       provider: providerResult.provider ?? null,
     })
     await releaseSenderCapacity(quotaKey)
@@ -323,6 +336,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     from: fromHeader,
     unsubscribeToken,
     providerMessageId: normalizeProviderMessageId(providerResult.providerMessageId),
+    rfcMessageId,
     provider: providerResult.provider ?? null,
   })
 
@@ -430,6 +444,9 @@ function writeLog(
     from: string
     unsubscribeToken: string | null
     providerMessageId: string | null
+    /// Ours, not the provider's. Stored alongside rather than instead of
+    /// `providerMessageId`: the two answer different questions.
+    rfcMessageId: string | null
     provider: string | null
   },
 ) {
@@ -458,6 +475,7 @@ function writeLog(
       provider: fields.provider,
       unsubscribeToken: fields.unsubscribeToken,
       providerMessageId: fields.providerMessageId,
+      rfcMessageId: fields.rfcMessageId,
       idempotencyKey: input.idempotencyKey,
     },
     select: { id: true },

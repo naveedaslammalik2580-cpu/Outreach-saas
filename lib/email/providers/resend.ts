@@ -5,6 +5,7 @@ import {
   assertEmailDeliveryEnabled,
   isEmailDeliveryEnabled,
 } from '@/lib/safety/controls'
+import { formatMessageIdHeader } from '@/lib/email/messageId'
 
 export type { ProviderSendOptions, ProviderSendResult }
 
@@ -27,6 +28,14 @@ export async function sendViaResend(opts: ProviderSendOptions): Promise<Provider
     // The installed SDK (resend@6) takes idempotencyKey as a request option.
     // Replaying the same key returns the original message instead of sending a
     // second copy, which is what makes an uncertain outcome safe to reconcile.
+    // The installed SDK (resend@6) exposes `headers` on the send options as
+    // "Custom headers to add to the email", which is how our own Message-ID gets
+    // onto the wire. This is the change that makes Resend replies resolvable at
+    // all: Resend's API returns its own UUID, which never appears in a reply's
+    // `In-Reply-To`, so before this there was nothing to match a Resend-sent
+    // conversation on.
+    const messageIdHeader = formatMessageIdHeader(opts.rfcMessageId ?? '')
+
     const { data, error } = await getResend().emails.send(
       {
         from: opts.from,
@@ -35,6 +44,7 @@ export async function sendViaResend(opts: ProviderSendOptions): Promise<Provider
         html: opts.html,
         text: opts.text,
         ...(opts.replyTo && { reply_to: opts.replyTo }),
+        ...(messageIdHeader && { headers: { 'Message-ID': messageIdHeader } }),
       },
       opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : undefined,
     )

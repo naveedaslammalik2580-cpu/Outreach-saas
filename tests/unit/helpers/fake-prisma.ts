@@ -296,6 +296,7 @@ function applyData(row: Row, data: Row | undefined): void {
 
 export interface FakePrisma {
   brand: FakeModel
+  unprocessedInboundEmail: FakeModel
   brandMembership: FakeModel
   workspace: FakeModel
   user: FakeModel
@@ -349,11 +350,18 @@ export function createFakePrisma(): FakePrisma {
         repliedAt: null,
         bouncedAt: null,
         providerMessageId: null,
+        rfcMessageId: null,
         batchId: null,
         actingUserId: null,
       },
     }),
     emailSuppression: new FakeModel('emailSuppression', { unique: [['workspaceId', 'email']] }),
+    // Mirrors the real unique key, so a redelivered webhook is rejected here the
+    // same way Postgres rejects it.
+    unprocessedInboundEmail: new FakeModel('unprocessedInboundEmail', {
+      unique: [['provider', 'providerInboundId', 'eventId']],
+      defaults: { reviewed: false, reviewedAt: null, workspaceId: null, eventId: null, providerInboundId: null },
+    }),
     senderDayUsage: new FakeModel('senderDayUsage', {
       unique: [['workspaceId', 'userId', 'senderAccountId', 'day']],
       defaults: { reserved: 0, accepted: 0 },

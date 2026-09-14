@@ -579,6 +579,22 @@ model EmailLog {
   senderAccount     SenderAccount? @relation(fields: [senderAccountId], references: [id], onDelete: SetNull)
   unsubscribeToken  String?        @unique
   providerMessageId String?
+  /// The RFC 5322 `Message-ID` we put on the outgoing mail ourselves, without
+  /// angle brackets and lowercased.
+  ///
+  /// Separate from `providerMessageId` on purpose: that column holds whatever
+  /// the sending API returned and means different things per provider (Brevo
+  /// returns the real Message-ID, Resend an API UUID), so it stays the provider
+  /// tracking handle. This column is the reply-threading key, and it is the same
+  /// value whichever provider ends up sending — including after a failover from
+  /// Brevo to Resend.
+  ///
+  /// Nullable because every message sent before this existed has none, and
+  /// inventing values for them would fabricate history. Unique because it is the
+  /// identifier an inbound reply resolves through, and two rows answering to one
+  /// identifier would make that resolution ambiguous; Postgres allows many NULLs
+  /// under a unique index, which is what the historical rows need.
+  rfcMessageId      String?   @unique
   retries           EmailRetry[]
   deadLetter        EmailDeadLetter?
   // Correlation back-references. Each is SetNull on the far side, so removing
@@ -1356,4 +1372,61 @@ model LeadImportPreview {
   /// Expiry sweep: purgeExpiredPreviews deletes unconfirmed rows past this.
   @@index([expiresAt])
   @@index([brandId])
+}
+
+/// An inbound message we received but could not attach to a conversation.
+///
+/// Kept deliberately separate from `LeadReply`. A `LeadReply` is a reply *to a
+/// specific lead*: it carries non-null `workspaceId`, `brandId` and `leadId` and
+/// is the row every ownership check reads through. An unmatched message has none
+/// of those — that is precisely what makes it unmatched — so storing it in
+/// `LeadReply` would mean loosening those columns to nullable and weakening every
+/// permission query that depends on them.
+///
+/// Before this table existed, an unresolvable reply was acknowledged with 200 and
+/// the body thrown away, so a customer's answer could be lost with no trace. It
+/// is now retained for manual review, and carries enough of the original event to
+/// diagnose *why* it did not resolve.
+///
+/// Nothing here is treated as attributed. The optional `workspaceId` is a hint
+/// recorded only when the inbound address itself identified one, never a guess
+/// from a lead or sender address, and it does not grant anyone access to the row.
+model UnprocessedInboundEmail {
+  id                String    @id @default(uuid())
+  /// Which inbound integration delivered it, e.g. "resend-inbound".
+  provider          String
+  /// The provider's own id for this inbound message. Null when the payload
+  /// carried none, which is why the dedupe key below also includes the event.
+  providerInboundId String?
+  /// The webhook delivery/event identifier, when the provider supplies one.
+  eventId           String?
+  fromEmail         String
+  /// Every recipient the payload listed, verbatim.
+  toAddresses       String[]
+  subject           String?
+  bodyText          String?
+  bodyHtml          String?
+  /// Threading headers exactly as received, for diagnosis and later reprocessing.
+  inReplyTo         String?
+  references        String?
+  receivedAt        DateTime
+  /// Why resolution failed, e.g. "no-threading-headers" or "no-matching-message".
+  reason            String
+  /// The untouched provider payload, so a message can be reprocessed once the
+  /// cause is understood without asking the provider to redeliver.
+  rawPayload        Json
+  /// Set only when the inbound address itself identified a workspace. A hint for
+  /// triage, never an attribution, and never used to grant access.
+  workspaceId       String?
+  reviewed          Boolean   @default(false)
+  reviewedAt        DateTime?
+  createdAt         DateTime  @default(now())
+
+  /// Idempotency for webhook retries. A provider redelivering the same inbound
+  /// message must update nothing and insert nothing a second time; the insert
+  /// fails on this constraint and the handler treats that as "already stored".
+  @@unique([provider, providerInboundId, eventId])
+  @@index([reviewed, receivedAt])
+  @@index([provider, receivedAt])
+  @@index([workspaceId])
 }

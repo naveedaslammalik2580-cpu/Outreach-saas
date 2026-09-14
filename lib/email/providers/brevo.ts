@@ -2,6 +2,7 @@ import {
   EMAIL_DELIVERY_DISABLED_MESSAGE,
   isEmailDeliveryEnabled,
 } from '@/lib/safety/controls'
+import { formatMessageIdHeader } from '@/lib/email/messageId'
 
 export interface ProviderSendOptions {
   to: string
@@ -10,6 +11,17 @@ export interface ProviderSendOptions {
   html: string
   text: string
   replyTo?: string
+  /**
+   * The RFC `Message-ID` this logical send must carry, bare (no angle
+   * brackets).
+   *
+   * Minted once by the dispatch layer and handed to whichever provider actually
+   * sends, so a Brevo failure followed by a Resend retry still produces one
+   * identity for one logical message. Adapters must set it as a header and must
+   * never generate one of their own — two adapters inventing separate ids is the
+   * situation this field exists to prevent.
+   */
+  rfcMessageId?: string
   /**
    * Stable key for one logical send.
    *
@@ -42,6 +54,8 @@ export async function sendViaBrevo(opts: ProviderSendOptions): Promise<ProviderS
     const apiKey = getApiKey()
 
     // Parse "Display Name <email>" format
+    const messageIdHeader = formatMessageIdHeader(opts.rfcMessageId ?? '')
+
     const fromMatch = opts.from.match(/^"?([^"<]+)"?\s*<([^>]+)>$/)
     const senderName = fromMatch ? fromMatch[1].trim() : opts.from
     const senderEmail = fromMatch ? fromMatch[2].trim() : opts.from
@@ -60,6 +74,11 @@ export async function sendViaBrevo(opts: ProviderSendOptions): Promise<ProviderS
         htmlContent: opts.html,
         textContent: opts.text,
         ...(opts.replyTo && { replyTo: { email: opts.replyTo } }),
+        // Brevo's transactional API passes `headers` through to the message.
+        // Setting `Message-Id` ourselves means the value a reply carries in
+        // `In-Reply-To` is one we chose and stored, rather than whatever the
+        // provider happened to generate.
+        ...(messageIdHeader && { headers: { 'Message-Id': messageIdHeader } }),
       }),
     })
 
