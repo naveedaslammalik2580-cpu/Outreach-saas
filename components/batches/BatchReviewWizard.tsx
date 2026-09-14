@@ -24,7 +24,8 @@ import {
   type BatchView,
   type SequenceStepInput,
 } from '@/lib/client/batches'
-import { getMemberSenders } from '@/lib/client/workspace'
+import { getMemberSenders, type MemberSender } from '@/lib/client/workspace'
+import { readItems } from '@/lib/client/shape'
 import { renderEmailTemplate } from '@/lib/email/renderTemplate'
 import { MAX_SEQUENCE_STEPS } from '@/lib/workflow/sequence'
 import { PERSONALIZATION_PREVIEW_COUNT } from '@/lib/workflow/constants'
@@ -81,7 +82,9 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
   const { data: sendersRes } = useSWR(`wizard-senders-${batch.ownerId}`, () =>
     getMemberSenders(batch.ownerId),
   )
-  const senders = sendersRes?.data ?? []
+  // `readItems` rather than `?? []`: the payload is an envelope, and a shape
+  // this build does not understand must render as empty, never throw.
+  const senders = readItems<MemberSender>(sendersRes?.data)
 
   const { data: recipientsRes } = useSWR(`wizard-recipients-${batch.id}`, () =>
     listBatchRecipients(batch.id, 1, 200),

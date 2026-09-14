@@ -1294,7 +1294,19 @@ function handleWorkspace(method: string, path: string, body: unknown): MockResul
     if (!db.users.some((u) => u.id === memberId && u.workspaceId === me.workspaceId)) {
       return notFound('Member')
     }
-    return ok(sendersFor(memberId))
+    // Same envelope as the real route: `{ items, defaultSenderAccountId }`.
+    // It used to return a bare array, so every test passed against a shape
+    // production never sends — which is precisely how the Send dialog shipped
+    // with a `.filter` on an object.
+    const rows = sendersFor(memberId)
+    const member = db.users.find((u) => u.id === memberId)
+    return ok({
+      items: rows,
+      defaultSenderAccountId:
+        member && rows.some((r) => r.id === member.defaultSenderAccountId)
+          ? member.defaultSenderAccountId
+          : null,
+    })
   }
 
   if (path === '/api/workspace/members' && method === 'POST') {

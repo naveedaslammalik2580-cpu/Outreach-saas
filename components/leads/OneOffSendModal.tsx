@@ -14,8 +14,10 @@ import useSWR from 'swr'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { listTemplates } from '@/lib/client/templates'
-import { listMemberSenders } from '@/lib/client/workspace'
+import { listMemberSenders, type MemberSender } from '@/lib/client/workspace'
+import { readItems } from '@/lib/client/shape'
 import { sendOneOffEmail, type Lead } from '@/lib/client/leads'
+import type { Template } from '@/lib/client/templates'
 import { renderEmailTemplate } from '@/lib/email/renderTemplate'
 import { useAuth } from '@/lib/context/auth-context'
 import toast from 'react-hot-toast'
@@ -48,15 +50,34 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
 
   // Eligibility follows the lead's owner. An admin composing for a member must
   // use that member's senders — never their own.
+  //
+  // Scoped to the lead's brand on purpose: the send is dispatched with
+  // `lead.brandId`, and the server refuses a sender from another brand. Listing
+  // one here would offer a choice that cannot succeed.
   const { data: senderRes, isLoading: sendersLoading } = useSWR(
-    isOpen ? ['member-senders', lead.ownerId] : null,
-    () => listMemberSenders(lead.ownerId),
+    isOpen ? ['member-senders', lead.ownerId, lead.brandId] : null,
+    () => listMemberSenders(lead.ownerId, lead.brandId),
   )
-  const { data: tplRes } = useSWR(isOpen ? 'templates-list-100' : null, () => listTemplates(1, 100))
+  const { data: tplRes, isLoading: templatesLoading } = useSWR(
+    isOpen ? 'templates-list-100' : null,
+    () => listTemplates(1, 100),
+  )
 
-  const senders = useMemo(() => senderRes?.data ?? [], [senderRes?.data])
-  const templates = useMemo(() => tplRes?.data?.items ?? [], [tplRes?.data?.items])
+  // `readItems` rather than `?? []`. The nullish default only guards null and
+  // undefined; the member-senders route answers an envelope, so the old code
+  // handed an object to `.filter` and threw inside render — which React reports
+  // as "Application error: a client-side exception has occurred", taking the
+  // whole page down rather than just this dialog.
+  const senders = useMemo(() => readItems<MemberSender>(senderRes?.data), [senderRes?.data])
+  const templates = useMemo(() => readItems<Template>(tplRes?.data), [tplRes?.data])
+
+  // Mirrors the server's own rule: a sender must be active to be offered. Brand,
+  // ownership, warm-up, quota and suppression are all still re-checked server
+  // side at dispatch — this list is a convenience, never the boundary.
   const eligible = useMemo(() => senders.filter((s) => s.isActive), [senders])
+
+  const sendersError = senderRes?.error ?? null
+  const templatesError = tplRes?.error ?? null
   const actingForSomeoneElse = Boolean(user && user.id !== lead.ownerId)
 
   useEffect(() => {
@@ -119,11 +140,35 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
 
   const sender = eligible.find((s) => s.id === senderAccountId)
   const suppressed = lead.unsubscribed
+
+  // Everything that stops this dialog being usable, in priority order. Each is a
+  // distinct state with its own wording, so a person is never left guessing
+  // whether the list is still loading, failed, or is genuinely empty.
   const blockedReason = suppressed
     ? 'This lead has unsubscribed and cannot be emailed.'
-    : !sendersLoading && eligible.length === 0
-      ? `${ownerName ?? 'This lead’s owner'} has no active sender account. An admin must assign or activate one in Settings.`
-      : null
+    : sendersError
+      ? `Sender accounts could not be loaded: ${sendersError}`
+      : !sendersLoading && senders.length === 0
+        ? `No verified sender account is available for this brand. ${
+            ownerName ?? 'This lead’s owner'
+          } has no sender assigned to it — an admin can add one in Sender Accounts.`
+        : !sendersLoading && eligible.length === 0
+          ? `No verified sender account is available for this brand. ${
+              ownerName ?? 'This lead’s owner'
+            } has ${
+              senders.length === 1 ? 'one sender' : `${senders.length} senders`
+            } for it, but ${
+              senders.length === 1 ? 'it is not activated' : 'none are activated'
+            }. An admin must activate ${
+              senders.length === 1 ? 'it' : 'one'
+            } in Sender Accounts.`
+          : null
+
+  // Send stays unavailable until there is a sender the server will accept and a
+  // message with real content. A template is genuinely optional here — the blank
+  // email is a supported path — so the requirement is a valid *message*, which
+  // is what choosing a template produces.
+  const canSend = Boolean(senderAccountId) && subject.trim().length > 0 && body.trim().length > 0
 
   return (
     <Modal
@@ -142,7 +187,11 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
           </p>
         )}
 
-        {blockedReason ? (
+        {sendersLoading ? (
+          <p role="status" aria-live="polite" className="rounded-lg border border-border bg-bg2 px-3 py-3 text-sm text-muted">
+            Loading sender accounts…
+          </p>
+        ) : blockedReason ? (
           <div role="alert" className="rounded-lg bg-[rgba(239,68,68,0.08)] border border-[rgba(239,68,68,0.25)] px-3 py-3 text-sm text-danger">
             {blockedReason}
           </div>
@@ -182,6 +231,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
                 id="oneoff-template"
                 className={FIELD}
                 value={templateId}
+                disabled={templatesLoading || Boolean(templatesError)}
                 onChange={(e) => applyTemplate(e.target.value)}
               >
                 <option value="">— blank email —</option>
@@ -189,6 +239,17 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
                   <option key={t.id} value={t.id}>{t.name}</option>
                 ))}
               </select>
+              {templatesError ? (
+                <p role="alert" className="mt-1 text-xs text-danger">
+                  Templates could not be loaded: {templatesError}. You can still write this email by hand.
+                </p>
+              ) : templatesLoading ? (
+                <p aria-live="polite" className="mt-1 text-xs text-muted">Loading templates…</p>
+              ) : templates.length === 0 ? (
+                <p className="mt-1 text-xs text-muted">
+                  No templates exist for this brand yet. Write the message below, or create one in Templates.
+                </p>
+              ) : null}
             </div>
 
             <div>
@@ -230,7 +291,9 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
 
             <div className="flex gap-3">
               <Button variant="ghost" onClick={onClose} className="flex-1">Cancel</Button>
-              <Button onClick={toReview} className="flex-1">Review before sending</Button>
+              <Button onClick={toReview} disabled={!canSend} className="flex-1">
+                Review before sending
+              </Button>
             </div>
           </>
         ) : (
@@ -266,7 +329,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
               <Button variant="ghost" onClick={() => setStep('compose')} className="flex-1">
                 Back to editing
               </Button>
-              <Button loading={sending} onClick={() => void confirmSend()} className="flex-1">
+              <Button loading={sending} disabled={!canSend} onClick={() => void confirmSend()} className="flex-1">
                 Send this email
               </Button>
             </div>

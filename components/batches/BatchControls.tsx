@@ -20,7 +20,8 @@ import {
   simulateBatchSend,
   type BatchView,
 } from '@/lib/client/batches'
-import { getMemberSenders } from '@/lib/client/workspace'
+import { getMemberSenders, type MemberSender } from '@/lib/client/workspace'
+import { readItems } from '@/lib/client/shape'
 import { PAUSABLE_BATCH_STATES, TERMINAL_BATCH_STATES } from '@/lib/workflow/types'
 
 const SELECT_STYLE: React.CSSProperties = {
@@ -50,7 +51,9 @@ export function BatchControls({
   const { data: sendersRes } = useSWR(`controls-senders-${batch.ownerId}`, () =>
     getMemberSenders(batch.ownerId),
   )
-  const senders = sendersRes?.data ?? []
+  // `readItems` rather than `?? []`: the payload is an envelope, and a shape
+  // this build does not understand must render as empty, never throw.
+  const senders = readItems<MemberSender>(sendersRes?.data)
   // Only senders below the daily threshold are usable right now.
   const available = senders.filter((s) => s.isActive && s.id !== batch.senderAccountId)
 

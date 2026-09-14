@@ -1,6 +1,6 @@
 import { API_ROUTES } from '@/lib/api/routes'
 import { apiRequest, type ApiResponse } from './api'
-import type { SenderAccount } from './senderAccounts'
+import { readItems, isMalformedList } from './shape'
 
 export interface WorkspaceMember {
   brandIds?: string[]
@@ -46,11 +46,9 @@ export function setMemberSender(
 /** Sender accounts a member is allowed to send through. */
 export function getMemberSenders(
   memberId: string,
-): Promise<ApiResponse<SenderAccount[]>> {
-  return apiRequest<SenderAccount[]>(
-    'GET',
-    `${API_ROUTES.workspace.members}/${memberId}/senders`,
-  )
+  brandId?: string | null,
+): Promise<ApiResponse<MemberSenders>> {
+  return listMemberSenders(memberId, brandId)
 }
 
 export function deleteMember(id: string): Promise<ApiResponse<null>> {
@@ -79,14 +77,61 @@ export function updateWorkspace(
   return apiRequest<WorkspaceInfo>('PATCH', API_ROUTES.workspace.update, data)
 }
 
+/** One row from the member-senders endpoint. */
+export interface MemberSender {
+  id: string
+  name: string
+  email: string
+  isActive: boolean
+  warmupStatus?: string
+  brandId?: string
+}
+
+/** The member-senders payload, as `GET …/members/:id/senders` actually sends it. */
+export interface MemberSenders {
+  items: MemberSender[]
+  defaultSenderAccountId: string | null
+}
+
 /**
  * Sender accounts assigned to one member.
  *
  * Used when composing on someone's behalf: eligibility follows the lead's
  * owner, never the person clicking send.
+ *
+ * The route answers `{ items, defaultSenderAccountId }`. This function used to
+ * declare a bare array, which type-checked fine — nothing verifies a client's
+ * declared type against its route — and then crashed every caller that reached
+ * for `.filter`/`.map` on it. The payload is now normalised here, once, so no
+ * caller has to know which envelope arrived and none of them can crash on it.
+ *
+ * `brandId` matters for correctness, not just filtering: a send is dispatched
+ * with the *lead's* brand, and `checkSenderEligibility` refuses a sender from a
+ * different one. Offering an out-of-brand sender would present a choice the
+ * server is bound to reject.
  */
-export function listMemberSenders(
+export async function listMemberSenders(
   memberId: string,
-): Promise<ApiResponse<Array<{ id: string; name: string; email: string; isActive: boolean }>>> {
-  return apiRequest('GET', `${API_ROUTES.workspace.members}/${memberId}/senders`)
+  brandId?: string | null,
+): Promise<ApiResponse<MemberSenders>> {
+  const query = brandId ? `?brandId=${encodeURIComponent(brandId)}` : ''
+  const res = await apiRequest<unknown>(
+    'GET',
+    `${API_ROUTES.workspace.members}/${memberId}/senders${query}`,
+  )
+  if (res.error) return { data: null, error: res.error }
+
+  const payload = res.data
+  if (isMalformedList(payload)) {
+    return { data: null, error: 'The server sent a sender list this page could not read.' }
+  }
+  const defaultSenderAccountId =
+    typeof payload === 'object' && payload !== null && 'defaultSenderAccountId' in payload
+      ? ((payload as { defaultSenderAccountId?: unknown }).defaultSenderAccountId as string | null) ?? null
+      : null
+
+  return {
+    data: { items: readItems<MemberSender>(payload), defaultSenderAccountId },
+    error: null,
+  }
 }

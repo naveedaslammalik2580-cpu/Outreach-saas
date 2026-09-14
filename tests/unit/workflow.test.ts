@@ -240,8 +240,15 @@ test("a user can only pick senders assigned to them", () => {
   const refused = req('PATCH', `/api/batches/${id}`, { senderAccountId: 'snd_0001' })
   assert.equal(refused.status, 403)
 
-  const mine = data(req('GET', `/api/workspace/members/${IDS.user}/senders`)) as any[]
-  assert.ok(mine.every((s) => s.ownerId === IDS.user))
+  // The route answers an envelope, not a bare array. This assertion used to cast
+  // the payload to `any[]`, which is how a real shape mismatch stayed invisible
+  // here while crashing the Send dialog in production.
+  const payload = data(req('GET', `/api/workspace/members/${IDS.user}/senders`)) as {
+    items: Array<{ ownerId: string }>
+    defaultSenderAccountId: string | null
+  }
+  assert.ok(Array.isArray(payload.items), 'member senders must arrive under `items`')
+  assert.ok(payload.items.every((s) => s.ownerId === IDS.user))
 })
 
 test('changing a default sender does not rewrite past attribution', () => {
