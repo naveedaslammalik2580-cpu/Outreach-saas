@@ -5,6 +5,7 @@ import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
 import { getUserMetrics, getAdminMetrics } from '@/lib/db'
 import { successResponse, errorResponse } from '@/lib/api/response'
+import { isDatabaseUnavailable } from '@/lib/db/availability'
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
@@ -21,7 +22,21 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
       const metrics = await getUserMetrics(actor.userId, actor.workspaceId, ids)
       return successResponse(metrics)
-    } catch {
+    } catch (error) {
+      // This used to be a bare `catch {}`. Every failure — a pool timeout, a
+      // dropped connection, a genuine bug — collapsed into the same opaque
+      // "Failed to fetch metrics" with nothing written anywhere, which is why
+      // the dashboard error could not be diagnosed from the logs at all. The
+      // cause is now recorded server-side; the response body stays generic so
+      // no internal detail reaches the browser.
+      console.error('[api:metrics]', error)
+
+      // An unreachable or overloaded database is a temporary condition, not a
+      // broken endpoint, and is reported as such — the same distinction login
+      // and registration already make.
+      if (isDatabaseUnavailable(error)) {
+        return errorResponse('Metrics are temporarily unavailable. Please try again shortly.', 503)
+      }
       return errorResponse('Failed to fetch metrics', 500)
     }
   })(request)

@@ -53,8 +53,17 @@ export function isDatabaseUnavailable(error: unknown): boolean {
 
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     // P1001 cannot reach the server, P1002 timed out, P1017 the server closed the
-    // connection. All three are availability, not a domain outcome.
-    return error.code === 'P1001' || error.code === 'P1002' || error.code === 'P1017'
+    // connection, P2024 the pool could not hand out a connection in time. All
+    // four describe the database being unreachable or saturated rather than a
+    // domain outcome — P2024 in particular is what a burst of parallel queries
+    // hits when it outruns `connection_limit`, and reporting that as a 500 hides
+    // a capacity problem behind what looks like a broken endpoint.
+    return (
+      error.code === 'P1001' ||
+      error.code === 'P1002' ||
+      error.code === 'P1017' ||
+      error.code === 'P2024'
+    )
   }
 
   return false

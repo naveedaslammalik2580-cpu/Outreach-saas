@@ -1,5 +1,6 @@
 'use client'
 import { useBrands } from '@/lib/context/brand-context'
+import { useAuth } from '@/lib/context/auth-context'
 
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
@@ -32,11 +33,20 @@ const stageBadge = (stage: string) => {
   return <Badge variant={map[stage] ?? 'neutral'} label={stage} />
 }
 
+/**
+ * Header for the ownership column.
+ *
+ * "Owner", not "Created by": `Lead` stores a single `ownerId` and the app lets
+ * an admin reassign it (`reassignLeadOwner`). There is no record of who
+ * originally added the lead, so calling this column "Created by" would state
+ * something the data cannot support the moment a lead is moved between members.
+ */
 const COLUMNS: Column<Record<string, unknown>>[] = [
   { key: 'name', header: 'Name' },
   { key: 'company', header: 'Company' },
   { key: 'email', header: 'Email' },
   { key: 'stage', header: 'Stage' },
+  { key: 'owner', header: 'Owner' },
   { key: 'createdAt', header: 'Added' },
   { key: 'actions', header: '' },
 ]
@@ -57,6 +67,7 @@ function validateField(name: string, value: string): string {
 }
 
 export default function LeadsPage() {
+  const { user } = useAuth()
   const { activeBrand } = useBrands()
   const router = useRouter()
   const [search, setSearch] = useState('')
@@ -141,6 +152,11 @@ export default function LeadsPage() {
         </span>
       ),
       company: l.company,
+      // A member only ever sees their own leads, so this reads "You" for them
+      // throughout; for an admin it names the member the lead belongs to.
+      owner: l.ownerId === user?.id
+        ? <span className="text-ink">You</span>
+        : <span className="text-muted">{l.owner?.name ?? 'Unassigned'}</span>,
       email: <span className="text-accent font-mono text-xs">{l.email}</span>,
       stage: stageBadge(l.stage),
       createdAt: format(new Date(l.createdAt), 'MMM d, yyyy'),

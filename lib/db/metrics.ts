@@ -13,6 +13,24 @@ import type { UserMetrics, AdminMetrics } from './types'
  * midnight. Returning two separate values removes the ordering dependency, and
  * `now` is never mutated.
  */
+/**
+ * How many reads this module keeps in flight at once.
+ *
+ * `DATABASE_URL` carries `connection_limit=5`. The admin figures used to be
+ * issued as thirteen reads in a single `Promise.all`, so eight of them queued
+ * for a connection immediately. Next to the database that is survivable; across
+ * a region boundary it is much less so, because every read costs a couple of
+ * hundred milliseconds and a cold serverless function is opening its pool for
+ * the first time at the same moment. The queue can then drain slowly enough to
+ * reach Prisma's pool timeout, which surfaces as `P2024` — and, before this
+ * pass, as an opaque "Failed to fetch metrics" with nothing in the logs.
+ *
+ * The reads below are therefore grouped into waves of four rather than fired all
+ * at once. They stay parallel, so the round-trip saving that made batching worth
+ * doing is kept; what changes is that the batch can no longer outrun the pool it
+ * shares with every other request on the instance.
+ */
+
 export function followUpWindows(now: Date = new Date()): { due: Date; overdue: Date } {
   const overdue = new Date(now.getTime())
   overdue.setHours(0, 0, 0, 0)
@@ -114,31 +132,24 @@ export async function getAdminMetrics(workspaceId: string, brandIds: string[]): 
   // `followUpWindows` for the mutation bug this shape exists to prevent.
   const { due: now, overdue: startOfToday } = followUpWindows()
 
-  const [
-    totalLeads,
-    totalUsers,
-    totalEmailsSent,
-    opened,
-    replied,
-    clicked,
-    bounced,
-    followUpsDue,
-    followUpsOverdue,
-    stageGroups,
-    users,
-    campaigns,
-    senderAccounts,
-  ] = await Promise.all([
+  // Wave 1 of 3. See MAX-concurrency note above `followUpWindows`.
+  const [totalLeads, totalUsers, totalEmailsSent, opened] = await Promise.all([
     prisma.lead.count({ where: scope }),
     prisma.user.count({ where: { workspaceId } }),
     prisma.emailLog.count({ where: { ...scope, status: { not: 'FAILED' } } }),
     prisma.emailLog.count({ where: { ...scope, openedAt: { not: null } } }),
+  ])
+
+  const [replied, clicked, bounced, followUpsDue] = await Promise.all([
     prisma.emailLog.count({ where: { ...scope, repliedAt: { not: null } } }),
     prisma.emailLog.count({ where: { ...scope, clickedAt: { not: null } } }),
     prisma.emailLog.count({ where: { ...scope, bouncedAt: { not: null } } }),
     prisma.followUp.count({
       where: { lead: { workspaceId }, brandId: { in: brandIds }, done: false, scheduledAt: { lte: now } },
     }),
+  ])
+
+  const [followUpsOverdue, stageGroups, users, campaigns, senderAccounts] = await Promise.all([
     prisma.followUp.count({
       where: {
         lead: { workspaceId },

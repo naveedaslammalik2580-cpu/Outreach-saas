@@ -1,6 +1,5 @@
 'use client'
 
-import { useState } from 'react'
 import useSWR from 'swr'
 import Link from 'next/link'
 import { DashboardLayout } from '@/components/layout/DashboardLayout'
@@ -112,8 +111,7 @@ function MetricsContent({ metrics, isAdmin, adminMetrics }: {
 }
 
 export default function DashboardPage() {
-  const { user, isAdmin } = useAuth()
-  const [bannerDismissed, setBannerDismissed] = useState(false)
+  const { isAdmin } = useAuth()
 
   const { data: metricsData, error: metricsError, isLoading } = useSWR(
     'user-metrics',
@@ -132,28 +130,13 @@ export default function DashboardPage() {
     () => apiRequest<OnboardingStep[]>('GET', API_ROUTES.onboarding),
   )
 
-  const showVerifyBanner = user && !user.emailVerified && !bannerDismissed
-
+  // The "please verify your email" banner that used to sit here has been
+  // removed at the product's request. Verification itself is untouched: the
+  // registration mail, the token, `/verify-email` and `/api/auth/verify-email`
+  // all still work, and any rule that gates an action on `emailVerified` still
+  // gates it. Only the persistent notice inside the signed-in app is gone.
   return (
     <DashboardLayout title="Dashboard">
-      {showVerifyBanner && (
-        <div className="flex items-start justify-between gap-3 mb-4 px-4 py-3 bg-[rgba(244,180,30,0.1)] border border-[rgba(244,180,30,0.25)] rounded-lg text-sm text-accent">
-          <span>
-            Please verify your email address. Check your inbox for the verify link, or visit{' '}
-            <Link href="/verify-email" className="underline hover:text-ink">
-              /verify-email
-            </Link>
-            .
-          </span>
-          <button
-            onClick={() => setBannerDismissed(true)}
-            className="shrink-0 text-accent hover:text-ink text-lg leading-none"
-            aria-label="Dismiss"
-          >
-            ×
-          </button>
-        </div>
-      )}
       {isLoading && (
         <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
           {Array.from({ length: 7 }).map((_, i) => <StatCardSkeleton key={i} />)}
