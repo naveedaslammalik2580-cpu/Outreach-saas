@@ -6,7 +6,7 @@ import { formatDistanceToNow } from 'date-fns'
 import { Spinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
 import {
-  NOTIFICATION_TYPE_META,
+  notificationTypeMeta,
   type AppNotification,
   type NotificationSeverity,
 } from '@/lib/workflow/types'
@@ -71,7 +71,9 @@ export function NotificationList({
   return (
     <ul className="divide-y divide-border">
       {notifications.map((n) => {
-        const meta = NOTIFICATION_TYPE_META[n.type]
+        // Through the accessor, never a raw index: `n.type` is a database string,
+        // and a type with no display entry used to crash this whole page.
+        const meta = notificationTypeMeta(n.type)
         const body = (
           <div className={`flex gap-3 ${compact ? 'px-3 py-2.5' : 'px-4 py-3'}`}>
             <span

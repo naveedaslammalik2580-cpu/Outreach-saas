@@ -366,6 +366,15 @@ export const NOTIFICATION_TYPES = [
   'SEQUENCE_STOPPED_BY_REPLY',
   'FOLLOW_UP_FAILED',
   'SEQUENCE_COMPLETED',
+  // Emitted for a manual one-off send (lib/server/dispatch.ts). Added to the
+  // server without a matching entry here, which crashed /notifications for any
+  // user holding one — see `notificationTypeMeta` below.
+  'EMAIL_SENT',
+  // Present in stored data without an entry here. Listed so they render with a
+  // real label rather than the generic fallback.
+  'BATCH_PAUSED',
+  'SENDER_WARMUP',
+  'LEAD_REPLIED',
 ] as const
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number]
@@ -374,10 +383,17 @@ export const NOTIFICATION_SEVERITIES = ['INFO', 'SUCCESS', 'WARNING', 'CRITICAL'
 
 export type NotificationSeverity = (typeof NOTIFICATION_SEVERITIES)[number]
 
-export const NOTIFICATION_TYPE_META: Record<
-  NotificationType,
-  { label: string; severity: NotificationSeverity; icon: string }
-> = {
+export interface NotificationTypeMeta {
+  label: string
+  severity: NotificationSeverity
+  icon: string
+}
+
+export const NOTIFICATION_TYPE_META: Record<NotificationType, NotificationTypeMeta> = {
+  EMAIL_SENT: { label: 'Email sent', severity: 'SUCCESS', icon: '📤' },
+  BATCH_PAUSED: { label: 'Batch paused', severity: 'WARNING', icon: '⏸' },
+  SENDER_WARMUP: { label: 'Sender warm-up', severity: 'INFO', icon: '🌡' },
+  LEAD_REPLIED: { label: 'Lead replied', severity: 'SUCCESS', icon: '💬' },
   IMPORT_COMPLETED: { label: 'Import completed', severity: 'SUCCESS', icon: '📥' },
   IMPORT_ROWS_REJECTED: { label: 'Rows rejected', severity: 'WARNING', icon: '⚠' },
   BATCH_READY_FOR_REVIEW: { label: 'Ready for review', severity: 'INFO', icon: '📋' },
@@ -450,4 +466,41 @@ export interface UserPerformance {
   pendingFollowUps: number
   activeBatches: number
   activeCampaigns: number
+}
+
+/** What an unrecognised notification renders as. */
+const UNKNOWN_NOTIFICATION_META: NotificationTypeMeta = {
+  label: 'Notification',
+  severity: 'INFO',
+  icon: '🔔',
+}
+
+/**
+ * Display metadata for a notification type, **never** `undefined`.
+ *
+ * `NOTIFICATION_TYPE_META` is typed `Record<NotificationType, …>`, so TypeScript
+ * believes every lookup succeeds. That belief is false at runtime: `type` comes
+ * from a `String` database column, and the server can store a type that has no
+ * entry here — which is exactly what happened when `EMAIL_SENT` was added to the
+ * dispatcher without a matching row, and what the stored `BATCH_PAUSED`,
+ * `SENDER_WARMUP` and `LEAD_REPLIED` rows already were. The render path did
+ * `NOTIFICATION_TYPE_META[n.type].icon`, got `undefined`, and threw inside a
+ * `.map`, so React replaced the whole page with "Application error: a
+ * client-side exception has occurred" for every user holding one such row.
+ *
+ * Read data-driven types through this function. A missing entry now degrades
+ * to a generic bell and label instead of taking the page down, so the next
+ * type added server-side cannot repeat the outage even if this table is not
+ * updated in the same change.
+ */
+export function notificationTypeMeta(type: string): NotificationTypeMeta {
+  // An own-property check, not a plain index. On an ordinary object literal,
+  // `table['constructor']`, `table['toString']` and `table['__proto__']` resolve
+  // to inherited `Object.prototype` members rather than `undefined`, so a `??`
+  // fallback would never fire for them and the caller would get a function back
+  // where it expected `{ icon, label }`. The type string is stored data, so it
+  // is not ours to assume will never be one of those names.
+  return Object.prototype.hasOwnProperty.call(NOTIFICATION_TYPE_META, type)
+    ? NOTIFICATION_TYPE_META[type as NotificationType]
+    : UNKNOWN_NOTIFICATION_META
 }
