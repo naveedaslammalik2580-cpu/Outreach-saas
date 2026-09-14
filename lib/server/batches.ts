@@ -747,6 +747,31 @@ export async function stopSequencesForLead(
   workspaceId: string,
   reason: string,
 ): Promise<number> {
+  // Confirm the lead is this workspace's before touching anything. The callers
+  // have already established that, but this function cancels scheduled work and
+  // should not depend on every future caller getting the pairing right.
+  const lead = await prisma.lead.findFirst({
+    where: { id: leadId, workspaceId },
+    select: { id: true },
+  })
+  if (!lead) return 0
+
+  // Standalone follow-ups first, and deliberately before the early return
+  // below. A lead can have reminders without ever having been in a batch, and
+  // those used to survive a reply entirely: the sequence steps stopped, the
+  // work items were cancelled, and the person was still chased by a follow-up
+  // that the customer's own answer should have closed.
+  //
+  // `done` is the only terminal state this model has — there is no separate
+  // cancelled flag — so a pending follow-up is completed with the moment the
+  // reply arrived. Already-completed rows are excluded, so historical
+  // follow-ups keep the time they were genuinely dealt with, and the filter is
+  // pinned to this one lead, which belongs to exactly one owner and workspace.
+  await prisma.followUp.updateMany({
+    where: { leadId: lead.id, done: false },
+    data: { done: true, completedAt: new Date() },
+  })
+
   const recipients = await prisma.batchRecipient.findMany({
     where: { leadId, batch: { workspaceId } },
     select: { id: true, batchId: true },

@@ -359,8 +359,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     console.info(
-      `[webhook/inbound] Reply attached via ${matchedBy ?? 'unknown'} to ` +
-        `${originating.lead?.firstName ?? ''} ${originating.lead?.lastName ?? ''}`.trim(),
+      // Identifiers only. A webhook log line is operational telemetry and ends
+      // up wherever the platform ships logs, so it must not carry a customer's
+      // name, address or anything from their message.
+      `[webhook/inbound] Reply attached via ${matchedBy ?? 'unknown'}`,
       { leadId: originating.leadId, emailLogId: originating.id },
     )
 
@@ -368,7 +370,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ ok: true })
   } catch (err) {
     // Processing error — log but always return 200 to prevent retry storms
-    console.error('[webhook/inbound] Failed to process inbound email for:', fromEmail, err)
+    // Deliberately no from-address here: a failure path is exactly where a
+    // customer's address would otherwise end up in the logs.
+    console.error('[webhook/inbound] Failed to process inbound email', { emailId }, err)
     await finaliseLog(logId, false, String(err), t0)
     return NextResponse.json({ ok: true, error: 'processing_error' })
   }

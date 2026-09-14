@@ -1,4 +1,5 @@
 import { assertSafeDatabaseRoles } from './databaseRoles'
+import { REPLY_ADDRESS_VAR, LEGACY_REPLY_ADDRESS_VAR } from '@/lib/email/replyAddress'
 
 export function validateEnv(): void {
   const prod = process.env.NODE_ENV === 'production'
@@ -18,7 +19,7 @@ export function validateEnv(): void {
   //   RESEND_FROM_EMAIL   → silently sends from Resend sandbox (onboarding@resend.dev)
   //   RESEND_WEBHOOK_SECRET → webhook handler rejects every Resend event in prod without it
   //   BREVO_API_KEY       → brevo.ts throws at send time; missing key silently drops campaigns
-  //   INBOUND_EMAIL_ADDRESS → Reply-To silently omitted; inbound reply tracking broken
+  //   INBOUND_REPLY_ADDRESS → Reply-To silently omitted; inbound reply tracking broken
   const required = [
     'DATABASE_URL',
     'JWT_ACCESS_SECRET',
@@ -28,10 +29,17 @@ export function validateEnv(): void {
     'RESEND_FROM_EMAIL',
     'RESEND_WEBHOOK_SECRET',
     'BREVO_API_KEY',
-    'INBOUND_EMAIL_ADDRESS',
   ]
 
   const missing: string[] = required.filter((v) => !process.env[v])
+
+  // The reply address is required, but either name satisfies it: a deployment
+  // still carrying the old `INBOUND_EMAIL_ADDRESS` must keep booting rather than
+  // fail startup over a rename. Reported under the canonical name so the fix is
+  // to set that one.
+  if (!process.env[REPLY_ADDRESS_VAR]?.trim() && !process.env[LEGACY_REPLY_ADDRESS_VAR]?.trim()) {
+    missing.push(`${REPLY_ADDRESS_VAR} (or the legacy ${LEGACY_REPLY_ADDRESS_VAR})`)
+  }
 
   // ENCRYPTION_KEY is deliberately NOT in the list above.
   //

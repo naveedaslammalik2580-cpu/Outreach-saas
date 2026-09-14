@@ -25,6 +25,7 @@ import { sendEmail as dispatchToProvider } from '@/lib/email/sendEmail'
 import type { Provider } from '@/lib/email/sendEmail'
 import { renderTemplate, buildLeadVariables } from '@/lib/email/renderer'
 import { normalizeProviderMessageId, generateRfcMessageId } from '@/lib/email/messageId'
+import { inboundReplyAddress } from '@/lib/email/replyAddress'
 import { notifyUser, notifyOwnerAndAdmins } from './notifications'
 import {
   EMAIL_DELIVERY_DISABLED_MESSAGE,
@@ -248,7 +249,9 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       text: textBody,
       forceProvider: (workspace.emailProvider ?? 'auto') as 'auto' | Provider,
       workspaceId: input.workspaceId,
-      replyTo: process.env.INBOUND_EMAIL_ADDRESS?.trim() || undefined,
+      // One common address for the whole installation; attribution comes from
+      // the Message-ID, not from where the reply lands.
+      replyTo: inboundReplyAddress(),
       rfcMessageId,
       idempotencyKey: input.idempotencyKey,
     })
