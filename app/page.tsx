@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { LandingNavActions } from '@/components/marketing/LandingNavActions'
 
 const features = [
   {
@@ -66,20 +67,7 @@ export default function LandingPage() {
         <span className="text-lg font-extrabold tracking-tight select-none">
           out<span className="text-accent">reach</span>
         </span>
-        <div className="flex items-center gap-2 sm:gap-3">
-          <Link
-            href="/login"
-            className="text-sm font-semibold px-3 sm:px-4 py-2 rounded-lg border border-border text-ink hover:border-accent hover:text-accent transition-colors"
-          >
-            Sign In
-          </Link>
-          <Link
-            href="/register"
-            className="text-sm font-semibold px-3 sm:px-4 py-2 rounded-lg bg-accent text-white hover:bg-accent2 transition-colors"
-          >
-            Get Started
-          </Link>
-        </div>
+        <LandingNavActions />
       </nav>
 
       {/* ── Hero ─────────────────────────────────────────────────────────── */}

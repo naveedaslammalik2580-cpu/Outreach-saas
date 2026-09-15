@@ -16,6 +16,7 @@ import {
 import { createBrand, listWorkspaceBrands, DuplicateBrandError } from '@/lib/db/brands'
 import { createActivity } from '@/lib/db/activity'
 import { successResponse, errorResponse } from '@/lib/api/response'
+import { prisma } from '@/lib/db/client'
 import { sanitiseString } from '@/lib/security/sanitiser'
 import { z } from 'zod'
 
@@ -42,6 +43,22 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const { actor } = resolved
 
     try {
+      // `?view=summary` is what the app loads on every page refresh to fill the
+      // brand selector. It needs no record counts, so it skips the four
+      // per-brand `_count` subqueries (one of them over every lead) and runs one
+      // indexed select. Access is decided exactly as for the full view.
+      if (request.nextUrl.searchParams.get('view') === 'summary') {
+        if (actor.isAdmin) {
+          const brands = await prisma.brand.findMany({
+            where: { workspaceId: actor.workspaceId },
+            orderBy: [{ status: 'asc' }, { name: 'asc' }],
+            select: { id: true, name: true, slug: true, status: true, logoUrl: true, websiteUrl: true, createdAt: true },
+          })
+          return successResponse(brands)
+        }
+        return successResponse(await listAccessibleBrands(actor))
+      }
+
       if (actor.isAdmin) {
         // Admins get the management view, with the counts that decide whether a
         // brand can be deleted or must be archived.

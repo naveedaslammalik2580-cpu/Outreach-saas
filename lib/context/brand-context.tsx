@@ -1,10 +1,12 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { usePathname } from 'next/navigation'
 import { SWRConfig } from 'swr'
 import { useAuth } from './auth-context'
 import { apiRequest } from '@/lib/client/api'
 import { setRequestBrand, type BrandSummary } from '@/lib/client/brands'
+import { isPublicPath } from '@/lib/routing/publicPaths'
 
 type BrandContextValue = {
   brands: BrandSummary[]
@@ -12,12 +14,30 @@ type BrandContextValue = {
   activeBrand: BrandSummary | null
   select: (id: string) => void
   refresh: () => Promise<void>
+  /**
+   * True once the signed-in user's brands have loaded and a brand is selected.
+   *
+   * Brand-scoped requests carry the selected brand, so anything that fetches
+   * brand-scoped data must wait for this. It used to be enforced by replacing
+   * the entire application — every route, including the public landing page —
+   * with a bare "Loading brands…" line until `/api/brands` answered. Public
+   * pages now render at once, and dashboard routes show the real navigation
+   * while only the page body waits.
+   */
+  ready: boolean
+  /** Why brands could not be loaded, when they could not. */
+  error: string | null
 }
 const Context = createContext<BrandContextValue | null>(null)
 
-export function BrandProvider({ children }: { children: React.ReactNode }) {
+export function BrandProvider({ children, pendingShell = null }: {
+  children: React.ReactNode
+  /** Drawn in place of a dashboard page while its brands load. */
+  pendingShell?: React.ReactNode
+}) {
+  const pathname = usePathname()
   const generation = useRef(0)
-  const { user, isAdmin } = useAuth()
+  const { user, isAdmin, loading: authLoading } = useAuth()
   const [brands, setBrands] = useState<BrandSummary[]>([])
   const [selectedId, setSelectedId] = useState('__none__')
   const [loadedFor, setLoadedFor] = useState<string | null>(null)
@@ -33,7 +53,9 @@ export function BrandProvider({ children }: { children: React.ReactNode }) {
   const refresh = useCallback(async () => {
     if (!user) return
     const version = ++generation.current
-    const result = await apiRequest<BrandSummary[]>('GET', '/api/brands')
+    // The summary view: exactly what the selector and brand pickers need, in one
+    // query, without the per-brand record counts the full view computes.
+    const result = await apiRequest<BrandSummary[]>('GET', '/api/brands?view=summary')
     if (version !== generation.current) return
     if (result.error || !result.data) { setError(result.error ?? 'Could not load brands'); return }
     const available = result.data
@@ -49,6 +71,7 @@ export function BrandProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setRequestBrand('__none__')
     setLoadedFor(null)
+    setError(null)
     if (user) void refresh()
     else { setBrands([]); setSelectedId('__none__') }
     return () => { generation.current += 1 }
@@ -56,11 +79,19 @@ export function BrandProvider({ children }: { children: React.ReactNode }) {
   const select = (id: string) => {
     if ((isAdmin && id === 'all') || brands.some(b => b.id === id)) choose(id)
   }
-  if (user && loadedFor !== user.id) return <main className="p-8 text-ink" aria-live="polite">
-    {error ?? 'Loading brands…'}{error && <button className="ml-4 underline" onClick={() => void refresh()}>Retry</button>}
-  </main>
-  return <Context.Provider value={{ brands, selectedId, activeBrand: brands.find(b => b.id === selectedId && b.status === 'ACTIVE') ?? null, select, refresh }}>
-    <SWRConfig key={`${user?.id ?? 'signed-out'}:${selectedId}`} value={{ provider: () => new Map() }}>{children}</SWRConfig>
+  const ready = Boolean(user && loadedFor === user.id)
+  // Public pages never read brands, so they render at once for everyone. A
+  // dashboard page waits — its data requests need the selected brand — but only
+  // its body: `pendingShell` draws the real navigation around it meanwhile.
+  //
+  // That includes the moment before the session is known. With no user yet, a
+  // dashboard page used to mount and fire its first request unscoped, before
+  // `/api/auth/me` had even answered — a wasted round trip on every refresh.
+  const waiting = !isPublicPath(pathname) && (authLoading || (Boolean(user) && !ready))
+  return <Context.Provider value={{ brands, selectedId, activeBrand: brands.find(b => b.id === selectedId && b.status === 'ACTIVE') ?? null, select, refresh, ready, error }}>
+    {waiting
+      ? pendingShell
+      : <SWRConfig key={`${user?.id ?? 'signed-out'}:${selectedId}`} value={{ provider: () => new Map() }}>{children}</SWRConfig>}
   </Context.Provider>
 }
 

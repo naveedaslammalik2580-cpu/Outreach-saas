@@ -2,8 +2,9 @@
 
 import { useEffect } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/context/auth-context'
+import { useBrands } from '@/lib/context/brand-context'
 import { ReplyCountBadge } from './ReplyCountBadge'
 import type { Route } from 'next'
 
@@ -35,9 +36,41 @@ interface SidebarProps {
 
 export function Sidebar({ isOpen, onClose }: SidebarProps) {
   const pathname = usePathname()
+  const router = useRouter()
   const { user, logout, isAdmin } = useAuth()
+  // The reply badge polls a brand-scoped count, so it waits for a brand.
+  const { ready: brandsReady } = useBrands()
 
-  const items = isAdmin ? [...NAV_ITEMS, ...ADMIN_ITEMS] : NAV_ITEMS
+  const handleSignOut = async () => {
+    await logout()
+    router.replace('/login')
+  }
+
+  const renderItem = (item: { href: string; label: string; icon: string }) => {
+    const active =
+      pathname === item.href ||
+      (item.href !== '/dashboard' && pathname.startsWith(item.href))
+    return (
+      <Link
+        key={item.href}
+        aria-current={active ? 'page' : undefined}
+        href={item.href as Route}
+        onClick={onClose}
+        className={`
+          flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] font-medium
+          min-h-[44px] transition-all duration-150
+          ${active
+            ? 'bg-accent/10 text-accent font-bold ring-1 ring-accent/40'
+            : 'text-muted hover:bg-bg3 hover:text-ink'
+          }
+        `}
+      >
+        <span className="text-base leading-none" aria-hidden="true">{item.icon}</span>
+        {item.label}
+        {item.href === '/replies' && brandsReady && <ReplyCountBadge />}
+      </Link>
+    )
+  }
 
   // Lock body scroll on mobile when drawer is open
   useEffect(() => {
@@ -90,40 +123,35 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
               `app/page.tsx`. It is the application's name, not the tenant's —
               the workspace and brand are shown by the brand selector in the top
               bar. */}
-          <span className="text-lg font-extrabold tracking-tight text-ink">
+          <Link
+            href="/"
+            onClick={onClose}
+            className="text-lg font-extrabold tracking-tight text-ink hover:opacity-80 transition-opacity"
+            aria-label="Outreach home page"
+          >
             out<span className="text-accent">reach</span>
-          </span>
+          </Link>
         </div>
 
         <nav
           className="flex-1 overflow-y-auto py-5 px-3 flex flex-col gap-1"
           aria-label="Main navigation"
         >
-          {items.map((item) => {
-            const active =
-              pathname === item.href ||
-              (item.href !== '/dashboard' && pathname.startsWith(item.href))
-            return (
-              <Link
-                key={item.href}
-                aria-current={active ? 'page' : undefined}
-                href={item.href as Route}
-                onClick={onClose}
-                className={`
-                  flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] font-medium
-                  min-h-[44px] transition-all duration-150
-                  ${active
-                    ? 'bg-accent/10 text-accent font-bold ring-1 ring-accent/40'
-                    : 'text-muted hover:bg-bg3 hover:text-ink'
-                  }
-                `}
+          {NAV_ITEMS.map(renderItem)}
+
+          {isAdmin && (
+            <>
+              <p
+                id="sidebar-admin-heading"
+                className="mt-4 mb-1 px-3 text-[10px] font-bold uppercase tracking-wider text-muted"
               >
-                <span className="text-base leading-none" aria-hidden="true">{item.icon}</span>
-                {item.label}
-                {item.href === '/replies' && <ReplyCountBadge />}
-              </Link>
-            )
-          })}
+                Admin
+              </p>
+              <div role="group" aria-labelledby="sidebar-admin-heading" className="flex flex-col gap-1">
+                {ADMIN_ITEMS.map(renderItem)}
+              </div>
+            </>
+          )}
         </nav>
 
         <div className="px-5 py-4 border-t border-border">
@@ -133,8 +161,17 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
               <p className="text-[11px] text-muted font-mono truncate">{user.email}</p>
             </div>
           )}
+          <Link
+            href="/"
+            onClick={onClose}
+            className="w-full text-left text-[11px] text-muted hover:text-ink transition-colors min-h-[44px] flex items-center gap-2"
+          >
+            <span aria-hidden="true">⌂</span>
+            Home page
+          </Link>
           <button
-            onClick={() => void logout()}
+            type="button"
+            onClick={() => void handleSignOut()}
             className="w-full text-left text-[11px] text-muted hover:text-danger transition-colors min-h-[44px] flex items-center"
           >
             Sign out

@@ -50,8 +50,15 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
   const token = request.cookies.get('access_token')?.value
 
-  // For / and /login: redirect logged-in users to /dashboard
-  if (pathname === '/' || pathname === '/login') {
+  // The landing page is public to everyone, signed in or not. It used to send a
+  // signed-in visitor straight back to /dashboard, which left no way to reach it
+  // from inside the app; it now offers a link to the dashboard instead.
+  if (pathname === '/') {
+    return NextResponse.next()
+  }
+
+  // /login: a signed-in user has nothing to do there, so go to the dashboard.
+  if (pathname === '/login') {
     if (token) {
       try {
         await jwtVerify(token, secret)

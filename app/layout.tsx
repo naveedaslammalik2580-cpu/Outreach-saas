@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { Toaster } from 'react-hot-toast'
 import { BrandProvider } from '@/lib/context/brand-context'
 import { AuthProvider } from '@/lib/context/auth-context'
+import { PendingDashboardShell } from '@/components/layout/PendingDashboardShell'
 import { MockModeBanner } from '@/components/dev/MockModeBanner'
 import './globals.css'
 
@@ -15,7 +16,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body>
         <AuthProvider>
-          <BrandProvider>{children}</BrandProvider>
+          <BrandProvider pendingShell={<PendingDashboardShell />}>{children}</BrandProvider>
           <MockModeBanner />
           <Toaster
             position="bottom-right"

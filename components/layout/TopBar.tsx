@@ -2,6 +2,7 @@
 
 import { BrandSelector } from '@/components/brands/BrandSelector'
 import { useAuth } from '@/lib/context/auth-context'
+import { useBrands } from '@/lib/context/brand-context'
 import { NotificationBell } from '@/components/notifications/NotificationBell'
 
 interface TopBarProps {
@@ -12,6 +13,7 @@ interface TopBarProps {
 
 export function TopBar({ title, onMenuClick, menuOpen = false }: TopBarProps) {
   const { user } = useAuth()
+  const { ready: brandsReady } = useBrands()
 
   const initials = user
     ? user.name
@@ -53,7 +55,8 @@ export function TopBar({ title, onMenuClick, menuOpen = false }: TopBarProps) {
           Live
         </span>
         <BrandSelector />
-        <NotificationBell />
+        {/* The bell polls brand-scoped counts, so it waits for a brand. */}
+        {brandsReady && <NotificationBell />}
         <div
           className="w-9 h-9 rounded-full bg-accent/20 border border-accent/40 flex items-center justify-center text-accent text-[11px] font-bold shrink-0"
           title={user?.name ?? ''}
