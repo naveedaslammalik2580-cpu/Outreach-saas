@@ -11,6 +11,8 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import { NextRequest } from 'next/server'
 
 import { createHarness, seedBasics, type Harness } from './helpers/service-harness'
@@ -90,6 +92,63 @@ test('every outreach email carries a pixel for its own Message-ID', async () => 
   assert.doesNotMatch(String(log['body'] ?? ''), /track\/open/, 'the stored body stays free of the pixel')
 })
 
+test('campaign, follow-up and retry sends get the pixel through the shared sender', async () => {
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  const sender = h.load<typeof import('@/lib/email/sender')>('lib/email/sender.js')
+
+  const result = await sender.sendEmail({
+    to: 'lea.dee@example.com', senderAccountId: 'snd1', subject: 'Retry', body: 'Body',
+    leadId: 'lead1', sentById: 'owner1', idempotencyKey: sender.retryIdempotencyKey('orig', 1),
+  })
+  assert.equal(result.success, true)
+  const log = h.prisma.emailLog.rows.find((r) => r['id'] === result.emailLogId)!
+  const token = /\/api\/track\/open\/([^"]+)"/.exec(h.provider.calls[0]!.html ?? '')?.[1]
+  assert.equal(verifyOpenTrackingToken(token ?? ''), log['rfcMessageId'])
+})
+
+// Every outreach path — manual, campaign (lib/email/dispatcher.ts), follow-up
+// (followup-dispatcher.ts), retry (lib/retry/engine.ts), worker and the lead
+// send route — reaches the provider only through `dispatchOutreach`, which adds
+// the pixel. These guards fail if a new path calls a provider directly.
+const REPO_ROOT = process.cwd()
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(path.join(REPO_ROOT, dir), { withFileTypes: true }).flatMap((entry) => {
+    const relative = path.join(dir, entry.name)
+    if (entry.isDirectory()) return sourceFiles(relative)
+    return /\.tsx?$/.test(entry.name) ? [relative.replace(/\\/g, '/')] : []
+  })
+}
+
+const read = (file: string) => readFileSync(path.join(REPO_ROOT, file), 'utf8')
+
+test('only the dispatch service hands outreach to a provider', () => {
+  const files = ['app', 'lib', 'components'].flatMap(sourceFiles)
+  assert.ok(files.includes('lib/server/dispatch.ts'), `expected source under ${REPO_ROOT}`)
+
+  const importsProviderSend = files.filter((f) =>
+    /import\s*\{[^}]*\bsendEmail\b[^}]*\}\s*from\s*['"](@\/lib\/email|\.)\/sendEmail['"]/.test(read(f)))
+  assert.deepEqual(importsProviderSend, ['lib/server/dispatch.ts'])
+
+  const callsProviderDirectly = files.filter((f) => /sendViaResend|sendViaBrevo|\.emails\.send\(|api\.brevo\.com/.test(read(f)))
+  assert.deepEqual(callsProviderDirectly.sort(), [
+    'lib/email/providers/brevo.ts',
+    'lib/email/providers/resend.ts',
+    'lib/email/sendEmail.ts',
+    'lib/email/transactional.ts',
+  ])
+
+  for (const f of ['lib/email/dispatcher.ts', 'lib/email/followup-dispatcher.ts', 'lib/retry/engine.ts']) {
+    assert.match(read(f), /from ['"](\.|@\/lib\/email)\/sender['"]/, `${f} must send through lib/email/sender`)
+  }
+  assert.match(read('lib/email/sender.ts'), /dispatchOutreach\(/)
+})
+
+test('account emails (password reset, verification) carry no tracking pixel', () => {
+  assert.doesNotMatch(read('lib/email/transactional.ts'), /openTracking|openPixelHtml|track\/open/)
+})
+
 // ── the endpoint ────────────────────────────────────────────────────────────
 
 type PixelRoute = typeof import('@/app/api/track/open/[token]/route')
@@ -143,8 +202,8 @@ test('a forged token still gets the GIF but records nothing', async () => {
   assert.equal(row(h)['openedAt'], null)
 })
 
-test('an open after a reply or bounce records openedAt without downgrading status', async () => {
-  for (const status of ['REPLIED', 'BOUNCED']) {
+test('an open after a reply, click, bounce or failure records openedAt without changing status', async () => {
+  for (const status of ['REPLIED', 'CLICKED', 'BOUNCED', 'FAILED']) {
     const h = createHarness()
     await seedSent(h, { status })
     await hit(h, openTrackingToken(MID)!)
