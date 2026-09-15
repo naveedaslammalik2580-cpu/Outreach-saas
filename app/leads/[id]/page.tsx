@@ -175,7 +175,7 @@ export default function LeadDetailPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
           <div className="bg-bg2 border border-border rounded-card p-6">
-            <h2 className="text-sm font-bold text-ink mb-4">Lead Info</h2>
+            <h2 className="text-lg font-semibold text-ink mb-4">Lead Info</h2>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
               {[
                 ['Email', <span key="e" className="text-accent font-mono text-xs">{lead.email}</span>],
@@ -194,14 +194,14 @@ export default function LeadDetailPage() {
                 ['Added', format(new Date(lead.createdAt), 'MMM d, yyyy')],
               ].map(([label, val]) => (
                 <div key={String(label)}>
-                  <dt className="text-[11px] text-muted uppercase tracking-wider mb-0.5">{label}</dt>
+                  <dt className="text-xs text-muted uppercase tracking-wide mb-0.5">{label}</dt>
                   <dd className="text-ink">{val}</dd>
                 </div>
               ))}
             </dl>
             {lead.notes && (
               <div className="mt-4 pt-4 border-t border-border">
-                <p className="text-[11px] text-muted uppercase tracking-wider mb-1">Notes</p>
+                <p className="text-xs text-muted uppercase tracking-wide mb-1">Notes</p>
                 <p className="text-sm text-ink">{lead.notes}</p>
               </div>
             )}
@@ -211,7 +211,7 @@ export default function LeadDetailPage() {
           <LeadReplyPanel leadId={id} />
 
           <div className="bg-bg2 border border-border rounded-card p-6">
-            <h2 className="text-sm font-bold text-ink mb-4">Email History ({emails.length})</h2>
+            <h2 className="text-lg font-semibold text-ink mb-4">Email History ({emails.length})</h2>
             {emails.length === 0 ? (
               <p className="text-muted text-sm">No emails sent to this lead.</p>
             ) : (
@@ -220,7 +220,7 @@ export default function LeadDetailPage() {
                   <thead>
                     <tr>
                       {['Subject', 'Status', 'Sent At'].map((h) => (
-                        <th key={h} className="text-left text-[11px] uppercase tracking-wider text-muted py-2 pr-4">{h}</th>
+                        <th key={h} className="text-left text-xs font-medium uppercase tracking-wide text-muted py-2 pr-4">{h}</th>
                       ))}
                     </tr>
                   </thead>
@@ -243,7 +243,7 @@ export default function LeadDetailPage() {
 
         <div className="space-y-4">
           <div className="bg-bg2 border border-border rounded-card p-5">
-            <h3 className="text-xs font-bold text-muted uppercase tracking-wider mb-3">Update Stage</h3>
+            <h3 className="text-xs font-medium text-muted uppercase tracking-wide mb-3">Update Stage</h3>
             <select
               value={lead.stage}
               onChange={(e) => void handleStageChange(e.target.value)}
@@ -256,7 +256,7 @@ export default function LeadDetailPage() {
 
           {!lead.unsubscribed && (
             <div className="bg-bg2 border border-border rounded-card p-5">
-              <h3 className="text-xs font-bold text-muted uppercase tracking-wider mb-3">Actions</h3>
+              <h3 className="text-xs font-medium text-muted uppercase tracking-wide mb-3">Actions</h3>
               <Button
                 variant="danger"
                 size="sm"

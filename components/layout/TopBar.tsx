@@ -6,17 +6,18 @@ import { UserMenu } from './UserMenu'
 import { NotificationBell } from '@/components/notifications/NotificationBell'
 
 interface TopBarProps {
-  title: string
+  /** Kept for callers; the page title is rendered by each page's PageHeader. */
+  title?: string
   onMenuClick: () => void
   menuOpen?: boolean
 }
 
-export function TopBar({ title, onMenuClick, menuOpen = false }: TopBarProps) {
+export function TopBar({ onMenuClick, menuOpen = false }: TopBarProps) {
   const { ready: brandsReady } = useBrands()
 
   return (
-    <header className="flex items-center justify-between px-4 md:px-8 py-4 border-b border-border bg-bg/90 backdrop-blur-sm">
-      <div className="flex items-center gap-3">
+    <header className="flex items-center justify-between gap-3 px-4 md:px-8 h-16 border-b border-border bg-bg/90 backdrop-blur-sm">
+      <div className="flex items-center gap-3 min-w-0">
         {/* Hamburger — visible only below md */}
         <button
           onClick={onMenuClick}
@@ -34,16 +35,11 @@ export function TopBar({ title, onMenuClick, menuOpen = false }: TopBarProps) {
             />
           </svg>
         </button>
-        {/* The section label, not the page heading. Each page renders its own
-            single <h1> through PageHeader, so this must not be a heading too. */}
-        <p className="text-2xl font-extrabold tracking-tight text-ink">{title}</p>
+        {/* No title here. Each page shows its title once, as the <h1> in
+            PageHeader; repeating it in the bar printed every title twice. */}
       </div>
 
-      <div className="flex items-center gap-3 md:gap-4">
-        <span className="hidden sm:flex items-center gap-2 text-muted text-sm">
-          <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
-          Live
-        </span>
+      <div className="flex items-center gap-2 md:gap-3">
         <BrandSelector />
         {/* The bell polls brand-scoped counts, so it waits for a brand. */}
         {brandsReady && <NotificationBell />}

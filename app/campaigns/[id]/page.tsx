@@ -133,7 +133,7 @@ export default function CampaignDetailPage() {
         <div className="lg:col-span-2 space-y-6">
           <div className="bg-bg2 border border-border rounded-card p-6">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-sm font-bold text-ink">Campaign Info</h2>
+              <h2 className="text-lg font-semibold text-ink">Campaign Info</h2>
               {statusBadge(campaign.status)}
             </div>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
@@ -145,7 +145,7 @@ export default function CampaignDetailPage() {
                 ['Created', format(new Date(campaign.createdAt), 'MMM d, yyyy')],
               ].map(([label, val]) => (
                 <div key={String(label)}>
-                  <dt className="text-[11px] text-muted uppercase tracking-wider mb-0.5">{label}</dt>
+                  <dt className="text-xs text-muted uppercase tracking-wide mb-0.5">{label}</dt>
                   <dd className="text-ink">{val}</dd>
                 </div>
               ))}
@@ -154,7 +154,7 @@ export default function CampaignDetailPage() {
 
           <div className="bg-bg2 border border-border rounded-card p-6">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-sm font-bold text-ink">Email Logs ({campaignEmails.length})</h2>
+              <h2 className="text-lg font-semibold text-ink">Email Logs ({campaignEmails.length})</h2>
             </div>
             {campaignEmails.length === 0 ? (
               <p className="text-muted text-sm">No emails sent yet.</p>
@@ -164,7 +164,7 @@ export default function CampaignDetailPage() {
                   <thead>
                     <tr>
                       {['To', 'Subject', 'Status', 'Sent'].map((h) => (
-                        <th key={h} className="text-left text-[11px] uppercase tracking-wider text-muted py-2 pr-4">{h}</th>
+                        <th key={h} className="text-left text-xs font-medium uppercase tracking-wide text-muted py-2 pr-4">{h}</th>
                       ))}
                     </tr>
                   </thead>
@@ -188,7 +188,7 @@ export default function CampaignDetailPage() {
 
         <div className="space-y-4">
           <div className="bg-bg2 border border-border rounded-card p-5 space-y-3">
-            <h3 className="text-xs font-bold text-muted uppercase tracking-wider">Actions</h3>
+            <h3 className="text-xs font-medium text-muted uppercase tracking-wide">Actions</h3>
 
             {/* Approval is shown before sending, because it gates it. */}
             {campaign.approvedAt && !campaign.needsReapproval ? (

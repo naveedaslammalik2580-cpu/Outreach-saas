@@ -226,7 +226,7 @@ export default function TemplatesPage() {
           <Input label="Name" placeholder="Optional — defaults to the subject" {...field('name')} />
           <Input label="Subject" required {...field('subject')} />
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="template-body" className="text-xs font-bold text-muted uppercase tracking-wider">
+            <label htmlFor="template-body" className="text-xs font-medium text-muted uppercase tracking-wide">
               Body <span className="text-danger">*</span>
             </label>
             <textarea

@@ -49,16 +49,16 @@ export function MockModeBanner() {
             aria-hidden="true"
             className="h-2 w-2 shrink-0 rounded-full bg-amber-400"
           />
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+          <span className="text-xs font-semibold uppercase tracking-wider text-amber-300">
             Development Mock Mode
           </span>
-          <span className="ml-auto text-[11px] text-amber-200/60">
+          <span className="ml-auto text-xs text-amber-200/60">
             {expanded ? '▾' : '▸'}
           </span>
         </button>
 
         {expanded && (
-          <div className="border-t border-amber-400/20 px-3 py-2.5 text-[11px] leading-relaxed text-amber-100/80">
+          <div className="border-t border-amber-400/20 px-3 py-2.5 text-xs leading-relaxed text-amber-100/80">
             <p className="mb-2">
               No database, provider or network calls. Demo records reset on a
               full page reload.
@@ -75,14 +75,14 @@ export function MockModeBanner() {
               <button
                 type="button"
                 onClick={() => void devSwitchRole('ADMIN')}
-                className="rounded-md border border-amber-400/30 px-2 py-1 text-[11px] text-amber-100 transition-colors hover:bg-amber-400/10"
+                className="rounded-md border border-amber-400/30 px-2 py-1 text-xs text-amber-100 transition-colors hover:bg-amber-400/10"
               >
                 Use Admin
               </button>
               <button
                 type="button"
                 onClick={() => void devSwitchRole('USER')}
-                className="rounded-md border border-amber-400/30 px-2 py-1 text-[11px] text-amber-100 transition-colors hover:bg-amber-400/10"
+                className="rounded-md border border-amber-400/30 px-2 py-1 text-xs text-amber-100 transition-colors hover:bg-amber-400/10"
               >
                 Use Member
               </button>
@@ -94,14 +94,14 @@ export function MockModeBanner() {
                 <button
                   type="button"
                   onClick={() => void advanceClock()}
-                  className="rounded-md border border-amber-400/30 px-2 py-1 text-[11px] text-amber-100 transition-colors hover:bg-amber-400/10"
+                  className="rounded-md border border-amber-400/30 px-2 py-1 text-xs text-amber-100 transition-colors hover:bg-amber-400/10"
                 >
                   Jump to next due step
                 </button>
                 <button
                   type="button"
                   onClick={() => void advanceClock(60 * 24)}
-                  className="rounded-md border border-amber-400/30 px-2 py-1 text-[11px] text-amber-100 transition-colors hover:bg-amber-400/10"
+                  className="rounded-md border border-amber-400/30 px-2 py-1 text-xs text-amber-100 transition-colors hover:bg-amber-400/10"
                 >
                   +1 day
                 </button>

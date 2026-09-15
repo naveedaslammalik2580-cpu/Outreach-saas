@@ -72,7 +72,7 @@ export function Table<T extends Record<string, unknown>>({
                     key={col.key}
                     className="flex items-start justify-between gap-3 py-2 first:pt-0 last:pb-0"
                   >
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-muted shrink-0 pt-0.5">
+                    <span className="text-xs font-medium uppercase tracking-wide text-muted shrink-0 pt-0.5">
                       {col.header}
                     </span>
                     <span className="text-sm text-ink text-right min-w-0">
@@ -107,7 +107,7 @@ export function Table<T extends Record<string, unknown>>({
                 {columns.map((col) => (
                   <th
                     key={col.key}
-                    className="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-muted border-b border-border whitespace-nowrap"
+                    className="text-left px-4 py-3 text-xs font-medium uppercase tracking-wide text-muted border-b border-border whitespace-nowrap"
                   >
                     {col.header}
                   </th>

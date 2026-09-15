@@ -1,70 +1,57 @@
 'use client'
 
 /**
- * Inbound mail that could not be attached to a conversation.
+ * Inbound mail that could not be attached to a conversation — the Replies
+ * page's "Unmatched" tab, shown to admins only.
  *
- * Read-only apart from marking a row reviewed. Nothing here can attribute a
- * message to a lead — that decision belongs to the inbound resolver and is made
- * from the RFC Message-ID, never from a person's judgement about an address.
+ * Read-only apart from marking rows reviewed. Nothing here can attribute a
+ * message to a lead; that decision belongs to the inbound resolver.
  *
  * The body is rendered as plain text into a `<pre>`. The stored HTML part is
- * never requested and never returned by the API, so there is nothing to
- * sanitise on this page and no path by which a sender's markup could execute:
- * this is unsolicited mail from outside the system, which is the last content
- * that should ever be injected into an admin's session.
+ * never requested or returned, so a sender's markup has no way to execute in an
+ * admin's session. Which rows appear is decided on the server: only mail whose
+ * sender resolves unambiguously to this admin's workspace.
  */
 import { useState } from 'react'
 import useSWR from 'swr'
 import { format } from 'date-fns'
-import { DashboardLayout } from '@/components/layout/DashboardLayout'
-import { PageHeader } from '@/components/ui/PageHeader'
+import toast from 'react-hot-toast'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Pagination } from '@/components/ui/Pagination'
-import { useAuth } from '@/lib/context/auth-context'
 import {
   listUnmatchedReplies,
+  markAllUnmatchedReviewed,
   markUnmatchedReviewed,
   type UnmatchedReply,
 } from '@/lib/client/unmatchedReplies'
-import toast from 'react-hot-toast'
 
 /** Why the resolver could not place a message, in words an operator can act on. */
 const REASONS: Record<string, string> = {
-  'no-threading-headers': 'No In-Reply-To or References header — probably a new message, not a reply',
-  'no-matching-message': 'Threading headers present, but no message we sent matches them',
+  'no-threading-headers': 'No reply token or threading headers — probably a new message, not a reply',
+  'no-matching-message': 'Addressed like a reply, but no message we sent matches it',
   'no-workspace-on-originating': 'The matched message has no workspace recorded',
-  'headers-unavailable': 'The message could not be fetched from Resend, so its threading headers were never read',
+  'headers-unavailable': 'The message could not be fetched from Resend, so its headers were never read',
 }
 
-export default function UnmatchedRepliesPage() {
-  const { isAdmin } = useAuth()
+const TH = 'px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-muted whitespace-nowrap'
+
+export function UnmatchedRepliesPanel() {
   const [page, setPage] = useState(1)
   const [includeReviewed, setIncludeReviewed] = useState(false)
   const [expanded, setExpanded] = useState<string | null>(null)
   const [marking, setMarking] = useState<string | null>(null)
+  const [markingAll, setMarkingAll] = useState(false)
 
   const { data, error, isLoading, mutate } = useSWR(
-    isAdmin ? ['unmatched-replies', page, includeReviewed] : null,
+    ['unmatched-replies', page, includeReviewed],
     () => listUnmatchedReplies(page, includeReviewed),
   )
 
-  // A member should never have reached this route — the nav omits it and the API
-  // refuses them — but the page states the boundary itself rather than relying
-  // on not being linked to.
-  if (!isAdmin) {
-    return (
-      <DashboardLayout title="Unmatched replies">
-        <div role="alert" className="rounded-lg border border-border bg-bg2 px-4 py-6 text-sm text-muted">
-          This page is available to workspace admins.
-        </div>
-      </DashboardLayout>
-    )
-  }
-
   const rows: UnmatchedReply[] = data?.data?.items ?? []
   const loadError = data?.error ?? (error ? 'Could not load unmatched replies.' : null)
+  const unreviewedOnPage = rows.filter((r) => !r.reviewed).length
 
   const handleMark = async (id: string) => {
     setMarking(id)
@@ -75,35 +62,45 @@ export default function UnmatchedRepliesPage() {
     void mutate()
   }
 
+  const handleMarkAll = async () => {
+    setMarkingAll(true)
+    const { data: result, error: err } = await markAllUnmatchedReviewed()
+    setMarkingAll(false)
+    if (err) { toast.error(err); return }
+    const count = result?.count ?? 0
+    toast.success(count === 0 ? 'Nothing left to review' : `Marked ${count} ${count === 1 ? 'message' : 'messages'} reviewed`)
+    setPage(1)
+    void mutate()
+  }
+
   return (
-    <DashboardLayout title="Unmatched replies">
-      <PageHeader
-        title="Unmatched replies"
-        subtitle={`${data?.data?.pagination?.total ?? 0} awaiting review`}
-        actions={
-          <Button variant="ghost" onClick={() => { setIncludeReviewed((v) => !v); setPage(1) }}>
+    <div className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <p className="text-xs text-muted max-w-2xl">
+          Mail that reached the reply address but could not be matched to a message we sent. Only
+          messages from senders who are leads in this workspace appear; anything that cannot be
+          placed unambiguously is kept but not shown.
+        </p>
+        <div className="flex gap-2 shrink-0">
+          <Button variant="secondary" size="sm" onClick={() => { setIncludeReviewed((v) => !v); setPage(1) }}>
             {includeReviewed ? 'Hide reviewed' : 'Show reviewed'}
           </Button>
-        }
-      />
-
-      <p className="mb-4 text-xs text-muted leading-relaxed">
-        Mail that arrived at the reply address but could not be matched to a message we sent.
-        Only messages whose sender is a lead in this workspace appear here; anything the system
-        cannot place unambiguously is retained but not shown, so one workspace never sees
-        another&rsquo;s correspondence.
-      </p>
+          <Button size="sm" loading={markingAll} disabled={unreviewedOnPage === 0} onClick={() => void handleMarkAll()}>
+            Mark all reviewed
+          </Button>
+        </div>
+      </div>
 
       {loadError && (
-        <div role="alert" className="mb-4 rounded-lg bg-[rgba(239,68,68,0.08)] border border-[rgba(239,68,68,0.25)] px-3 py-2 text-sm text-danger">
+        <div role="alert" className="rounded-lg bg-[rgba(239,68,68,0.08)] border border-[rgba(239,68,68,0.25)] px-3 py-2 text-sm text-danger">
           {loadError}
         </div>
       )}
 
       {isLoading ? (
-        <p aria-live="polite" className="rounded-lg border border-border bg-bg2 px-4 py-6 text-sm text-muted">
-          Loading unmatched replies…
-        </p>
+        <div className="space-y-2" aria-live="polite" aria-label="Loading unmatched replies">
+          {Array.from({ length: 3 }).map((_, i) => <div key={i} className="h-14 rounded-card bg-bg2 animate-pulse" />)}
+        </div>
       ) : rows.length === 0 && !loadError ? (
         <EmptyState
           icon="📭"
@@ -113,13 +110,14 @@ export default function UnmatchedRepliesPage() {
       ) : (
         <div className="overflow-x-auto rounded-card border border-border bg-bg2">
           <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border text-left">
-                {['Received', 'From', 'Subject', 'Why unmatched', 'Status', ''].map((h) => (
-                  <th key={h} className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted">
-                    {h}
-                  </th>
-                ))}
+            <thead className="bg-bg3">
+              <tr className="border-b border-border">
+                <th className={TH}>Received</th>
+                <th className={TH}>From</th>
+                <th className={TH}>Subject</th>
+                <th className={TH}>Why unmatched</th>
+                <th className={TH}>Status</th>
+                <th className={TH}><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
@@ -148,23 +146,13 @@ export default function UnmatchedRepliesPage() {
                     {REASONS[row.reason] ?? row.reason}
                   </td>
                   <td className="px-4 py-3">
-                    {row.reviewed ? (
-                      <Badge
-                        variant="success"
-                        label={row.reviewedByName ? `Reviewed · ${row.reviewedByName}` : 'Reviewed'}
-                      />
-                    ) : (
-                      <Badge variant="warning" label="Needs review" />
-                    )}
+                    {row.reviewed
+                      ? <Badge variant="success" label={row.reviewedByName ? `Reviewed · ${row.reviewedByName}` : 'Reviewed'} />
+                      : <Badge variant="warning" label="Needs review" />}
                   </td>
                   <td className="px-4 py-3 text-right">
                     {!row.reviewed && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        loading={marking === row.id}
-                        onClick={() => void handleMark(row.id)}
-                      >
+                      <Button size="sm" variant="secondary" loading={marking === row.id} onClick={() => void handleMark(row.id)}>
                         Mark reviewed
                       </Button>
                     )}
@@ -185,6 +173,6 @@ export default function UnmatchedRepliesPage() {
           onChange={setPage}
         />
       )}
-    </DashboardLayout>
+    </div>
   )
 }

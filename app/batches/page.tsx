@@ -22,8 +22,9 @@ const SELECT_STYLE: React.CSSProperties = {
   color: 'rgb(var(--color-ink))',
   borderRadius: '0.5rem',
   padding: '0.4rem 0.6rem',
-  fontSize: '12px',
+  fontSize: '14px',
   cursor: 'pointer',
+  minHeight: '2.25rem',
 }
 
 export default function BatchesPage() {
@@ -96,12 +97,12 @@ export default function BatchesPage() {
           <table className="w-full text-xs">
             <thead>
               <tr className="text-left" style={{ borderBottom: '1px solid rgb(var(--color-border))', background: 'rgb(var(--color-border))' }}>
-                <th className="px-4 py-2.5 text-muted font-medium">Batch</th>
-                {isAdmin && <th className="px-4 py-2.5 text-muted font-medium">Owner</th>}
-                <th className="px-4 py-2.5 text-muted font-medium">State</th>
-                <th className="px-4 py-2.5 text-muted font-medium">Progress</th>
-                <th className="px-4 py-2.5 text-muted font-medium">Sender</th>
-                <th className="px-4 py-2.5 text-muted font-medium">Updated</th>
+                <th className="text-left px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-muted">Batch</th>
+                {isAdmin && <th className="text-left px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-muted">Owner</th>}
+                <th className="text-left px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-muted">State</th>
+                <th className="text-left px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-muted">Progress</th>
+                <th className="text-left px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-muted">Sender</th>
+                <th className="text-left px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-muted">Updated</th>
               </tr>
             </thead>
             <tbody>

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { formatDistanceToNow } from 'date-fns'
 import useSWR from 'swr'
 import { DashboardLayout } from '@/components/layout/DashboardLayout'
@@ -12,6 +12,7 @@ import { Pagination } from '@/components/ui/Pagination'
 import { ActionMenu } from '@/components/ui/ActionMenu'
 import { OneOffSendModal, usePreloadSendOptions } from '@/components/leads/OneOffSendModal'
 import { LeadReplyPanel } from '@/components/leads/LeadReplyPanel'
+import { UnmatchedRepliesPanel } from '@/components/replies/UnmatchedRepliesPanel'
 import {
   listReplies,
   markHandled,
@@ -25,11 +26,22 @@ import toast from 'react-hot-toast'
 import { getMembers, MEMBERS_KEY } from '@/lib/client/workspace'
 import { leadDisplayName } from '@/lib/leads/name'
 
+type Tab = 'attention' | 'handled' | 'unmatched'
+
 export default function RepliesPage() {
   const { isAdmin, user } = useAuth()
   const [ownerId, setOwnerId] = useState('')
-  const [handled, setHandled] = useState(false)
+  const [tab, setTab] = useState<Tab>('attention')
+  const handled = tab === 'handled'
+  // "Unmatched" is an admin-only tab; a member can never land on it, even by URL.
+  const activeTab: Tab = tab === 'unmatched' && !isAdmin ? 'attention' : tab
   const { data: members } = useSWR(isAdmin ? MEMBERS_KEY : null, getMembers)
+
+  // `/replies?tab=unmatched` — where the old admin page now redirects. Read once
+  // on mount; useSearchParams would force a Suspense boundary on this page.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('tab') === 'unmatched') setTab('unmatched')
+  }, [])
   const [page, setPage] = useState(1)
   const [openConversation, setOpenConversation] = useState<string | null>(null)
   const [replyModal, setReplyModal] = useState<{ open: boolean; lead: Lead | null }>({
@@ -37,7 +49,10 @@ export default function RepliesPage() {
     lead: null,
   })
 
-  const { data, isLoading, error, mutate } = useSWR(user ? ['replies', user.id, page, ownerId, handled] : null, () => listReplies(page, isAdmin ? ownerId : '', handled))
+  const { data, isLoading, error, mutate } = useSWR(
+    user && activeTab !== 'unmatched' ? ['replies', user.id, page, ownerId, handled] : null,
+    () => listReplies(page, isAdmin ? ownerId : '', handled),
+  )
 
   const loadError = error || data?.error
   const items = data?.data?.items ?? []
@@ -70,23 +85,38 @@ export default function RepliesPage() {
   return (
     <DashboardLayout title="Replies">
       <PageHeader
-        title={handled ? 'Handled replies' : 'Replies needing attention'}
-        subtitle={`${pagination?.total ?? 0} ${handled ? 'handled' : 'unhandled'} ${pagination?.total === 1 ? 'reply' : 'replies'}. Marking one handled records that you have dealt with it — it never sends anything.`}
+        title="Replies"
+        subtitle={activeTab === 'unmatched'
+          ? 'Inbound mail that could not be matched to a message you sent.'
+          : `${pagination?.total ?? 0} ${handled ? 'handled' : 'unhandled'} ${pagination?.total === 1 ? 'reply' : 'replies'}. Marking one handled records that you have dealt with it — it never sends anything.`}
       />
 
-      <div className="flex gap-2 mb-4" aria-label="Reply status">
-        {[false, true].map((value) => (
-          <button key={String(value)} type="button" aria-pressed={handled === value}
-            className={`px-3 py-2 rounded-lg border text-sm ${handled === value ? 'bg-bg3 border-accent text-accent font-bold underline underline-offset-4' : 'bg-bg2 border-border text-muted'}`}
-            onClick={() => { setHandled(value); setPage(1) }}>
-            {value ? 'Handled' : 'Needs attention'}
+      <div role="tablist" aria-label="Reply views" className="flex gap-1 mb-6 border-b border-border">
+        {([
+          { value: 'attention' as Tab, label: 'Needs attention' },
+          { value: 'handled' as Tab, label: 'Handled' },
+          ...(isAdmin ? [{ value: 'unmatched' as Tab, label: 'Unmatched' }] : []),
+        ]).map((item) => (
+          <button
+            key={item.value}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === item.value}
+            onClick={() => { setTab(item.value); setPage(1) }}
+            className={`px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
+              activeTab === item.value ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-ink'
+            }`}
+          >
+            {item.label}
           </button>
         ))}
       </div>
+
+      {activeTab === 'unmatched' ? <UnmatchedRepliesPanel /> : (<>
       {isAdmin && (
-        <label className="block text-sm text-muted mb-4">
+        <label className="flex items-center gap-3 text-xs font-medium uppercase tracking-wide text-muted mb-4">
           Responsible user
-          <select className="ml-3 rounded-lg border border-border bg-bg2 text-ink p-2"
+          <select className="h-9 rounded-lg border border-border bg-bg2 px-2.5 text-sm normal-case tracking-normal text-ink"
             value={ownerId} onChange={(event) => { setOwnerId(event.target.value); setPage(1) }}>
             <option value="">All workspace users</option>
             {members?.data?.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
@@ -136,6 +166,7 @@ export default function RepliesPage() {
           />
         </div>
       )}
+      </>)}
 
       {replyModal.lead && (
         <OneOffSendModal

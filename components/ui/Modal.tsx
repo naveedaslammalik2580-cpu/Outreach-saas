@@ -80,7 +80,7 @@ export function Modal({ isOpen, onClose, title, children, size = 'md', confirmat
         `}
       >
         <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-          <h2 id={titleId} className="text-base font-bold text-ink">{title}</h2>
+          <h2 id={titleId} className="text-lg font-semibold text-ink">{title}</h2>
           <button
             onClick={onClose}
             aria-label="Close dialog"

@@ -43,7 +43,7 @@ export function BrandField({ value, onChange, error, disabled = false, noun }: B
 
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-xs font-bold text-muted uppercase tracking-wider">
+      <label htmlFor={id} className="text-xs font-medium text-muted uppercase tracking-wide">
         Brand <span className="text-danger ml-1">*</span>
       </label>
       <select

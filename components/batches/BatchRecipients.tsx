@@ -52,11 +52,11 @@ export function BatchRecipients({ batchId }: { batchId: string }) {
               background: 'rgb(var(--color-border))',
             }}
           >
-            <th className="px-4 py-2.5 text-muted font-medium">Lead</th>
-            <th className="px-4 py-2.5 text-muted font-medium">Email</th>
-            <th className="px-4 py-2.5 text-muted font-medium">Company</th>
-            <th className="px-4 py-2.5 text-muted font-medium">Status</th>
-            <th className="px-4 py-2.5 text-muted font-medium">Detail</th>
+            <th className="text-left px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-muted">Lead</th>
+            <th className="text-left px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-muted">Email</th>
+            <th className="text-left px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-muted">Company</th>
+            <th className="text-left px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-muted">Status</th>
+            <th className="text-left px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-muted">Detail</th>
           </tr>
         </thead>
         <tbody>

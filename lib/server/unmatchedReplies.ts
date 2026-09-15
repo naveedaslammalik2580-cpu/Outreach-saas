@@ -144,6 +144,38 @@ export async function listUnmatchedReplies(
   }
 }
 
+/**
+ * Marks every unreviewed message this admin may see as reviewed.
+ *
+ * Applies exactly the visibility rule the list uses, over the same newest-first
+ * window (`SCAN_CEILING`), so it can never touch a row the admin could not see
+ * in the queue — mail from an unknown sender, or from an address two workspaces
+ * share, is left alone. Rows already reviewed keep their original reviewer.
+ * A backlog larger than the window is cleared by running it again.
+ */
+export async function markAllUnmatchedReviewed(actor: Actor): Promise<{ count: number }> {
+  const candidates = await prisma.unprocessedInboundEmail.findMany({
+    where: { reviewed: false },
+    orderBy: { receivedAt: 'desc' },
+    take: SCAN_CEILING,
+    select: { id: true, fromEmail: true },
+  })
+  if (candidates.length === 0) return { count: 0 }
+
+  const workspacesByAddress = await resolveWorkspacesForEmails([...new Set(candidates.map((c) => c.fromEmail))])
+  const ids = candidates
+    .filter((c) => visibleForWorkspaces(workspacesByAddress.get(c.fromEmail) ?? [], actor))
+    .map((c) => c.id)
+  if (ids.length === 0) return { count: 0 }
+
+  const result = await prisma.unprocessedInboundEmail.updateMany({
+    // `reviewed: false` again, so a row reviewed a moment ago keeps its reviewer.
+    where: { id: { in: ids }, reviewed: false },
+    data: { reviewed: true, reviewedAt: new Date(), reviewedById: actor.userId },
+  })
+  return { count: result.count }
+}
+
 export type MarkResult = { ok: true } | { ok: false; status: number; error: string }
 
 /**

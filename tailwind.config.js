@@ -24,8 +24,10 @@ module.exports = {
       },
       zIndex: { menu: '300', notification: '300', modal: '400', confirmation: '500' },
       fontFamily: {
-        sans: ['Syne', 'sans-serif'],
-        mono: ['"DM Mono"', 'monospace'],
+        // Inter, loaded by next/font in app/layout.tsx. The system stack is the
+        // fallback until it loads and wherever the variable is absent.
+        sans: ['var(--font-inter)', 'Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+        mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
       },
       borderRadius: {
         card: '12px',

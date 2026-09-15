@@ -58,9 +58,10 @@ const SELECT_STYLE: React.CSSProperties = {
   color: 'rgb(var(--color-ink))',
   borderRadius: '0.5rem',
   padding: '0.4rem 0.6rem',
-  fontSize: '12px',
+  fontSize: '14px',
   width: '100%',
   cursor: 'pointer',
+  minHeight: '2.25rem',
 }
 
 export function XlsxImportModal({ isOpen, onClose, onSuccess }: XlsxImportModalProps) {
@@ -263,7 +264,7 @@ export function XlsxImportModal({ isOpen, onClose, onSuccess }: XlsxImportModalP
       <div>
         <label
           htmlFor="import-target-user"
-          className="block text-[11px] font-semibold text-ink mb-1.5"
+          className="block text-xs font-semibold text-ink mb-1.5"
         >
           Import for
         </label>
@@ -279,7 +280,7 @@ export function XlsxImportModal({ isOpen, onClose, onSuccess }: XlsxImportModalP
             </option>
           ))}
         </select>
-        <p className="text-[11px] text-muted mt-1.5">
+        <p className="text-xs text-muted mt-1.5">
           Duplicates are checked against this user&apos;s existing leads only.
         </p>
       </div>

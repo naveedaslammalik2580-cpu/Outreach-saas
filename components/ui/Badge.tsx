@@ -15,7 +15,7 @@ export function Badge({ variant, label }: BadgeProps) {
   return (
     <span
       className={`
-        inline-block px-2 py-0.5 rounded-full text-[11px] font-bold font-mono
+        inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap
         ${variantStyles[variant]}
       `}
     >

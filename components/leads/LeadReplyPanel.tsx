@@ -53,7 +53,7 @@ export function LeadReplyPanel({ leadId }: Props) {
     >
       <header className="flex items-center gap-2 mb-5">
         <span className="w-2 h-2 rounded-full bg-success flex-shrink-0" aria-hidden="true" />
-        <h2 className="text-sm font-bold text-ink">
+        <h2 className="text-lg font-semibold text-ink">
           {replies.length === 1 ? 'Reply' : `Replies (${replies.length})`}
         </h2>
       </header>

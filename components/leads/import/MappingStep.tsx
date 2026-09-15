@@ -11,9 +11,10 @@ const SELECT_STYLE: React.CSSProperties = {
   color: 'rgb(var(--color-ink))',
   borderRadius: '0.5rem',
   padding: '0.35rem 0.6rem',
-  fontSize: '12px',
+  fontSize: '14px',
   width: '100%',
   cursor: 'pointer',
+  minHeight: '2.25rem',
 }
 
 interface MappingStepProps {
@@ -75,9 +76,9 @@ export function MappingStep({
                 background: 'rgb(var(--color-border))',
               }}
             >
-              <th className="px-3 py-2 text-muted font-medium whitespace-nowrap">Column</th>
-              <th className="px-3 py-2 text-muted font-medium">Sample value</th>
-              <th className="px-3 py-2 text-muted font-medium whitespace-nowrap">Maps to</th>
+              <th className="text-left px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted whitespace-nowrap">Column</th>
+              <th className="text-left px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted">Sample value</th>
+              <th className="text-left px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted whitespace-nowrap">Maps to</th>
             </tr>
           </thead>
           <tbody>
@@ -118,7 +119,7 @@ export function MappingStep({
         </table>
       </div>
 
-      <p className="text-[11px] text-muted">
+      <p className="text-xs text-muted">
         <strong className="text-ink">Email is the only required field.</strong>{' '}
         Rows with a missing, malformed or duplicated email are reported before
         anything is imported.

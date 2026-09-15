@@ -26,8 +26,9 @@ const SELECT_STYLE: React.CSSProperties = {
   color: 'rgb(var(--color-ink))',
   borderRadius: '0.5rem',
   padding: '0.4rem 0.6rem',
-  fontSize: '12px',
+  fontSize: '14px',
   cursor: 'pointer',
+  minHeight: '2.25rem',
 }
 
 const PAGE_SIZE = 20
@@ -98,7 +99,7 @@ export default function NotificationsPage() {
                 resetPage()
               }}
               aria-pressed={unreadOnly === option.value}
-              className={`px-3 py-1.5 text-[12px] font-medium transition-colors ${
+              className={`px-3 py-1.5 text-xs font-medium transition-colors ${
                 unreadOnly === option.value
                   ? 'bg-accent/15 text-accent'
                   : 'text-muted hover:text-ink'

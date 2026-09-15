@@ -90,7 +90,7 @@ export default function ActivityPage() {
                   <p className="text-sm font-semibold text-ink">{entry.action}</p>
                   <p className="text-xs text-muted mt-0.5 break-words">{entry.description}</p>
                   {(entry.user || entry.brand) && (
-                    <p className="text-[11px] text-muted mt-1">
+                    <p className="text-xs text-muted mt-1">
                       {entry.user && <>by {entry.user.name}</>}
                       {entry.user && entry.brand && ' · '}
                       {entry.brand && entry.brand.name}

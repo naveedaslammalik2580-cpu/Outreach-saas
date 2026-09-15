@@ -198,7 +198,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                 type="button"
                 onClick={() => setStep(index as StepIndex)}
                 aria-current={active ? 'step' : undefined}
-                className={`px-3 py-2.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                className={`px-3 py-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
                   active
                     ? 'text-accent border-b-2 border-accent'
                     : done
@@ -231,10 +231,10 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                 {recipients.map((r) => (
                   <li key={r.id} className="px-3 py-2 flex items-center justify-between gap-3">
                     <span className="min-w-0">
-                      <span className="block text-[13px] text-ink truncate">{r.leadName || r.leadEmail}</span>
-                      <span className="block text-[11px] text-muted font-mono truncate">{r.leadEmail}</span>
+                      <span className="block text-sm text-ink truncate">{r.leadName || r.leadEmail}</span>
+                      <span className="block text-xs text-muted font-mono truncate">{r.leadEmail}</span>
                     </span>
-                    <span className="text-[11px] text-muted shrink-0">{r.leadCompany}</span>
+                    <span className="text-xs text-muted shrink-0">{r.leadCompany}</span>
                   </li>
                 ))}
               </ul>
@@ -245,7 +245,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
         {/* 2 — Template */}
         {step === 1 && (
           <div className="space-y-3">
-            <label htmlFor="wizard-template" className="block text-[12px] font-semibold text-ink">
+            <label htmlFor="wizard-template" className="block text-xs font-semibold text-ink">
               Template
             </label>
             <select
@@ -270,7 +270,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                 <option key={t.id} value={t.id}>{t.name}</option>
               ))}
             </select>
-            <p className="text-[11px] text-muted">
+            <p className="text-xs text-muted">
               Selecting a template copies its subject and body into this batch. Edits
               you make next apply to this batch only — the template is never changed.
             </p>
@@ -280,7 +280,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
         {/* 3 — Sequence: the initial email plus any follow-ups */}
         {step === 2 && (
           <div className="space-y-4">
-            <p className="text-[12px] text-muted">
+            <p className="text-xs text-muted">
               Step 1 sends at the scheduled time. Each follow-up waits the given number of days
               after the <strong>previous email was accepted</strong> — not after import — and is
               skipped if the lead replies, unsubscribes or bounces first.
@@ -292,12 +292,12 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                 className="rounded-lg border border-border p-3 space-y-2.5"
               >
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="text-[12px] font-semibold text-ink">
+                  <span className="text-xs font-semibold text-ink">
                     {index === 0 ? 'Step 1 — initial email' : `Step ${index + 1} — follow-up`}
                   </span>
                   {index > 0 && (
                     <div className="flex items-center gap-2">
-                      <label htmlFor={`wizard-delay-${index}`} className="text-[11px] text-muted">
+                      <label htmlFor={`wizard-delay-${index}`} className="text-xs text-muted">
                         Send
                       </label>
                       <input
@@ -309,7 +309,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                         onChange={(e) => updateStep(index, { delayDays: Number(e.target.value) || 1 })}
                         style={{ ...FIELD_STYLE, width: 70 }}
                       />
-                      <span className="text-[11px] text-muted">days after step {index}</span>
+                      <span className="text-xs text-muted">days after step {index}</span>
                       <button
                         type="button"
                         onClick={() =>
@@ -327,14 +327,14 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                         }
                         disabled={index <= 1}
                         aria-label={`Move step ${index + 1} earlier`}
-                        className="text-[11px] text-muted hover:text-ink disabled:opacity-30 min-h-[32px] px-1"
+                        className="text-xs text-muted hover:text-ink disabled:opacity-30 min-h-[32px] px-1"
                       >
                         ↑
                       </button>
                       <button
                         type="button"
                         onClick={() => setSequence((prev) => prev.filter((_, i) => i !== index))}
-                        className="text-[11px] text-danger hover:underline min-h-[32px] px-1"
+                        className="text-xs text-danger hover:underline min-h-[32px] px-1"
                       >
                         Remove
                       </button>
@@ -343,7 +343,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                 </div>
 
                 <div>
-                  <label htmlFor={`wizard-subject-${index}`} className="block text-[11px] text-muted mb-1">
+                  <label htmlFor={`wizard-subject-${index}`} className="block text-xs text-muted mb-1">
                     Subject
                   </label>
                   <input
@@ -356,7 +356,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                 </div>
 
                 <div>
-                  <label htmlFor={`wizard-body-${index}`} className="block text-[11px] text-muted mb-1">
+                  <label htmlFor={`wizard-body-${index}`} className="block text-xs text-muted mb-1">
                     Body
                   </label>
                   <textarea
@@ -370,7 +370,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
             ))}
 
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <p className="text-[11px] text-muted">
+              <p className="text-xs text-muted">
                 Variables: <code>{'{{firstName}}'}</code> <code>{'{{lastName}}'}</code>{' '}
                 <code>{'{{company}}'}</code> <code>{'{{email}}'}</code>
               </p>
@@ -384,7 +384,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
               </Button>
             </div>
 
-            <p className="text-[11px] text-muted">
+            <p className="text-xs text-muted">
               Editing here changes this batch only — the original template is never modified.
             </p>
           </div>
@@ -415,7 +415,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
 
             {previews.map((preview) => (
               <div key={preview.id} className="rounded-lg border border-border p-3 space-y-3">
-                <p className="text-[11px] text-muted">
+                <p className="text-xs text-muted">
                   To <span className="font-mono text-accent">{preview.to}</span>
                 </p>
                 {preview.steps.map((entry) => (
@@ -429,10 +429,10 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                         ? ` · ${entry.delayDays} days after the previous send`
                         : ' · at the scheduled time'}
                     </p>
-                    <p className="text-[13px] font-semibold text-ink mb-1">
+                    <p className="text-sm font-semibold text-ink mb-1">
                       {entry.rendered.subject || <span className="italic text-muted">(no subject)</span>}
                     </p>
-                    <p className="text-[12px] text-muted whitespace-pre-wrap leading-relaxed">
+                    <p className="text-xs text-muted whitespace-pre-wrap leading-relaxed">
                       {entry.rendered.body || '(empty body)'}
                     </p>
                   </div>
@@ -445,7 +445,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
         {/* 5 — Sender */}
         {step === 4 && (
           <div className="space-y-3">
-            <label htmlFor="wizard-sender" className="block text-[12px] font-semibold text-ink">
+            <label htmlFor="wizard-sender" className="block text-xs font-semibold text-ink">
               Sending account
             </label>
             {senders.length === 0 ? (
@@ -476,13 +476,13 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                     </option>
                   ))}
                 </select>
-                <p className="text-[11px] text-muted">
+                <p className="text-xs text-muted">
                   Only senders assigned to {batch.ownerName} are listed. Sending
                   pauses automatically after {batch.dailyThreshold} successful
                   emails from one sender in a day.
                 </p>
                 {chosenSender && !chosenSender.isActive && (
-                  <p className="text-[11px] text-danger">
+                  <p className="text-xs text-danger">
                     “{chosenSender.name}” is inactive and cannot be used until an
                     admin activates it.
                   </p>
@@ -495,7 +495,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
         {/* 6 — Schedule */}
         {step === 5 && (
           <div className="space-y-3">
-            <label htmlFor="wizard-schedule" className="block text-[12px] font-semibold text-ink">
+            <label htmlFor="wizard-schedule" className="block text-xs font-semibold text-ink">
               Start sending at
             </label>
             <input
@@ -506,12 +506,12 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
               style={FIELD_STYLE}
             />
             {scheduleInPast && (
-              <p className="text-[11px] text-warning">
+              <p className="text-xs text-warning">
                 That time is in the past. Sending would begin as soon as the batch
                 is approved.
               </p>
             )}
-            <p className="text-[11px] text-muted">
+            <p className="text-xs text-muted">
               Scheduling records the intended time. Nothing is dispatched until the
               batch is approved, and in mock mode sending is simulated on demand.
             </p>
@@ -521,7 +521,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
         {/* 7 — Summary + the single approval action */}
         {step === 6 && (
           <div className="space-y-3">
-            <dl className="rounded-lg border border-border divide-y divide-border text-[12px]">
+            <dl className="rounded-lg border border-border divide-y divide-border text-xs">
               {[
                 ['Owner', batch.ownerName],
                 ['Recipients', String(batch.totalRecipients)],
@@ -552,10 +552,10 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
               </div>
             )}
 
-            <ol className="rounded-lg border border-border divide-y divide-border text-[12px]">
+            <ol className="rounded-lg border border-border divide-y divide-border text-xs">
               {sequence.map((entry, index) => (
                 <li key={entry.id ?? index} className="px-3 py-2">
-                  <p className="text-muted text-[11px]">
+                  <p className="text-muted text-xs">
                     Step {index + 1}
                     {index === 0
                       ? ' · at the scheduled time'
@@ -566,7 +566,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
               ))}
             </ol>
 
-            <p className="text-[11px] text-muted">
+            <p className="text-xs text-muted">
               Approving marks this batch as scheduled and freezes this sequence. Until you press the
               button below, nothing is approved and nothing will be sent. Editing the sequence
               afterwards requires approving it again before any unsent step goes out.

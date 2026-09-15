@@ -78,7 +78,7 @@ export function NotificationList({
           <div className={`flex gap-3 ${compact ? 'px-3 py-2.5' : 'px-4 py-3'}`}>
             <span
               aria-hidden="true"
-              className="shrink-0 mt-0.5 w-6 h-6 rounded-lg flex items-center justify-center text-[12px]"
+              className="shrink-0 mt-0.5 w-6 h-6 rounded-lg flex items-center justify-center text-xs"
               style={{
                 background: `color-mix(in srgb, ${SEVERITY_COLOR[n.severity]} 12%, transparent)`,
                 border: `1px solid color-mix(in srgb, ${SEVERITY_COLOR[n.severity]} 25%, transparent)`,
@@ -90,7 +90,7 @@ export function NotificationList({
             <span className="min-w-0 flex-1 pr-12">
               <span className="flex items-center gap-2">
                 <span
-                  className={`text-[13px] truncate ${
+                  className={`text-sm truncate ${
                     n.read ? 'text-muted font-medium' : 'text-ink font-semibold'
                   }`}
                 >
@@ -105,7 +105,7 @@ export function NotificationList({
                 )}
               </span>
 
-              <span className="block text-[11px] text-muted mt-0.5 leading-relaxed">
+              <span className="block text-xs text-muted mt-0.5 leading-relaxed">
                 {n.message}
               </span>
 

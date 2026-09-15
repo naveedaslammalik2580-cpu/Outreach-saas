@@ -23,7 +23,6 @@ const NAV_ITEMS = [
 
 const ADMIN_ITEMS = [
   { href: '/brands', label: 'Brands', icon: 'B' },
-  { href: '/admin/unmatched-replies', label: 'Unmatched Replies', icon: '📭' },
   { href: '/team-performance', label: 'Team Performance', icon: '📊' },
   { href: '/emails', label: 'Email Logs', icon: '📬' },
   { href: '/settings', label: 'Settings', icon: '⚙' },
@@ -51,7 +50,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
         href={item.href as Route}
         onClick={onClose}
         className={`
-          flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] font-medium
+          flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium
           min-h-[44px] transition-all duration-150
           ${active
             ? 'bg-accent/10 text-accent font-bold ring-1 ring-accent/40'
@@ -138,7 +137,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
             <>
               <p
                 id="sidebar-admin-heading"
-                className="mt-4 mb-1 px-3 text-[10px] font-bold uppercase tracking-wider text-muted"
+                className="mt-4 mb-1 px-3 text-xs font-medium uppercase tracking-wide text-muted"
               >
                 Admin
               </p>

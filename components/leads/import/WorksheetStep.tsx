@@ -51,10 +51,10 @@ export function WorksheetStep({
                   : 'border-border hover:border-border'
               }`}
             >
-              <span className="block text-[13px] font-semibold text-ink truncate">
+              <span className="block text-sm font-semibold text-ink truncate">
                 {sheet.name}
               </span>
-              <span className={`block text-[11px] mt-0.5 ${tooBig ? 'text-danger' : 'text-muted'}`}>
+              <span className={`block text-xs mt-0.5 ${tooBig ? 'text-danger' : 'text-muted'}`}>
                 {sheet.rows.length} data row{sheet.rows.length === 1 ? '' : 's'} ·{' '}
                 {sheet.headers.length} column{sheet.headers.length === 1 ? '' : 's'}
                 {tooBig && ` · over the ${MAX_IMPORT_ROWS}-row limit`}

@@ -30,9 +30,10 @@ const SELECT_STYLE: React.CSSProperties = {
   color: 'rgb(var(--color-ink))',
   borderRadius: '0.5rem',
   padding: '0.45rem 0.6rem',
-  fontSize: '12px',
+  fontSize: '14px',
   width: '100%',
   cursor: 'pointer',
+  minHeight: '2.25rem',
 }
 
 export function BatchControls({
@@ -77,8 +78,8 @@ export function BatchControls({
   return (
     <div className="rounded-xl border border-border bg-bg2 p-4 space-y-4">
       <div>
-        <h2 className="text-[13px] font-bold text-ink">Sending controls</h2>
-        <p className="text-[11px] text-muted mt-1 leading-relaxed">
+        <h2 className="text-lg font-semibold text-ink">Sending controls</h2>
+        <p className="text-xs text-muted mt-1 leading-relaxed">
           {batch.stateDescription}
         </p>
       </div>
@@ -86,7 +87,7 @@ export function BatchControls({
       {/* Daily sender usage */}
       {batch.senderAccountId && (
         <div className="rounded-lg border border-border p-3">
-          <div className="flex items-center justify-between text-[11px] mb-1.5">
+          <div className="flex items-center justify-between text-xs mb-1.5">
             <span className="text-muted">
               {batch.senderName ?? 'Sender'} · today
             </span>
@@ -134,17 +135,17 @@ export function BatchControls({
             border: '1px solid rgba(245,158,11,0.28)',
           }}
         >
-          <p className="text-[12px] font-semibold text-warning">
+          <p className="text-xs font-semibold text-warning">
             Manual sender change required
           </p>
-          <p className="text-[11px] text-muted leading-relaxed">
+          <p className="text-xs text-muted leading-relaxed">
             This batch paused after {batch.dailyThreshold} successful sends from{' '}
             {batch.senderName}. Choose another sender assigned to you, or leave it
             paused until the daily reset. Senders are never switched automatically.
           </p>
 
           {available.length === 0 ? (
-            <p className="text-[11px] text-muted">
+            <p className="text-xs text-muted">
               You have no other active sender available. Wait for the daily reset,
               or ask an admin to assign another sender.
             </p>

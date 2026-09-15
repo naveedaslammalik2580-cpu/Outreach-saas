@@ -27,6 +27,13 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
+  // The unmatched-reply queue moved from its own admin page into the Replies
+  // page's "Unmatched" tab. Old links and bookmarks land on the tab.
+  async redirects() {
+    return [
+      { source: '/admin/unmatched-replies', destination: '/replies?tab=unmatched', permanent: true },
+    ]
+  },
   webpack(config, { dev }) {
     if (!dev) {
       const productionMockStub = path.resolve(__dirname, 'lib/mock/production.ts')

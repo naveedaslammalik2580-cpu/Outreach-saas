@@ -33,7 +33,7 @@ export function StatCard({
         }}
       />
       <div className="flex items-start justify-between mb-3">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-muted">{label}</p>
+        <p className="text-xs font-medium uppercase tracking-wide text-muted">{label}</p>
         {icon && <span className="text-muted">{icon}</span>}
       </div>
       <p
@@ -42,7 +42,7 @@ export function StatCard({
         {value}
       </p>
       {subtext && (
-        <p className={`mt-1.5 text-[11px] font-mono ${trendColor[trend]}`}>{subtext}</p>
+        <p className={`mt-1.5 text-xs font-mono ${trendColor[trend]}`}>{subtext}</p>
       )}
     </div>
   )

@@ -236,7 +236,7 @@ export default function SettingsPage() {
           />
 
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="email-provider" className="text-xs font-bold text-muted uppercase tracking-wider">Email Provider</label>
+            <label htmlFor="email-provider" className="text-xs font-medium text-muted uppercase tracking-wide">Email Provider</label>
             <select
               id="email-provider"
               value={emailProvider}
@@ -248,7 +248,7 @@ export default function SettingsPage() {
               <option value="brevo">Brevo only</option>
               <option value="resend">Resend only</option>
             </select>
-            <p className="text-[11px] text-muted leading-relaxed">
+            <p className="text-xs text-muted leading-relaxed">
               Auto tries Brevo first within daily limits, then falls back to Resend. Force a single provider for testing.
             </p>
           </div>
@@ -256,14 +256,14 @@ export default function SettingsPage() {
           {workspace && (
             <>
               <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-bold text-muted uppercase tracking-wider">Plan</span>
+                <span className="text-xs font-medium text-muted uppercase tracking-wide">Plan</span>
                 <div>
                   <Badge variant={planVariant(workspace.plan)} label={workspace.plan} />
                 </div>
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-bold text-muted uppercase tracking-wider">Created</span>
+                <span className="text-xs font-medium text-muted uppercase tracking-wide">Created</span>
                 <span className="text-sm text-ink">
                   {format(new Date(workspace.createdAt), 'MMMM d, yyyy')}
                 </span>
@@ -348,7 +348,7 @@ export default function SettingsPage() {
           />
 
           <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-bold text-muted uppercase tracking-wider">Role</label>
+            <label className="text-xs font-medium text-muted uppercase tracking-wide">Role</label>
             <select
               value={form.role}
               onChange={(e) => setForm((f) => ({ ...f, role: e.target.value as 'USER' | 'ADMIN' }))}

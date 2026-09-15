@@ -107,6 +107,11 @@ model User {
   email             String          @unique
   passwordHash      String
   name              String
+  /// Profile photo as a `data:image/png|jpeg;base64,…` URL. Resized to 256×256 in
+  /// the browser before upload and validated as a real PNG/JPEG (≤ 2 MB) by
+  /// `lib/server/avatar.ts`. Deliberately not part of the session read that
+  /// authorizes every request; served on its own from `/api/profile/avatar`.
+  avatarUrl         String?
   role              Role            @default(USER)
   workspaceId       String
   // C-10: cascade — deleting a workspace removes all its users

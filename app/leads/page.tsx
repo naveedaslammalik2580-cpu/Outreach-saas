@@ -168,27 +168,9 @@ export default function LeadsPage() {
       stage: stageBadge(l.stage),
       createdAt: format(new Date(l.createdAt), 'MMM d, yyyy'),
       actions: (
-        <div className="flex gap-1.5 justify-end flex-wrap items-center" onClick={(e) => e.stopPropagation()}>
-          {/* Automated outreach is the main workflow, so it is the primary
-              button. A lead already enrolled links to its batch instead. */}
-          {l.activeBatchId ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => router.push(`/batches/${l.activeBatchId}` as Route)}
-            >
-              View batch
-            </Button>
-          ) : (
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={l.unsubscribed}
-              onClick={() => setBatchModal({ open: true, lead: l })}
-            >
-              Add to batch
-            </Button>
-          )}
+        <div className="flex gap-2 justify-end items-center" onClick={(e) => e.stopPropagation()}>
+          {/* "More" first, the batch button last: the primary action sits at
+              the row's right edge, where the eye ends. */}
           <ActionMenu
             label={`More actions for ${leadDisplayName(l)}`}
             items={[
@@ -209,6 +191,26 @@ export default function LeadsPage() {
               },
             ]}
           />
+          {/* Automated outreach is the main workflow, so it is the primary
+              button. A lead already enrolled links to its batch instead. */}
+          {l.activeBatchId ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => router.push(`/batches/${l.activeBatchId}` as Route)}
+            >
+              View batch
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={l.unsubscribed}
+              onClick={() => setBatchModal({ open: true, lead: l })}
+            >
+              Add to batch
+            </Button>
+          )}
         </div>
       ),
       _raw: l,
@@ -369,7 +371,7 @@ export default function LeadsPage() {
           <Input label="Company" placeholder="Optional" {...field('company')} />
           <Input label="Phone" type="tel" placeholder="Optional" {...field('phone')} />
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="lead-stage" className="text-xs font-bold text-muted uppercase tracking-wider">Stage</label>
+            <label htmlFor="lead-stage" className="text-xs font-medium text-muted uppercase tracking-wide">Stage</label>
             <select
               id="lead-stage"
               value={form.stage}
@@ -380,7 +382,7 @@ export default function LeadsPage() {
             </select>
           </div>
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="lead-notes" className="text-xs font-bold text-muted uppercase tracking-wider">Notes</label>
+            <label htmlFor="lead-notes" className="text-xs font-medium text-muted uppercase tracking-wide">Notes</label>
             <textarea
               id="lead-notes"
               value={form.notes}

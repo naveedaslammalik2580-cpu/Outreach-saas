@@ -146,7 +146,7 @@ export function AutomatedStepsList() {
                       <p className="text-xs text-muted mt-1 line-clamp-2">{step.bodyPreview}</p>
                     )}
 
-                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted mt-2">
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted mt-2">
                       <span>
                         Sequence:{' '}
                         <Link href={`/batches/${step.batchId}` as Route} className="text-accent hover:underline">

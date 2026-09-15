@@ -97,10 +97,10 @@ export function UploadStep({ onFile, error, busy, targetPicker }: UploadStepProp
       )}
 
       <div className="rounded-lg border border-border p-3">
-        <p className="text-[11px] font-semibold text-ink mb-1.5">
+        <p className="text-xs font-semibold text-ink mb-1.5">
           Expected columns
         </p>
-        <p className="text-[11px] text-muted leading-relaxed">
+        <p className="text-xs text-muted leading-relaxed">
           <strong className="text-ink">Email</strong> is required. First Name,
           Last Name, Company, Phone, LinkedIn URL and Notes are optional. Header
           names are matched case-insensitively, so “First Name”, “first_name” and

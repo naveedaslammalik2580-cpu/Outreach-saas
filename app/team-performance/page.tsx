@@ -91,7 +91,7 @@ export default function TeamPerformancePage() {
       {adminView && (
         <div className="flex flex-wrap items-end gap-2 mb-4">
           <div>
-            <label htmlFor="perf-user" className="block text-[11px] text-muted mb-1">User</label>
+            <label htmlFor="perf-user" className="block text-xs text-muted mb-1">User</label>
             <select id="perf-user" value={userId} onChange={(e) => setUserId(e.target.value)} style={{ ...FIELD_STYLE, cursor: 'pointer' }}>
               <option value="">All users</option>
               {(membersRes?.data ?? []).map((m) => (
@@ -101,17 +101,17 @@ export default function TeamPerformancePage() {
           </div>
 
           <div>
-            <label htmlFor="perf-from" className="block text-[11px] text-muted mb-1">From</label>
+            <label htmlFor="perf-from" className="block text-xs text-muted mb-1">From</label>
             <input id="perf-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={FIELD_STYLE} />
           </div>
 
           <div>
-            <label htmlFor="perf-to" className="block text-[11px] text-muted mb-1">To</label>
+            <label htmlFor="perf-to" className="block text-xs text-muted mb-1">To</label>
             <input id="perf-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} style={FIELD_STYLE} />
           </div>
 
           <div>
-            <label htmlFor="perf-campaign" className="block text-[11px] text-muted mb-1">Campaign</label>
+            <label htmlFor="perf-campaign" className="block text-xs text-muted mb-1">Campaign</label>
             <select id="perf-campaign" value={campaignId} onChange={(e) => setCampaignId(e.target.value)} style={{ ...FIELD_STYLE, cursor: 'pointer' }}>
               <option value="">All campaigns</option>
               {(campaignsRes?.data?.items ?? []).map((c) => (
@@ -149,9 +149,9 @@ export default function TeamPerformancePage() {
                   background: 'rgb(var(--color-border))',
                 }}
               >
-                <th className="px-4 py-2.5 text-muted font-medium sticky left-0 bg-bg2">User</th>
+                <th className="text-left px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-muted sticky left-0 bg-bg2">User</th>
                 {COLUMNS.map((c) => (
-                  <th key={c.key} className="px-3 py-2.5 text-muted font-medium whitespace-nowrap text-right">
+                  <th key={c.key} className="px-3 py-2.5 text-xs font-medium uppercase tracking-wide text-muted whitespace-nowrap text-right">
                     {c.label}
                   </th>
                 ))}
@@ -183,7 +183,7 @@ export default function TeamPerformancePage() {
         </div>
       )}
 
-      <p className="text-[11px] text-muted mt-4">
+      <p className="text-xs text-muted mt-4">
         “Attempted” counts every dispatch; “Sent” counts only messages the
         provider accepted. In mock mode these figures come from simulated sends.
       </p>

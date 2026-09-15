@@ -21,6 +21,7 @@ const SELECT_STYLE: React.CSSProperties = {
   fontSize: '11px',
   cursor: 'pointer',
   minWidth: '11rem',
+  minHeight: '2.25rem',
 }
 
 interface MemberSenderSelectProps {

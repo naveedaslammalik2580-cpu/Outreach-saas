@@ -144,7 +144,7 @@ export default function FollowUpsPage() {
       <div
         role="tablist"
         aria-label="Follow-up type"
-        className="flex gap-1 mb-5 border-b border-border"
+        className="flex gap-1 mb-6 border-b border-border"
       >
         {([
           { value: 'automated' as Section, label: 'Automated emails' },
@@ -175,7 +175,7 @@ export default function FollowUpsPage() {
         records that <em>you</em> did it; it never sends an email.
       </p>
 
-      <div role="tablist" aria-label="Task status" className="flex gap-1 mb-5 border-b border-border">
+      <div role="tablist" aria-label="Task status" className="flex gap-1 mb-6 border-b border-border">
         {(['pending', 'completed'] as Tab[]).map((t) => (
           <button
             key={t}
@@ -264,7 +264,7 @@ export default function FollowUpsPage() {
       >
         <div className="space-y-4">
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="followup-lead" className="text-xs font-bold text-muted uppercase tracking-wider">Lead</label>
+            <label htmlFor="followup-lead" className="text-xs font-medium text-muted uppercase tracking-wide">Lead</label>
             <select
               id="followup-lead"
               disabled={Boolean(editingId)}
@@ -288,7 +288,7 @@ export default function FollowUpsPage() {
             required
           />
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="followup-note" className="text-xs font-bold text-muted uppercase tracking-wider">
+            <label htmlFor="followup-note" className="text-xs font-medium text-muted uppercase tracking-wide">
               Note <span className="text-muted font-normal normal-case">(optional)</span>
             </label>
             <textarea
@@ -362,7 +362,7 @@ function FollowUpRow({
         {followUp.note && (
           <p className="text-xs text-muted leading-relaxed line-clamp-2 mb-1.5">{followUp.note}</p>
         )}
-        <p className="text-[11px] font-mono text-muted">{dateLabel}</p>
+        <p className="text-xs font-mono text-muted">{dateLabel}</p>
       </div>
       {!done && (
         <div className="flex gap-2 shrink-0 w-full sm:w-auto flex-wrap">

@@ -253,7 +253,7 @@ export default function CampaignsPage() {
         <div className="space-y-4">
           <Input label="Campaign Name" required {...field('name')} />
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="campaign-sender" className="text-xs font-bold text-muted uppercase tracking-wider">
+            <label htmlFor="campaign-sender" className="text-xs font-medium text-muted uppercase tracking-wide">
               Sender Account <span className="text-danger">*</span>
             </label>
             <select
@@ -273,7 +273,7 @@ export default function CampaignsPage() {
             {senderAccounts.length === 0 && <p className="text-xs text-muted">Add a sender account before creating a campaign.</p>}
           </div>
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="campaign-template" className="text-xs font-bold text-muted uppercase tracking-wider">Template</label>
+            <label htmlFor="campaign-template" className="text-xs font-medium text-muted uppercase tracking-wide">Template</label>
             <select
               id="campaign-template"
               value={form.templateId}
@@ -294,7 +294,7 @@ export default function CampaignsPage() {
           </div>
           <Input label="Subject Line" required {...field('subject')} />
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="campaign-body" className="text-xs font-bold text-muted uppercase tracking-wider">
+            <label htmlFor="campaign-body" className="text-xs font-medium text-muted uppercase tracking-wide">
               Body <span className="text-danger">*</span>
             </label>
             <textarea

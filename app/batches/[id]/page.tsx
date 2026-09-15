@@ -93,16 +93,16 @@ export default function BatchDetailPage() {
 
           <div className="rounded-xl border border-border bg-bg2 overflow-hidden">
             <div className="px-4 py-3 border-b border-border">
-              <h2 className="text-[13px] font-bold text-ink">Message</h2>
+              <h2 className="text-lg font-semibold text-ink">Message</h2>
             </div>
             <div className="p-4 space-y-2">
-              <p className="text-[13px] font-semibold text-ink">
+              <p className="text-sm font-semibold text-ink">
                 {batch.subject || <span className="italic text-muted">(no subject)</span>}
               </p>
-              <p className="text-[12px] text-muted whitespace-pre-wrap leading-relaxed">
+              <p className="text-xs text-muted whitespace-pre-wrap leading-relaxed">
                 {batch.body || '(empty body)'}
               </p>
-              <p className="text-[11px] text-muted pt-2">
+              <p className="text-xs text-muted pt-2">
                 Sender: {batch.senderName ? `${batch.senderName} (${batch.senderEmail})` : 'none'}
                 {batch.scheduledAt &&
                   ` · scheduled for ${new Date(batch.scheduledAt).toLocaleString()}`}
@@ -112,7 +112,7 @@ export default function BatchDetailPage() {
 
           <div className="rounded-xl border border-border bg-bg2 overflow-hidden">
             <div className="px-4 py-3 border-b border-border">
-              <h2 className="text-[13px] font-bold text-ink">Recipients</h2>
+              <h2 className="text-lg font-semibold text-ink">Recipients</h2>
             </div>
             <BatchRecipients batchId={batch.id} />
           </div>

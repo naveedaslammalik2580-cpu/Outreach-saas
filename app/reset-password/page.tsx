@@ -45,7 +45,7 @@ function ResetPasswordContent() {
     <div className="min-h-screen bg-bg flex items-center justify-center p-4">
       <div className="w-full max-w-sm">
         <div className="text-center mb-8">
-          <h1 className="text-2xl font-extrabold tracking-tight text-ink">
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">
             out<span className="text-accent">reach</span>
           </h1>
           <p className="mt-2 text-sm text-muted">Set a new password</p>

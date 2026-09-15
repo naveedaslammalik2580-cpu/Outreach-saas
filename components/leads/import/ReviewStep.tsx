@@ -67,7 +67,7 @@ export function ReviewStep({
 
       {warnings > 0 && (
         <div
-          className="px-3 py-2 rounded-lg text-[11px]"
+          className="px-3 py-2 rounded-lg text-xs"
           style={{
             background: 'rgba(245,158,11,0.1)',
             border: '1px solid rgba(245,158,11,0.25)',
@@ -90,7 +90,7 @@ export function ReviewStep({
           />
           Show only rows with problems
         </label>
-        <span className="text-[11px] text-muted">
+        <span className="text-xs text-muted">
           {visible.length} row{visible.length === 1 ? '' : 's'} shown
         </span>
       </div>
@@ -108,11 +108,11 @@ export function ReviewStep({
                 background: 'rgb(var(--color-border))',
               }}
             >
-              <th className="px-3 py-2 text-muted font-medium">Row</th>
-              <th className="px-3 py-2 text-muted font-medium">Email</th>
-              <th className="px-3 py-2 text-muted font-medium">Name</th>
-              <th className="px-3 py-2 text-muted font-medium">Company</th>
-              <th className="px-3 py-2 text-muted font-medium">Status</th>
+              <th className="text-left px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted">Row</th>
+              <th className="text-left px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted">Email</th>
+              <th className="text-left px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted">Name</th>
+              <th className="text-left px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted">Company</th>
+              <th className="text-left px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted">Status</th>
             </tr>
           </thead>
           <tbody>
@@ -137,7 +137,7 @@ export function ReviewStep({
                 <td className="px-3 py-2">
                   {row.errors.length === 0 ? (
                     row.warning ? (
-                      <span className="text-[11px] text-warning" title={row.warning}>
+                      <span className="text-xs text-warning" title={row.warning}>
                         Will import · also owned elsewhere
                       </span>
                     ) : (
@@ -146,7 +146,7 @@ export function ReviewStep({
                   ) : (
                     <span className="flex flex-col gap-0.5">
                       {row.errors.map((code) => (
-                        <span key={code} className="text-[11px] text-danger">
+                        <span key={code} className="text-xs text-danger">
                           {ROW_ERROR_LABELS[code]}
                         </span>
                       ))}

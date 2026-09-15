@@ -3,6 +3,7 @@
 import useSWR from 'swr'
 import Link from 'next/link'
 import { DashboardLayout } from '@/components/layout/DashboardLayout'
+import { PageHeader } from '@/components/ui/PageHeader'
 import { StatCard } from '@/components/ui/StatCard'
 import { StatCardSkeleton } from '@/components/ui/Skeleton'
 import { useAuth } from '@/lib/context/auth-context'
@@ -57,7 +58,7 @@ function MetricsContent({ metrics, isAdmin, adminMetrics }: {
 
       {/* Leads by Stage */}
       <div className="bg-bg2 border border-border rounded-card p-6">
-        <h2 className="text-base font-bold tracking-tight text-ink mb-5">Leads by Stage</h2>
+        <h2 className="text-lg font-semibold tracking-tight text-ink mb-5">Leads by Stage</h2>
         {totalLeads === 0 ? (
           <p className="text-sm text-muted py-4 text-center">
             No leads yet — add or import your first lead to see pipeline data.
@@ -69,7 +70,7 @@ function MetricsContent({ metrics, isAdmin, adminMetrics }: {
               const color = STAGE_COLORS[stage] ?? 'rgb(var(--color-muted))'
               return (
                 <div key={stage}>
-                  <div className="flex justify-between text-[12px] mb-1.5">
+                  <div className="flex justify-between text-xs mb-1.5">
                     <span className="text-muted uppercase tracking-wider font-mono">{stage}</span>
                     <span className="font-mono text-ink">{count}</span>
                   </div>
@@ -89,7 +90,7 @@ function MetricsContent({ metrics, isAdmin, adminMetrics }: {
       {/* Admin section */}
       {isAdmin && adminMetrics && (
         <div className="bg-bg2 border border-border rounded-card p-6">
-          <h2 className="text-base font-bold tracking-tight text-ink mb-5">Workspace (Admin)</h2>
+          <h2 className="text-lg font-semibold tracking-tight text-ink mb-5">Workspace (Admin)</h2>
           <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
             <StatCard label="Total Users" value={adminMetrics.totalUsers ?? 0} accentColor="rgb(var(--color-gold))" />
             <StatCard label="Bounce Rate" value={`${(adminMetrics.bounceRate ?? 0).toFixed(1)}%`} accentColor="rgb(var(--color-danger))" />
@@ -136,6 +137,7 @@ export default function DashboardPage() {
   // gates it. Only the persistent notice inside the signed-in app is gone.
   return (
     <DashboardLayout title="Dashboard">
+      <PageHeader title="Dashboard" subtitle={isAdmin ? 'Your workspace at a glance' : 'Your outreach at a glance'} />
       {isLoading && (
         <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
           {Array.from({ length: 7 }).map((_, i) => <StatCardSkeleton key={i} />)}

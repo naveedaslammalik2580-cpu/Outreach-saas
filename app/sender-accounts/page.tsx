@@ -56,6 +56,10 @@ function validateField(name: string, value: string): string {
   return ''
 }
 
+
+/** Only in mock mode: the simulated verification button is hidden in production. */
+const SHOW_SIMULATED_VERIFY = process.env.NEXT_PUBLIC_MOCK_MODE === 'true'
+
 export default function SenderAccountsPage() {
   const { user, isAdmin } = useAuth()
   const { activeBrand } = useBrands()
@@ -170,7 +174,7 @@ export default function SenderAccountsPage() {
       warmup: warmupBadge(a.warmupStatus),
       progress: (
         <div className="min-w-[120px]">
-          <div className="flex justify-between text-[11px] mb-1">
+          <div className="flex justify-between text-xs mb-1">
             <span className="text-muted">{a.dailySent}/{a.dailyLimit}</span>
             <span className="text-muted">{pct.toFixed(0)}%</span>
           </div>
@@ -185,7 +189,9 @@ export default function SenderAccountsPage() {
       status: <Badge variant={a.isActive ? 'success' : 'neutral'} label={a.isActive ? 'Active' : 'Inactive'} />,
       actions: isAdmin || a.ownerId === user?.id ? (
         <div className="flex gap-2 justify-end" onClick={(e) => e.stopPropagation()}>
-          {isAdmin && (
+          {/* A simulated verification is a development aid. The flag is
+              inlined at build time, so production builds do not render it. */}
+          {SHOW_SIMULATED_VERIFY && isAdmin && (
             <Button
               variant="ghost"
               size="sm"

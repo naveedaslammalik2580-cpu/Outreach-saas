@@ -51,3 +51,8 @@ export async function listUnmatchedReplies(
 export function markUnmatchedReviewed(id: string): Promise<ApiResponse<{ id: string }>> {
   return apiRequest<{ id: string }>('PATCH', `${BASE}/${id}`)
 }
+
+/** Marks every unmatched message the admin can see as reviewed. */
+export function markAllUnmatchedReviewed(): Promise<ApiResponse<{ count: number }>> {
+  return apiRequest<{ count: number }>('POST', `${BASE}/review-all`)
+}

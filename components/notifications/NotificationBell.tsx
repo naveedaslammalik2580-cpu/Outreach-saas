@@ -115,12 +115,12 @@ export function NotificationBell() {
           className="z-notification overflow-hidden rounded-xl border border-border bg-bg2 shadow-xl flex flex-col"
         >
           <div className="flex items-center justify-between shrink-0 gap-2 px-4 py-2.5 border-b border-border">
-            <span className="text-[13px] font-bold text-ink">Notifications</span>
+            <span className="text-sm font-bold text-ink">Notifications</span>
             <button
                 type="button"
                 disabled={marking || unread === 0}
                 onClick={() => void handleMarkAll()}
-                className="text-[11px] text-accent hover:underline"
+                className="text-xs text-accent hover:underline"
               >
                 {marking ? 'Marking...' : 'Mark all read'}
               </button>
@@ -141,7 +141,7 @@ export function NotificationBell() {
           <Link
             href="/notifications"
             onClick={close}
-            className="block shrink-0 px-4 py-2.5 text-center text-[11px] text-accent hover:underline border-t border-border"
+            className="block shrink-0 px-4 py-2.5 text-center text-xs text-accent hover:underline border-t border-border"
           >
             View all notifications
           </Link>
