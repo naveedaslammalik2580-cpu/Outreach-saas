@@ -1,8 +1,8 @@
 'use client'
 
 import { BrandSelector } from '@/components/brands/BrandSelector'
-import { useAuth } from '@/lib/context/auth-context'
 import { useBrands } from '@/lib/context/brand-context'
+import { UserMenu } from './UserMenu'
 import { NotificationBell } from '@/components/notifications/NotificationBell'
 
 interface TopBarProps {
@@ -12,17 +12,7 @@ interface TopBarProps {
 }
 
 export function TopBar({ title, onMenuClick, menuOpen = false }: TopBarProps) {
-  const { user } = useAuth()
   const { ready: brandsReady } = useBrands()
-
-  const initials = user
-    ? user.name
-        .split(' ')
-        .map((n) => n[0])
-        .join('')
-        .toUpperCase()
-        .slice(0, 2)
-    : '?'
 
   return (
     <header className="flex items-center justify-between px-4 md:px-8 py-4 border-b border-border bg-bg/90 backdrop-blur-sm">
@@ -57,13 +47,7 @@ export function TopBar({ title, onMenuClick, menuOpen = false }: TopBarProps) {
         <BrandSelector />
         {/* The bell polls brand-scoped counts, so it waits for a brand. */}
         {brandsReady && <NotificationBell />}
-        <div
-          className="w-9 h-9 rounded-full bg-accent/20 border border-accent/40 flex items-center justify-center text-accent text-[11px] font-bold shrink-0"
-          title={user?.name ?? ''}
-          aria-label={user?.name ?? 'User avatar'}
-        >
-          {initials}
-        </div>
+        <UserMenu />
       </div>
     </header>
   )

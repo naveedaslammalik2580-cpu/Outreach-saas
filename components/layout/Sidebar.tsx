@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react'
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { useAuth } from '@/lib/context/auth-context'
 import { useBrands } from '@/lib/context/brand-context'
 import { ReplyCountBadge } from './ReplyCountBadge'
@@ -36,15 +36,9 @@ interface SidebarProps {
 
 export function Sidebar({ isOpen, onClose }: SidebarProps) {
   const pathname = usePathname()
-  const router = useRouter()
-  const { user, logout, isAdmin } = useAuth()
+  const { isAdmin } = useAuth()
   // The reply badge polls a brand-scoped count, so it waits for a brand.
   const { ready: brandsReady } = useBrands()
-
-  const handleSignOut = async () => {
-    await logout()
-    router.replace('/login')
-  }
 
   const renderItem = (item: { href: string; label: string; icon: string }) => {
     const active =
@@ -126,8 +120,9 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
           <Link
             href="/"
             onClick={onClose}
-            className="text-lg font-extrabold tracking-tight text-ink hover:opacity-80 transition-opacity"
+            className="text-lg font-extrabold tracking-tight text-ink hover:opacity-80 transition-opacity focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent rounded"
             aria-label="Outreach home page"
+            title="Go to the home page"
           >
             out<span className="text-accent">reach</span>
           </Link>
@@ -153,30 +148,8 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
             </>
           )}
         </nav>
-
-        <div className="px-5 py-4 border-t border-border">
-          {user && (
-            <div className="mb-3">
-              <p className="text-[12px] font-semibold text-ink truncate">{user.name}</p>
-              <p className="text-[11px] text-muted font-mono truncate">{user.email}</p>
-            </div>
-          )}
-          <Link
-            href="/"
-            onClick={onClose}
-            className="w-full text-left text-[11px] text-muted hover:text-ink transition-colors min-h-[44px] flex items-center gap-2"
-          >
-            <span aria-hidden="true">⌂</span>
-            Home page
-          </Link>
-          <button
-            type="button"
-            onClick={() => void handleSignOut()}
-            className="w-full text-left text-[11px] text-muted hover:text-danger transition-colors min-h-[44px] flex items-center"
-          >
-            Sign out
-          </button>
-        </div>
+        {/* No footer. The account name, email and sign-out live in the avatar
+            menu (top right, `UserMenu`); the landing page is the wordmark above. */}
       </aside>
     </>
   )

@@ -79,12 +79,14 @@ test('the root layout supplies the navigation shell shown while brands load', ()
 
 // ── sidebar ─────────────────────────────────────────────────────────────────
 
-test('the sidebar links home, groups admin screens and signs out to /login', () => {
+test('the sidebar wordmark links home and admin screens are grouped', () => {
   const source = fs.readFileSync(path.join(ROOT, 'components', 'layout', 'Sidebar.tsx'), 'utf8')
   assert.match(source, /href="\/"/, 'no link to the landing page')
   assert.match(source, /isAdmin && \(/, 'the admin section must be gated on the admin role')
   assert.match(source, />\s*Admin\s*</, 'no visible Admin heading')
-  assert.match(source, /await logout\(\)\s*\n\s*router\.replace\('\/login'\)/, 'sign out must land on /login')
+  // Sign-out moved to the avatar menu; see tests/unit/user-menu-and-activity.test.ts.
+  const menu = fs.readFileSync(path.join(ROOT, 'components', 'layout', 'UserMenu.tsx'), 'utf8')
+  assert.match(menu, /await logout\(\)[\s\S]{0,80}router\.replace\('\/login'\)/, 'sign out must land on /login')
 })
 
 // ── GET /api/brands?view=summary ────────────────────────────────────────────
