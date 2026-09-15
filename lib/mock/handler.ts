@@ -1397,6 +1397,8 @@ function handleMisc(method: string, path: string, params: URLSearchParams): Mock
     }
     const batchId = params.get('batchId')
     if (batchId) items = items.filter((e) => e.batchId === batchId)
+    const campaignId = params.get('campaignId')
+    if (campaignId) items = items.filter((e) => e.campaignId === campaignId)
     return ok({ items: items.slice(0, limit), pagination: { page: 1, limit } })
   }
 

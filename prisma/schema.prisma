@@ -396,6 +396,10 @@ model Lead {
   //   • one owner may not hold the same address twice in the same brand.
   @@unique([workspaceId, brandId, ownerId, normalizedEmail])
   @@index([workspaceId, normalizedEmail])
+  /// Address → workspaces, across tenants: bounce/complaint webhooks and the
+  /// unmatched-reply queue ask which workspaces know an address before any
+  /// workspace is known, which the workspace-leading index above cannot serve.
+  @@index([normalizedEmail])
   // H-12: pipeline view
   @@index([workspaceId, stage])
   // H-12: compliance queries

@@ -7,7 +7,11 @@ export interface EmailLog {
   id: string
   to: string
   subject: string
-  body: string
+  /**
+   * The rendered message. Not included in `listEmails` results — lists never
+   * display it and it is the largest column — so read it from a single email.
+   */
+  body?: string
   status: string
   leadId: string
   campaignId?: string
@@ -34,10 +38,12 @@ export function listEmails(
   limit = 200,
   leadId?: string,
   sentById?: string,
+  campaignId?: string,
 ): Promise<ApiResponse<{ items: EmailLog[]; pagination: { page: number; limit: number } }>> {
   const params = new URLSearchParams({ limit: String(limit) })
   if (leadId)   params.set('leadId', leadId)
   if (sentById) params.set('sentById', sentById)
+  if (campaignId) params.set('campaignId', campaignId)
   return apiRequest('GET', `${API_ROUTES.emails.list}?${params.toString()}`)
 }
 

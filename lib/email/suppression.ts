@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db/client'
+import { normalizeLeadEmail } from '@/lib/server/leadEmail'
 
 export type SuppressionReason = 'bounce' | 'complaint' | 'manual'
 
@@ -17,7 +18,7 @@ export async function suppressAddress(
   reason: SuppressionReason,
   workspaceId: string,
 ): Promise<SuppressResult> {
-  const normalised = email.toLowerCase().trim()
+  const normalised = normalizeLeadEmail(email)
 
   // Upsert suppression — @@unique([workspaceId, email]) makes this idempotent
   const existing = await prisma.emailSuppression.findUnique({
@@ -30,23 +31,47 @@ export async function suppressAddress(
     })
   }
 
-  // Flag the lead — lead email is globally unique so this lookup is safe
+  // Flag every lead with this address in the workspace. The same address can be
+  // a lead of several owners or brands (the unique key is per owner and brand),
+  // and the suppression above already blocks sending to all of them, so all of
+  // them must show it. This used to flag only the first match, through a
+  // case-insensitive lookup no index could serve.
   const leadStatus = reason === 'complaint' ? 'complained' : 'bounced'
-  const lead = await prisma.lead.findFirst({
-    where: { email: { equals: normalised, mode: 'insensitive' }, workspaceId },
-    select: { id: true },
+  const flagged = await prisma.lead.updateMany({
+    where: { workspaceId, normalizedEmail: normalised },
+    data: { emailStatus: leadStatus },
   })
 
-  let leadUpdated = false
-  if (lead) {
-    await prisma.lead.update({
-      where: { id: lead.id },
-      data: { emailStatus: leadStatus },
-    })
-    leadUpdated = true
-  }
+  return { suppressed: true, leadUpdated: flagged.count > 0, alreadyExisted: Boolean(existing) }
+}
 
-  return { suppressed: true, leadUpdated, alreadyExisted: Boolean(existing) }
+/**
+ * `resolveWorkspacesForEmail` for many addresses in one query.
+ *
+ * Keyed by the address exactly as passed in, and every address is present (an
+ * empty list when no workspace knows it), so a caller can swap a per-address
+ * loop for one lookup without changing any answer.
+ */
+export async function resolveWorkspacesForEmails(emails: string[]): Promise<Map<string, string[]>> {
+  const result = new Map<string, string[]>(emails.map((e) => [e, []]))
+  const byNormalised = new Map<string, string[]>()
+  for (const email of emails) {
+    const key = normalizeLeadEmail(email)
+    byNormalised.set(key, [...(byNormalised.get(key) ?? []), email])
+  }
+  if (byNormalised.size === 0) return result
+
+  const rows = await prisma.lead.findMany({
+    where: { normalizedEmail: { in: [...byNormalised.keys()] } },
+    select: { normalizedEmail: true, workspaceId: true },
+    distinct: ['normalizedEmail', 'workspaceId'],
+  })
+  for (const row of rows) {
+    for (const original of byNormalised.get(row.normalizedEmail) ?? []) {
+      result.get(original)!.push(row.workspaceId)
+    }
+  }
+  return result
 }
 
 /**
@@ -57,9 +82,14 @@ export async function suppressAddress(
 export async function resolveWorkspacesForEmail(
   email: string,
 ): Promise<string[]> {
-  const normalised = email.toLowerCase().trim()
+  const normalised = normalizeLeadEmail(email)
+  // `normalizedEmail`, not a case-insensitive match on `email`. They select the
+  // same rows — every write sets `normalizedEmail = normalizeLeadEmail(email)` —
+  // but `mode: 'insensitive'` compiles to ILIKE, which no index can serve, so
+  // every bounce, complaint and unmatched-reply check scanned the whole Lead
+  // table. This is an equality on an indexed column.
   const leads = await prisma.lead.findMany({
-    where: { email: { equals: normalised, mode: 'insensitive' } },
+    where: { normalizedEmail: normalised },
     select: { workspaceId: true },
     distinct: ['workspaceId'],
   })

@@ -37,7 +37,7 @@
  * changes automation; the only write is the review flag.
  */
 import { prisma } from '@/lib/db/client'
-import { resolveWorkspacesForEmail } from '@/lib/email/suppression'
+import { resolveWorkspacesForEmail, resolveWorkspacesForEmails } from '@/lib/email/suppression'
 import type { Actor } from './authz'
 
 export interface UnmatchedReplyRow {
@@ -69,7 +69,11 @@ const SCAN_CEILING = 500
  * drift apart on who is allowed to see what.
  */
 export async function isVisibleToActor(fromEmail: string, actor: Actor): Promise<boolean> {
-  const workspaces = await resolveWorkspacesForEmail(fromEmail)
+  return visibleForWorkspaces(await resolveWorkspacesForEmail(fromEmail), actor)
+}
+
+/** The visibility rule itself, shared by the single and the batched lookup. */
+function visibleForWorkspaces(workspaces: string[], actor: Actor): boolean {
   // Exactly one, and it must be the reader's own. Zero means nothing claims the
   // sender; more than one means two tenants both do, and neither may see it.
   return workspaces.length === 1 && workspaces[0] === actor.workspaceId
@@ -110,11 +114,13 @@ export async function listUnmatchedReplies(
     },
   })
 
-  // One lookup per distinct address rather than per row, so a backlog of
-  // redeliveries from one sender costs one query, not hundreds.
+  // One query for every distinct sender on the page, applying exactly the rule
+  // `isVisibleToActor` applies to a single address. This was a query per
+  // distinct sender — up to 500 sequential lookups for one page.
+  const workspacesByAddress = await resolveWorkspacesForEmails([...new Set(candidates.map((c) => c.fromEmail))])
   const byAddress = new Map<string, boolean>()
-  for (const address of new Set(candidates.map((c) => c.fromEmail))) {
-    byAddress.set(address, await isVisibleToActor(address, actor))
+  for (const [address, workspaces] of workspacesByAddress) {
+    byAddress.set(address, visibleForWorkspaces(workspaces, actor))
   }
 
   const visible = candidates.filter((c) => byAddress.get(c.fromEmail))

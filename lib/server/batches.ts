@@ -315,28 +315,27 @@ export async function replaceSteps(
 
     // Keep each recipient's progress rows aligned, preserving anything already
     // sent so history is never rewritten by an edit.
-    for (const recipient of batch.recipients) {
-      const keep = new Set(normalised.map((s) => s.stepNumber))
+    //
+    // Two statements for the whole batch. This was a delete plus one upsert per
+    // step for every recipient — thousands of round trips inside an open
+    // transaction for a large batch. The upsert's `update` was empty, so it only
+    // ever inserted missing rows, which is exactly `createMany` with
+    // `skipDuplicates` on the (recipientId, stepNumber) unique key.
+    const recipientIds = batch.recipients.map((r) => r.id)
+    if (recipientIds.length) {
       await tx.batchRecipientStep.deleteMany({
         where: {
-          recipientId: recipient.id,
+          recipientId: { in: recipientIds },
           state: RecipientStepState.PENDING,
-          stepNumber: { notIn: [...keep] },
+          stepNumber: { notIn: normalised.map((s) => s.stepNumber) },
         },
       })
-      for (const step of normalised) {
-        await tx.batchRecipientStep.upsert({
-          where: {
-            recipientId_stepNumber: { recipientId: recipient.id, stepNumber: step.stepNumber },
-          },
-          create: {
-            recipientId: recipient.id,
-            stepNumber: step.stepNumber,
-            brandId: batch.brandId,
-          },
-          update: {},
-        })
-      }
+      await tx.batchRecipientStep.createMany({
+        data: recipientIds.flatMap((recipientId) =>
+          normalised.map((step) => ({ recipientId, stepNumber: step.stepNumber, brandId: batch.brandId })),
+        ),
+        skipDuplicates: true,
+      })
     }
   })
 
@@ -462,12 +461,15 @@ export async function approveBatch(
       },
     })
     // Step 1 becomes due at the scheduled time; later steps wait for it.
-    for (const recipient of batch.recipients) {
-      await tx.batchRecipientStep.updateMany({
-        where: { recipientId: recipient.id, stepNumber: 1, state: RecipientStepState.PENDING },
-        data: { dueAt: batch.scheduledAt },
-      })
-    }
+    // One statement for every recipient, rather than one per recipient.
+    await tx.batchRecipientStep.updateMany({
+      where: {
+        recipientId: { in: batch.recipients.map((r) => r.id) },
+        stepNumber: 1,
+        state: RecipientStepState.PENDING,
+      },
+      data: { dueAt: batch.scheduledAt },
+    })
   })
 
   const approved = (await loadBatch(batch.id, batch.workspaceId)) as BatchWithRelations
@@ -649,7 +651,7 @@ export async function enqueueDueWork(batch: BatchWithRelations, at = new Date())
   if (!batch.senderAccountId) return 0
 
   const stepContent = new Map(batch.steps.map((s) => [s.stepNumber, s]))
-  let queued = 0
+  const due: Prisma.SendWorkItemCreateManyInput[] = []
 
   for (const recipient of batch.recipients) {
     const ordered = [...recipient.steps].sort((a, b) => a.stepNumber - b.stepNumber)
@@ -672,35 +674,50 @@ export async function enqueueDueWork(batch: BatchWithRelations, at = new Date())
         step.stepNumber,
         batch.approvalVersion,
       )
+      due.push({
+        workspaceId: batch.workspaceId,
+        brandId: batch.brandId,
+        ownerId: batch.ownerId,
+        leadId: recipient.leadId,
+        senderAccountId: batch.senderAccountId,
+        batchId: batch.id,
+        batchStepNumber: step.stepNumber,
+        approvalVersion: batch.approvalVersion,
+        source:
+          step.stepNumber === 1 ? EmailSource.SEQUENCE_INITIAL : EmailSource.SEQUENCE_FOLLOWUP,
+        subject: content.subject,
+        body: content.body,
+        runAfter: step.dueAt,
+        idempotencyKey: key,
+      })
+      break // one step per recipient per pass
+    }
+  }
+
+  if (due.length === 0) return 0
+
+  // One insert for the whole pass. `skipDuplicates` turns a clash on the unique
+  // idempotency key into "already queued" — the same protection the per-item
+  // create relied on, without a round trip per recipient.
+  try {
+    const { count } = await prisma.sendWorkItem.createMany({ data: due, skipDuplicates: true })
+    return count
+  } catch (error) {
+    // Anything other than a duplicate. Fall back to the original per-item
+    // behaviour, so one bad row cannot stop the rest of the batch being queued.
+    console.error('[batches:enqueueDueWork] bulk insert failed; queuing individually', error)
+    let queued = 0
+    for (const data of due) {
       try {
-        await prisma.sendWorkItem.create({
-          data: {
-            workspaceId: batch.workspaceId,
-            brandId: batch.brandId,
-            ownerId: batch.ownerId,
-            leadId: recipient.leadId,
-            senderAccountId: batch.senderAccountId,
-            batchId: batch.id,
-            batchStepNumber: step.stepNumber,
-            approvalVersion: batch.approvalVersion,
-            source:
-              step.stepNumber === 1 ? EmailSource.SEQUENCE_INITIAL : EmailSource.SEQUENCE_FOLLOWUP,
-            subject: content.subject,
-            body: content.body,
-            runAfter: step.dueAt,
-            idempotencyKey: key,
-          },
-        })
+        await prisma.sendWorkItem.create({ data })
         queued += 1
       } catch {
         // Unique violation: this step is already queued. Expected under
         // concurrent pollers, and precisely the protection we want.
       }
-      break // one step per recipient per pass
     }
+    return queued
   }
-
-  return queued
 }
 
 /**

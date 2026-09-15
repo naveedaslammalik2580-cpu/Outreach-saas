@@ -26,39 +26,60 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     // the join staying correct.
     const brandCtx = await resolveBrandContext(actor, req.url)
 
-    const steps = await prisma.batchRecipientStep.findMany({
-      where: {
-        brandId: { in: scopedBrandIds(brandCtx) },
-        recipient: {
-          batch: { workspaceId: actor.workspaceId, ...(ownerId ? { ownerId } : {}) },
-        },
-        state: { in: [RecipientStepState.PENDING, RecipientStepState.SENT] },
+    const scope = {
+      brandId: { in: scopedBrandIds(brandCtx) },
+      recipient: {
+        batch: { workspaceId: actor.workspaceId, ...(ownerId ? { ownerId } : {}) },
       },
-      include: {
-        recipient: {
-          include: {
-            batch: {
-              select: {
-                id: true,
-                name: true,
-                state: true,
-                ownerId: true,
-                scheduledAt: true,
-                senderAccount: { select: { id: true, name: true, email: true } },
-                steps: { select: { stepNumber: true, subject: true } },
-              },
+    }
+    const include = {
+      recipient: {
+        select: {
+          leadId: true,
+          leadName: true,
+          leadEmail: true,
+          leadCompany: true,
+          batch: {
+            select: {
+              id: true,
+              name: true,
+              state: true,
+              ownerId: true,
+              senderAccount: { select: { id: true, name: true, email: true } },
+              steps: { select: { stepNumber: true, subject: true } },
             },
           },
         },
       },
-      orderBy: [{ dueAt: 'asc' }],
-      take: 200,
-    })
+    } as const
 
-    const workspace = await prisma.workspace.findUnique({
-      where: { id: actor.workspaceId },
-      select: { timezone: true },
-    })
+    // Two lists, fetched together. This was one query over PENDING and SENT
+    // ordered by due date and capped at 200 — so once a workspace had sent 200
+    // steps, the oldest sent rows filled the cap and nothing upcoming was ever
+    // shown. It also never returned SKIPPED or FAILED, which the page offers as
+    // filters. Upcoming work now has its own cap, and history is newest first.
+    const [pending, history, workspace] = await Promise.all([
+      prisma.batchRecipientStep.findMany({
+        where: { ...scope, state: RecipientStepState.PENDING },
+        include,
+        orderBy: [{ dueAt: { sort: 'asc', nulls: 'last' } }],
+        take: 200,
+      }),
+      prisma.batchRecipientStep.findMany({
+        where: {
+          ...scope,
+          state: { in: [RecipientStepState.SENT, RecipientStepState.SKIPPED, RecipientStepState.FAILED] },
+        },
+        include,
+        orderBy: [{ updatedAt: 'desc' }],
+        take: 200,
+      }),
+      prisma.workspace.findUnique({
+        where: { id: actor.workspaceId },
+        select: { timezone: true },
+      }),
+    ])
+    const steps = [...pending, ...history]
 
     const items = steps.map((step) => {
       const batch = step.recipient.batch

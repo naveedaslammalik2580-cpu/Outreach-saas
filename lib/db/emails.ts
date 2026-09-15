@@ -59,6 +59,45 @@ export async function getEmailLogsByCampaign(campaignId: string) {
 
 // M-06 / L-05: add skip so callers can paginate through logs without
 // reloading from the beginning each time.
+/**
+ * The columns a list of emails needs.
+ *
+ * Deliberately excludes `body` — the full rendered message, by far the largest
+ * column, which no list displays — and the internal keys `unsubscribeToken`,
+ * `replyToken`, `rfcMessageId` and `idempotencyKey`. The list used to return
+ * every column to the browser: up to 500 message bodies per request, plus the
+ * token that attributes inbound replies and the token that unsubscribes a lead.
+ */
+const EMAIL_LIST_SELECT = {
+  id: true,
+  to: true,
+  from: true,
+  subject: true,
+  status: true,
+  outcome: true,
+  source: true,
+  provider: true,
+  providerMessageId: true,
+  leadId: true,
+  campaignId: true,
+  batchId: true,
+  batchStepNumber: true,
+  brandId: true,
+  senderAccountId: true,
+  sentById: true,
+  ownerId: true,
+  actingUserId: true,
+  openedAt: true,
+  repliedAt: true,
+  clickedAt: true,
+  bouncedAt: true,
+  scheduledAt: true,
+  uncertainAt: true,
+  createdAt: true,
+  sentBy: { select: { name: true } },
+  brand: { select: { id: true, name: true } },
+} as const
+
 export async function getAllEmailLogs(
   workspaceId: string,
   brandIds: string[],
@@ -67,6 +106,7 @@ export async function getAllEmailLogs(
   sentById?: string,
   leadId?: string,
   ownerId?: string,
+  campaignId?: string,
 ) {
   try {
     return await prisma.emailLog.findMany({
@@ -75,12 +115,10 @@ export async function getAllEmailLogs(
         brandId: { in: brandIds },
         ...(sentById && { sentById }),
         ...(leadId && { leadId }),
+        ...(campaignId && { campaignId }),
         ...(ownerId ? { OR: [{ ownerId }, { ownerId: null, sentById: ownerId }] } : {}),
       },
-      include: {
-        sentBy: { select: { name: true } },
-        brand: { select: { id: true, name: true } },
-      },
+      select: EMAIL_LIST_SELECT,
       orderBy: { createdAt: 'desc' },
       take: limit,
       skip,

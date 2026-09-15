@@ -48,7 +48,10 @@ export default function CampaignDetailPage() {
   const [addingLead, setAddingLead] = useState(false)
 
   const { data: campaignData, isLoading, mutate } = useSWR(`campaign-${id}`, () => getCampaign(id))
-  const { data: emailsData } = useSWR(`campaign-emails-${id}`, () => listEmails(100))
+  // Filtered by the server. This used to fetch the newest 100 emails across the
+  // workspace and keep the ones for this campaign, so older campaigns showed an
+  // incomplete — often empty — history.
+  const { data: emailsData } = useSWR(`campaign-emails-${id}`, () => listEmails(100, undefined, undefined, id))
   const { data: leadsData } = useSWR(addLeadModal ? ['leads-search', leadSearch] : null, () => listLeads({ search: leadSearch }))
 
   const campaign = campaignData?.data

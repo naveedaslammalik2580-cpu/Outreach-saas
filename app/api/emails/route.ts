@@ -34,6 +34,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         sentById = undefined
       }
       const leadId = searchParams.get('leadId') ?? undefined
+      // Filtered here rather than in the browser: the campaign page used to take
+      // the newest emails across the workspace and discard the rest, so a
+      // campaign whose mail was not among them showed an empty history.
+      const campaignId = searchParams.get('campaignId') ?? undefined
       const brandCtx = await resolveBrandContext(resolved.actor, request.url)
       const logs = await getAllEmailLogs(
         actor.workspaceId,
@@ -43,6 +47,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         sentById,
         leadId,
         actor.isAdmin ? undefined : actor.userId,
+        campaignId,
       )
       return successResponse({ items: logs, pagination: { page, limit } })
     } catch {

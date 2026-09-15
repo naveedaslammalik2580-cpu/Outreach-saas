@@ -60,7 +60,10 @@ export default function FollowUpsPage() {
     () => getFollowUps(true),
   )
 
-  const { data: leadsData } = useSWR('leads-all', () => listLeads())
+  // The lead picker for a new follow-up. Without a limit this was the API's
+  // default page of 20, so a follow-up could not be created for any older lead.
+  // 100 is the API maximum; a searchable picker is the complete answer.
+  const { data: leadsData } = useSWR('leads-picker-100', () => listLeads({ limit: 100 }))
 
   const pendingFollowUps = pendingData?.data ?? []
   const completedFollowUps = completedData?.data ?? []
