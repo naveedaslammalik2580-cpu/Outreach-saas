@@ -25,6 +25,7 @@ export interface ProviderCall {
   subject: string
   idempotencyKey?: string
   replyTo?: string
+  html?: string
 }
 
 export interface FakeProvider {
@@ -100,6 +101,7 @@ export function createHarness(): Harness {
           subject: input.subject,
           idempotencyKey: input.idempotencyKey,
           replyTo: input.replyTo,
+          html: input.html,
         })
         if (provider.behaviour === 'timeout') {
           // Models the genuinely ambiguous case: the provider may or may not

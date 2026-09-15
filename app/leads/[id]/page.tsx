@@ -228,7 +228,14 @@ export default function LeadDetailPage() {
                     {emails.map((e) => (
                       <tr key={e.id} className="border-t border-border">
                         <td className="py-2.5 pr-4 text-ink truncate max-w-[260px]">{e.subject}</td>
-                        <td className="py-2.5 pr-4">{emailStatusBadge(e.status)}</td>
+                        <td className="py-2.5 pr-4">
+                          {emailStatusBadge(e.status)}
+                          {e.openedAt && (
+                            <span className="block mt-1 text-xs text-muted">
+                              Opened {format(new Date(e.openedAt), 'MMM d, HH:mm')}
+                            </span>
+                          )}
+                        </td>
                         <td className="py-2.5 text-muted text-xs font-mono">
                           {format(new Date(e.createdAt), 'MMM d, HH:mm')}
                         </td>

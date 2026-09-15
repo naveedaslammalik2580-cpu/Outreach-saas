@@ -26,6 +26,7 @@ import type { Provider } from '@/lib/email/sendEmail'
 import { renderTemplate, buildLeadVariables } from '@/lib/email/renderer'
 import { normalizeProviderMessageId, generateRfcMessageId } from '@/lib/email/messageId'
 import { generateReplyToken, inboundReplyAddressForToken } from '@/lib/email/replyAddress'
+import { openPixelHtml } from '@/lib/email/openTracking'
 import { leadDisplayName } from '@/lib/leads/name'
 import { notifyUser, notifyOwnerAndAdmins } from './notifications'
 import {
@@ -242,6 +243,9 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   // one logical message keeps one token whichever provider sends it. It travels
   // in the Reply-To, which providers leave alone.
   const replyToken = generateReplyToken()
+  // Our own open-tracking pixel, keyed to this message's Message-ID, so opens
+  // are recorded whichever provider delivers it. HTML part only.
+  const trackedHtmlBody = htmlBody + openPixelHtml(appUrl, rfcMessageId)
 
   let providerResult: Awaited<ReturnType<typeof dispatchToProvider>>
   let ambiguous = false
@@ -250,7 +254,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       to: lead.email,
       from: fromHeader,
       subject: renderedSubject,
-      html: htmlBody,
+      html: trackedHtmlBody,
       text: textBody,
       forceProvider: (workspace.emailProvider ?? 'auto') as 'auto' | Provider,
       workspaceId: input.workspaceId,

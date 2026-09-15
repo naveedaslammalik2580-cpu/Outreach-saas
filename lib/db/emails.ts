@@ -150,13 +150,45 @@ export async function createEmailLog(data: CreateEmailLogInput, actor: Actor) {
   })
 }
 
+/**
+ * Records that an email was opened — the one path every open signal takes.
+ *
+ * Opens arrive from three places: our tracking pixel, the provider's own open
+ * webhook (Brevo `opened` / `unique_opened`, Resend `email.opened`), and the
+ * manual status API. The same email is often reported by more than one of
+ * them, so:
+ *
+ *   - **The first open wins.** `openedAt` is set only while it is null, and the
+ *     campaign's `opened` counter is incremented only when that write happened.
+ *     A later signal for the same email changes nothing.
+ *   - **Status is never downgraded.** It moves to OPENED only from SENT. An email
+ *     already REPLIED, CLICKED or BOUNCED keeps that status; the open is still
+ *     recorded in `openedAt`. The previous write set OPENED unconditionally, so
+ *     an open event arriving after a reply turned REPLIED back into OPENED.
+ *
+ * Returns true when this call recorded the first open.
+ */
+export async function recordEmailOpen(
+  where: { id: string } | { providerMessageId: string } | { rfcMessageId: string },
+  at: Date = new Date(),
+): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const first = await tx.emailLog.updateMany({ where: { ...where, openedAt: null }, data: { openedAt: at } })
+    if (first.count === 0) return false
+
+    await tx.emailLog.updateMany({ where: { ...where, status: 'SENT' }, data: { status: 'OPENED' } })
+
+    const log = await tx.emailLog.findFirst({ where, select: { campaignId: true } })
+    if (log?.campaignId) {
+      await tx.campaign.update({ where: { id: log.campaignId }, data: { opened: { increment: 1 } } })
+    }
+    return true
+  })
+}
+
 export async function markEmailOpened(id: string) {
   try {
-    const result = await prisma.emailLog.updateMany({
-      where: { id, openedAt: null },
-      data: { status: 'OPENED', openedAt: new Date() },
-    })
-    return result.count
+    return (await recordEmailOpen({ id })) ? 1 : 0
   } catch (error) {
     console.error('[emails:markEmailOpened]', error)
     return 0
@@ -227,29 +259,9 @@ export async function markEmailOpenedByProviderMessageId(providerMessageId: stri
   if (!normalized) return
 
   try {
-    // C-09: wrap the three writes in a single transaction to prevent double-counting.
-    // Previously: updateMany → findFirst → campaign.update ran as separate operations.
-    // Under concurrent webhook delivery the same open event could increment the
-    // campaign counter twice if two requests raced past the updateMany guard.
-    await prisma.$transaction(async (tx) => {
-      const result = await tx.emailLog.updateMany({
-        where: { providerMessageId: normalized, openedAt: null },
-        data: { status: 'OPENED', openedAt: new Date() },
-      })
-
-      if (result.count > 0) {
-        const log = await tx.emailLog.findFirst({
-          where: { providerMessageId: normalized },
-          select: { campaignId: true },
-        })
-        if (log?.campaignId) {
-          await tx.campaign.update({
-            where: { id: log.campaignId },
-            data: { opened: { increment: 1 } },
-          })
-        }
-      }
-    })
+    // C-09: one transaction, so concurrent deliveries of the same event cannot
+    // increment the campaign counter twice. See `recordEmailOpen`.
+    await recordEmailOpen({ providerMessageId: normalized })
   } catch (error) {
     console.error('[emails:markEmailOpenedByProviderMessageId]', error)
   }
