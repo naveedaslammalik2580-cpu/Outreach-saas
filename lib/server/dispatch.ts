@@ -25,7 +25,7 @@ import { sendEmail as dispatchToProvider } from '@/lib/email/sendEmail'
 import type { Provider } from '@/lib/email/sendEmail'
 import { renderTemplate, buildLeadVariables } from '@/lib/email/renderer'
 import { normalizeProviderMessageId, generateRfcMessageId } from '@/lib/email/messageId'
-import { inboundReplyAddress } from '@/lib/email/replyAddress'
+import { generateReplyToken, inboundReplyAddressForToken } from '@/lib/email/replyAddress'
 import { notifyUser, notifyOwnerAndAdmins } from './notifications'
 import {
   EMAIL_DELIVERY_DISABLED_MESSAGE,
@@ -237,6 +237,10 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   // both carry this same value, so the conversation has one identifier whatever
   // path it took. Adapters never generate their own.
   const rfcMessageId = generateRfcMessageId()
+  // The reply-matching key, minted with the Message-ID and for the same reason:
+  // one logical message keeps one token whichever provider sends it. It travels
+  // in the Reply-To, which providers leave alone.
+  const replyToken = generateReplyToken()
 
   let providerResult: Awaited<ReturnType<typeof dispatchToProvider>>
   let ambiguous = false
@@ -249,9 +253,10 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       text: textBody,
       forceProvider: (workspace.emailProvider ?? 'auto') as 'auto' | Provider,
       workspaceId: input.workspaceId,
-      // One common address for the whole installation; attribution comes from
-      // the Message-ID, not from where the reply lands.
-      replyTo: inboundReplyAddress(),
+      // `replies+<token>@domain`: the reply comes back to the address that
+      // names this exact message. Falls back to the plain address when the
+      // configured one cannot take a sub-address.
+      replyTo: inboundReplyAddressForToken(replyToken),
       rfcMessageId,
       idempotencyKey: input.idempotencyKey,
     })
@@ -280,6 +285,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       // Recorded even though the outcome is uncertain: if the message did go
       // out, a reply to it must still be recognisable.
       rfcMessageId,
+      replyToken,
       provider: null,
     })
     // Reservation deliberately kept: the message may have gone out.
@@ -308,6 +314,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       // Recorded even on a failed or uncertain attempt: the message may still
       // have gone out, and if a reply arrives we must be able to recognise it.
       rfcMessageId,
+      replyToken,
       provider: providerResult.provider ?? null,
     })
     await releaseSenderCapacity(quotaKey)
@@ -340,6 +347,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     unsubscribeToken,
     providerMessageId: normalizeProviderMessageId(providerResult.providerMessageId),
     rfcMessageId,
+    replyToken,
     provider: providerResult.provider ?? null,
   })
 
@@ -450,6 +458,8 @@ function writeLog(
     /// Ours, not the provider's. Stored alongside rather than instead of
     /// `providerMessageId`: the two answer different questions.
     rfcMessageId: string | null
+    /// The token in this message's Reply-To; the primary reply-matching key.
+    replyToken: string | null
     provider: string | null
   },
 ) {
@@ -479,6 +489,7 @@ function writeLog(
       unsubscribeToken: fields.unsubscribeToken,
       providerMessageId: fields.providerMessageId,
       rfcMessageId: fields.rfcMessageId,
+      replyToken: fields.replyToken,
       idempotencyKey: input.idempotencyKey,
     },
     select: { id: true },

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/client'
 import { verifyResendWebhook } from '@/lib/webhooks/verifyResend'
 import { fetchReceivedEmail } from '@/lib/email/inbound/resendReceiving'
+import { extractReplyTokens } from '@/lib/email/replyAddress'
 import {
   attachInboundReply,
   parseThreadingHeaders,
@@ -14,6 +15,9 @@ interface InboundData {
   email_id?: string
   from?: string
   to?: string[]
+  cc?: string[]
+  /** The envelope recipients Resend actually accepted the message for. */
+  received_for?: string[]
   subject?: string
   // Resend's `email.received` event carries none of the three fields below —
   // headers and body exist only on the Received Emails API. They are read when
@@ -40,6 +44,15 @@ function parseAddress(raw: string | undefined): string {
   // Strip display name: "Jane Smith <jane@example.com>" → "jane@example.com"
   const match = raw.match(/<([^>]+)>/)
   return (match ? match[1] : raw).toLowerCase().trim()
+}
+
+function asStringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []
+}
+
+/** `"A <a@x>", b@y` → ['A <a@x>', 'b@y']. Commas inside quoted names are rare and harmless here. */
+function splitAddressHeader(value: string | undefined): string[] {
+  return value ? value.split(',').map((s) => s.trim()).filter(Boolean) : []
 }
 
 /** Header names lowercased, so payload and API headers are read the same way. */
@@ -152,12 +165,23 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const text = received?.ok ? received.text : data.text ?? null
     const html = received?.ok ? received.html : data.html ?? null
     const threading = parseThreadingHeaders(headers)
+    // The reply token, from `replies+<token>@domain`. Read from the webhook's
+    // own recipient lists, which need no API call, so a reply still resolves
+    // when the fetch above failed; the fetched headers add To/Cc as delivered.
+    const replyTokens = extractReplyTokens([
+      ...asStringList(data.to),
+      ...asStringList(data.cc),
+      ...asStringList(data.received_for),
+      ...splitAddressHeader(headers['to']),
+      ...splitAddressHeader(headers['cc']),
+      ...splitAddressHeader(headers['delivered-to']),
+    ])
     const bodyText = sanitizeBodyText(text, html)
     const subject = typeof data.subject === 'string' ? data.subject : null
     const receivedAt = payload.created_at ? new Date(payload.created_at) : new Date()
 
     // 9. Resolve and attach, from message identifiers only.
-    const result = await attachInboundReply({ emailId, fromEmail, subject, bodyText, receivedAt, threading })
+    const result = await attachInboundReply({ emailId, fromEmail, subject, bodyText, receivedAt, threading, replyTokens })
 
     if (result.status === 'unmatched') {
       // When the fetch failed we never saw the real headers, so "no threading

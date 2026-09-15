@@ -100,11 +100,19 @@ export type Resolution =
 /**
  * Finds the one message a reply answers.
  *
+ *   0. reply token   → `replyToken`, from a `replies+<token>@domain` recipient.
+ *      The primary path: both providers replace our `Message-ID`, but a reply
+ *      is always sent *to* the Reply-To. Used only when the recipients name
+ *      exactly one known token; two different known tokens (a reply-all that
+ *      crosses conversations) is ambiguous and falls through.
  *   1. `In-Reply-To` → `rfcMessageId` (unique; minted by us before sending)
  *   2. `References`  → `rfcMessageId`, walked from the end, so the most precise
  *      referenced message wins rather than our newest row
  *   3. any candidate → Brevo `providerMessageId`, only when exactly one Brevo
  *      message carries it
+ *
+ * Steps 1–3 are kept as fallbacks for mail sent before tokens existed and for
+ * any path that ever loses the sub-address.
  *
  * Step 3 exists because Brevo reports the `Message-ID` it put on the wire in its
  * send response, and that value is stored as `providerMessageId`. For mail sent
@@ -115,9 +123,23 @@ export type Resolution =
  * a value shared by more than one row is treated as unrecognised rather than
  * picking one.
  */
-export async function resolveOriginatingMessage(threading: ThreadingHeaders): Promise<Resolution> {
+export async function resolveOriginatingMessage(
+  threading: ThreadingHeaders,
+  replyTokens: readonly string[] = [],
+): Promise<Resolution> {
+  if (replyTokens.length) {
+    const rows = await prisma.emailLog.findMany({
+      where: { replyToken: { in: [...replyTokens] } },
+      select: ORIGINATING_SELECT,
+      take: 2,
+    })
+    if (rows.length === 1) return { matched: true, originating: rows[0]!, matchedBy: 'reply-token' }
+  }
+
   const { inReplyTo, references } = threading
-  if (!inReplyTo && references.length === 0) return { matched: false, reason: 'no-threading-headers' }
+  if (!inReplyTo && references.length === 0) {
+    return { matched: false, reason: replyTokens.length ? 'no-matching-message' : 'no-threading-headers' }
+  }
 
   if (inReplyTo) {
     const found = await prisma.emailLog.findFirst({ where: { rfcMessageId: inReplyTo }, select: ORIGINATING_SELECT })
@@ -163,8 +185,10 @@ export async function attachInboundReply(input: {
   bodyText: string
   receivedAt: Date
   threading: ThreadingHeaders
+  /** Tokens from `replies+<token>@domain` recipients; see `extractReplyTokens`. */
+  replyTokens?: readonly string[]
 }): Promise<AttachResult> {
-  const resolution = await resolveOriginatingMessage(input.threading)
+  const resolution = await resolveOriginatingMessage(input.threading, input.replyTokens)
   if (!resolution.matched) return { status: 'unmatched', reason: resolution.reason }
 
   const { originating, matchedBy } = resolution

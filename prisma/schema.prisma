@@ -597,6 +597,14 @@ model EmailLog {
   /// identifier would make that resolution ambiguous; Postgres allows many NULLs
   /// under a unique index, which is what the historical rows need.
   rfcMessageId      String?   @unique
+  /// The random token in this message's Reply-To, `replies+<token>@domain`.
+  ///
+  /// The primary reply-matching key. Both sending providers replace the
+  /// `Message-ID` we set, so `rfcMessageId` never comes back in a reply's
+  /// `In-Reply-To`; the Reply-To address, which a reply is sent *to*, does.
+  /// Nullable because messages sent before this existed have none. Unique so a
+  /// token identifies exactly one message.
+  replyToken        String?   @unique
   retries           EmailRetry[]
   deadLetter        EmailDeadLetter?
   // Correlation back-references. Each is SetNull on the far side, so removing

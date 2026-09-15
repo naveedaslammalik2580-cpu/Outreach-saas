@@ -20,6 +20,7 @@
  */
 import { prisma } from '@/lib/db/client'
 import { fetchReceivedEmail } from '@/lib/email/inbound/resendReceiving'
+import { extractReplyTokens } from '@/lib/email/replyAddress'
 import {
   attachInboundReply,
   parseThreadingHeaders,
@@ -43,7 +44,7 @@ export async function reprocessUnmatchedInbound(options: {
   const rows = await prisma.unprocessedInboundEmail.findMany({
     where: { provider: 'resend-inbound', reviewed: false },
     orderBy: { receivedAt: 'asc' },
-    select: { id: true, providerInboundId: true, fromEmail: true, subject: true, receivedAt: true },
+    select: { id: true, providerInboundId: true, fromEmail: true, subject: true, receivedAt: true, toAddresses: true, rawPayload: true },
   })
 
   const selected = options.ids ? rows.filter((r) => options.ids!.includes(r.id)) : rows
@@ -62,6 +63,14 @@ export async function reprocessUnmatchedInbound(options: {
     }
 
     const threading = parseThreadingHeaders(received.headers)
+    const payloadData = (row.rawPayload as { data?: { cc?: unknown; received_for?: unknown } } | null)?.data
+    const replyTokens = extractReplyTokens([
+      ...row.toAddresses,
+      ...(Array.isArray(payloadData?.cc) ? payloadData.cc : []),
+      ...(Array.isArray(payloadData?.received_for) ? payloadData.received_for : []),
+      ...(received.headers['to'] ?? '').split(','),
+      ...(received.headers['cc'] ?? '').split(','),
+    ])
     const bodyText = sanitizeBodyText(received.text, received.html)
     const refreshed = {
       inReplyTo: received.headers['in-reply-to'] ?? null,
@@ -71,7 +80,7 @@ export async function reprocessUnmatchedInbound(options: {
     }
 
     if (options.dryRun) {
-      const resolution = await resolveOriginatingMessage(threading)
+      const resolution = await resolveOriginatingMessage(threading, replyTokens)
       results.push(
         resolution.matched
           ? { id: row.id, outcome: 'would-attach', matchedBy: resolution.matchedBy, emailLogId: resolution.originating.id }
@@ -87,6 +96,7 @@ export async function reprocessUnmatchedInbound(options: {
       bodyText,
       receivedAt: row.receivedAt,
       threading,
+      replyTokens,
     })
 
     if (result.status === 'attached') {
