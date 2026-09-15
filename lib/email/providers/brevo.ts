@@ -3,6 +3,7 @@ import {
   isEmailDeliveryEnabled,
 } from '@/lib/safety/controls'
 import { formatMessageIdHeader } from '@/lib/email/messageId'
+import { isAmbiguousProviderError } from '@/lib/email/providerAmbiguity'
 
 export interface ProviderSendOptions {
   to: string
@@ -37,6 +38,11 @@ export interface ProviderSendResult {
   success: boolean
   providerMessageId?: string
   error?: string
+  /**
+   * The call failed without a definite answer (timeout, dropped connection), so
+   * the provider may have accepted the message. Never retried elsewhere.
+   */
+  ambiguous?: boolean
 }
 
 function getApiKey(): string {
@@ -94,6 +100,7 @@ export async function sendViaBrevo(opts: ProviderSendOptions): Promise<ProviderS
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Brevo send failed'
     console.error('[brevo:sendViaBrevo]', err)
-    return { success: false, error: message }
+    // No response from Brevo: the message may have gone out.
+    return { success: false, error: message, ambiguous: isAmbiguousProviderError(err) }
   }
 }

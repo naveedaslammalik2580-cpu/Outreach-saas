@@ -305,6 +305,8 @@ export interface FakePrisma {
   emailLog: FakeModel
   emailSuppression: FakeModel
   senderDayUsage: FakeModel
+  /** Per-provider send counters (daily / monthly periods). */
+  emailUsage: FakeModel
   notification: FakeModel
   leadReply: FakeModel
   outreachBatch: FakeModel
@@ -365,6 +367,10 @@ export function createFakePrisma(): FakePrisma {
     senderDayUsage: new FakeModel('senderDayUsage', {
       unique: [['workspaceId', 'userId', 'senderAccountId', 'day']],
       defaults: { reserved: 0, accepted: 0 },
+    }),
+    emailUsage: new FakeModel('emailUsage', {
+      unique: [['provider', 'periodKey']],
+      defaults: { count: 0 },
     }),
     notification: new FakeModel('notification', {
       unique: [['userId', 'dedupeKey']],

@@ -27,6 +27,17 @@ export function extractVariables(template: string): string[] {
   return variables
 }
 
+/**
+ * What `{{firstName}}` and `{{fullName}}` become when the lead has no name.
+ *
+ * A lead needs only an email, so "Hi {{firstName}}," would otherwise send as
+ * "Hi ,". Only these two name variables fall back; every other variable
+ * (`{{company}}`, `{{email}}`, `{{lastName}}` …) renders empty when missing,
+ * because "there" would read wrongly in their place. A single constant for now
+ * so it can become a per-template setting later.
+ */
+export const NAME_FALLBACK = 'there'
+
 export function buildLeadVariables(lead: {
   firstName: string
   lastName: string
@@ -38,12 +49,14 @@ export function buildLeadVariables(lead: {
   subscribers?: number | null
   channelUrl?: string | null
 }): TemplateVariables {
+  const firstName = (lead.firstName ?? '').trim()
+  const lastName = (lead.lastName ?? '').trim()
   return {
-    firstName: lead.firstName,
-    lastName: lead.lastName,
-    fullName: `${lead.firstName} ${lead.lastName}`.trim(),
-    email: lead.email,
-    company: lead.company,
+    firstName: firstName || NAME_FALLBACK,
+    lastName,
+    fullName: `${firstName} ${lastName}`.trim() || NAME_FALLBACK,
+    email: lead.email ?? '',
+    company: lead.company ?? '',
     phone: lead.phone ?? '',
     linkedinUrl: lead.linkedinUrl ?? '',
     country: lead.country ?? '',

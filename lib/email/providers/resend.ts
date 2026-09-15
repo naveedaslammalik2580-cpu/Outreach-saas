@@ -6,6 +6,7 @@ import {
   isEmailDeliveryEnabled,
 } from '@/lib/safety/controls'
 import { formatMessageIdHeader } from '@/lib/email/messageId'
+import { isAmbiguousProviderError } from '@/lib/email/providerAmbiguity'
 
 export type { ProviderSendOptions, ProviderSendResult }
 
@@ -55,13 +56,16 @@ export async function sendViaResend(opts: ProviderSendOptions): Promise<Provider
 
     if (error) {
       console.error('[resend:sendViaResend]', error)
-      return { success: false, error: error.message }
+      // The SDK reports a request that never got a response as an error with no
+      // status code; that is the case where Resend may have accepted it.
+      const statusCode = (error as { statusCode?: number | null }).statusCode
+      return { success: false, error: error.message, ambiguous: statusCode === null }
     }
 
     return { success: true, providerMessageId: data?.id }
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Resend send failed'
     console.error('[resend:sendViaResend]', err)
-    return { success: false, error: message }
+    return { success: false, error: message, ambiguous: isAmbiguousProviderError(err) }
   }
 }

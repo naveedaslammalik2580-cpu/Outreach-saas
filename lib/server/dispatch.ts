@@ -271,6 +271,11 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     } as Awaited<ReturnType<typeof dispatchToProvider>>
   }
 
+  // The adapters catch their own network errors, so an ambiguous failure usually
+  // arrives as a result rather than a throw. Either way it is the same outcome:
+  // the message may have gone out, and it must not be treated as failed.
+  if (!ambiguous && providerResult.ambiguous) ambiguous = true
+
   // ── 4. record the outcome and settle the reservation ────────────────────
   if (ambiguous) {
     const log = await writeLog(input, {
@@ -287,7 +292,8 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       // out, a reply to it must still be recognisable.
       rfcMessageId,
       replyToken,
-      provider: null,
+      // Which provider to check when reconciling, when it is known.
+      provider: providerResult.provider ?? null,
     })
     // Reservation deliberately kept: the message may have gone out.
     return {

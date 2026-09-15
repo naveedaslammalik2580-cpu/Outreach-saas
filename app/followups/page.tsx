@@ -21,7 +21,7 @@ import {
   type FollowUp,
   type CreateFollowUpData,
 } from '@/lib/client/followups'
-import { listLeads } from '@/lib/client/leads'
+import { LeadSearchPicker } from '@/components/leads/LeadSearchPicker'
 import { leadDisplayName } from '@/lib/leads/name'
 import { AutomatedStepsList } from '@/components/followups/AutomatedStepsList'
 import toast from 'react-hot-toast'
@@ -33,11 +33,13 @@ type Section = 'automated' | 'tasks'
 
 interface CreateForm {
   leadId: string
+  /** Shown in the picker; the id is what is saved. */
+  leadLabel: string
   scheduledAt: string
   note: string
 }
 
-const emptyForm: CreateForm = { leadId: '', scheduledAt: '', note: '' }
+const emptyForm: CreateForm = { leadId: '', leadLabel: '', scheduledAt: '', note: '' }
 
 export default function FollowUpsPage() {
   const [section, setSection] = useState<Section>('automated')
@@ -61,14 +63,9 @@ export default function FollowUpsPage() {
     () => getFollowUps(true),
   )
 
-  // The lead picker for a new follow-up. Without a limit this was the API's
-  // default page of 20, so a follow-up could not be created for any older lead.
-  // 100 is the API maximum; a searchable picker is the complete answer.
-  const { data: leadsData } = useSWR('leads-picker-100', () => listLeads({ limit: 100 }))
 
   const pendingFollowUps = pendingData?.data ?? []
   const completedFollowUps = completedData?.data ?? []
-  const leads = leadsData?.data?.items ?? []
 
   const overdueCount = pendingFollowUps.filter((f) => isPast(new Date(f.scheduledAt))).length
 
@@ -80,6 +77,7 @@ export default function FollowUpsPage() {
     setEditingId(followUp.id)
     setForm({
       leadId: followUp.leadId,
+      leadLabel: leadDisplayName(followUp.lead) === 'Unnamed lead' ? (followUp.lead.company || 'Lead') : leadDisplayName(followUp.lead),
       scheduledAt: format(new Date(followUp.scheduledAt), "yyyy-MM-dd'T'HH:mm"),
       note: followUp.note ?? '',
     })
@@ -265,20 +263,13 @@ export default function FollowUpsPage() {
         <div className="space-y-4">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="followup-lead" className="text-xs font-medium text-muted uppercase tracking-wide">Lead</label>
-            <select
+            {/* Search-as-you-type: every lead is reachable, not only a preloaded page. */}
+            <LeadSearchPicker
               id="followup-lead"
               disabled={Boolean(editingId)}
-              value={form.leadId}
-              onChange={(e) => setForm((f) => ({ ...f, leadId: e.target.value }))}
-              className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink outline-none focus:border-accent"
-            >
-              <option value="">Select a lead…</option>
-              {leads.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {leadDisplayName(l)}{l.company ? ` — ${l.company}` : ''}
-                </option>
-              ))}
-            </select>
+              value={form.leadId ? { id: form.leadId, label: form.leadLabel } : null}
+              onChange={(picked) => setForm((f) => ({ ...f, leadId: picked?.id ?? '', leadLabel: picked?.label ?? '' }))}
+            />
           </div>
           <Input
             label="Scheduled Date & Time"

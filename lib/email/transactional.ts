@@ -1,6 +1,7 @@
 import { Resend } from 'resend'
 import { escapeHtml } from '@/lib/security/sanitiser'
 import { assertEmailDeliveryEnabled } from '@/lib/safety/controls'
+import { recordProviderUsage } from './sendEmail'
 
 const FROM = () => process.env.RESEND_FROM_EMAIL ?? 'onboarding@resend.dev'
 
@@ -9,6 +10,24 @@ function getResend(): Resend {
   const key = process.env.RESEND_API_KEY
   if (!key) throw new Error('RESEND_API_KEY is not configured')
   return new Resend(key)
+}
+
+/**
+ * Sends through Resend and counts an accepted message against Resend's allowance.
+ *
+ * Account email shares Resend's daily and monthly limits with outreach routed to
+ * Resend, so it is counted too — otherwise outreach could be sent to Resend after
+ * its daily allowance was already used up by verification mail. A rejected send
+ * is logged and not counted; it does not throw, matching the previous behaviour
+ * where the SDK's error result was ignored by callers.
+ */
+async function sendAndCount(payload: Parameters<Resend['emails']['send']>[0]): Promise<void> {
+  const { error } = await getResend().emails.send(payload)
+  if (error) {
+    console.error('[transactional:send]', error.name, error.message)
+    return
+  }
+  await recordProviderUsage('resend')
 }
 
 function emailWrapper(content: string): string {
@@ -72,7 +91,7 @@ export async function sendPasswordResetEmail({
 
   const text = `Hi ${name},\n\nReset your Outreach password by visiting:\n${resetUrl}\n\nThis link expires in 1 hour.\n\nIf you didn't request this, ignore this email.`
 
-  await getResend().emails.send({
+  await sendAndCount({
     from: `Outreach <${FROM()}>`,
     to,
     subject: 'Reset your Outreach password',
@@ -105,7 +124,7 @@ export async function sendVerificationEmail({
 
   const text = `Hi ${name}, welcome to Outreach!\n\nVerify your email by visiting:\n${verifyUrl}\n\nThis link expires in 24 hours.`
 
-  await getResend().emails.send({
+  await sendAndCount({
     from: `Outreach <${FROM()}>`,
     to,
     subject: 'Verify your Outreach email',
@@ -160,7 +179,7 @@ export async function sendWelcomeEmail({
 
   const text = `Welcome to Outreach, ${name}!\n\nYour workspace "${workspaceName}" is ready.\n\nGet started:\n1. Add a sender account (Settings → Sender Accounts)\n2. Create an email template\n3. Add leads and launch a campaign\n\nDashboard: ${appUrl}/dashboard`
 
-  await getResend().emails.send({
+  await sendAndCount({
     from: `Outreach <${FROM()}>`,
     to,
     // Plain text subject — no HTML escaping needed

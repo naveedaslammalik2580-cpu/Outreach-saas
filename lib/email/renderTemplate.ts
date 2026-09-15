@@ -14,7 +14,8 @@ export interface RenderedEmail {
  * Renders both subject and body of an email template for a specific lead.
  * Variable syntax: {{firstName}}, {{lastName}}, {{fullName}}, {{email}},
  * {{company}}, {{phone}}, {{linkedinUrl}}
- * Missing values resolve to empty strings — no raw {{placeholder}} is ever left in output.
+ * Missing values resolve to empty strings, except {{firstName}} and {{fullName}},
+ * which fall back to "there" (see NAME_FALLBACK) — no raw {{placeholder}} is ever left in output.
  */
 export function renderEmailTemplate(
   template: EmailTemplateInput,

@@ -22,22 +22,30 @@ export interface SendEmailOutput {
   provider?: Provider
   providerMessageId?: string
   error?: string
-  /** 'invalid_recipient' | 'suppressed' | undefined */
+  /** 'invalid_recipient' | 'suppressed' | 'quota_exhausted' | undefined */
   reason?: string
+  /**
+   * The provider call ended without a definite answer, so the message may have
+   * been delivered. The other provider is deliberately not tried.
+   */
+  ambiguous?: boolean
 }
 
 // ─── Usage tracking ──────────────────────────────────────────────────────────
+//
+// Sends are counted in `EmailUsage`, one row per provider and period, and only
+// when the provider accepted the message. Periods are UTC:
+//   brevo   'YYYY-MM-DD'             daily cap   BREVO_DAILY_LIMIT   (300)
+//   resend  'YYYY-MM-DD' + 'YYYY-MM' daily cap   RESEND_DAILY_LIMIT  (100)
+//                                    monthly cap RESEND_MONTHLY_LIMIT (3000)
+// A counter rather than a count of EmailLog rows: it is one indexed read, and
+// it also covers account email (verification, password reset), which goes out
+// through Resend and uses the same allowance but writes no EmailLog.
 
-function brevoKey(): string {
-  return new Date().toISOString().slice(0, 10) // YYYY-MM-DD
-}
+const dayKey = (at = new Date()): string => at.toISOString().slice(0, 10) // YYYY-MM-DD (UTC)
+const monthKey = (at = new Date()): string => at.toISOString().slice(0, 7) // YYYY-MM (UTC)
 
-function resendKey(): string {
-  return new Date().toISOString().slice(0, 7) // YYYY-MM
-}
-
-async function getUsageCount(provider: Provider): Promise<number> {
-  const periodKey = provider === 'brevo' ? brevoKey() : resendKey()
+async function getUsageCount(provider: Provider, periodKey: string): Promise<number> {
   try {
     const row = await prisma.emailUsage.findUnique({
       where: { provider_periodKey: { provider, periodKey } },
@@ -48,41 +56,59 @@ async function getUsageCount(provider: Provider): Promise<number> {
   }
 }
 
-async function incrementUsage(provider: Provider): Promise<void> {
-  const periodKey = provider === 'brevo' ? brevoKey() : resendKey()
+async function incrementPeriod(provider: Provider, periodKey: string): Promise<void> {
+  await prisma.emailUsage.upsert({
+    where: { provider_periodKey: { provider, periodKey } },
+    update: { count: { increment: 1 } },
+    create: { provider, periodKey, count: 1 },
+  })
+}
+
+/**
+ * Records one accepted send against a provider's allowance.
+ *
+ * Exported for senders outside this module — account email through Resend —
+ * so every message that uses the allowance is counted. Best-effort: a failed
+ * counter write must never turn a delivered email into a reported failure.
+ */
+export async function recordProviderUsage(provider: Provider, at = new Date()): Promise<void> {
   try {
-    await prisma.emailUsage.upsert({
-      where: { provider_periodKey: { provider, periodKey } },
-      update: { count: { increment: 1 } },
-      create: { provider, periodKey, count: 1 },
-    })
+    if (provider === 'brevo') {
+      await incrementPeriod('brevo', dayKey(at))
+    } else {
+      await Promise.all([incrementPeriod('resend', dayKey(at)), incrementPeriod('resend', monthKey(at))])
+    }
   } catch (err) {
-    console.error('[sendEmail:incrementUsage]', err)
+    console.error('[sendEmail:recordProviderUsage]', err)
   }
 }
 
 // ─── Limit helpers ────────────────────────────────────────────────────────────
 
-function brevoLimit(): number {
-  const env = process.env.BREVO_DAILY_LIMIT
-  return env ? parseInt(env, 10) : 300
+function limitFromEnv(name: string, fallback: number): number {
+  const parsed = Number.parseInt(process.env[name] ?? '', 10)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback
 }
 
-function resendLimit(): number {
-  const env = process.env.RESEND_MONTHLY_LIMIT
-  return env ? parseInt(env, 10) : 3000
-}
+export const brevoDailyLimit = () => limitFromEnv('BREVO_DAILY_LIMIT', 300)
+export const resendDailyLimit = () => limitFromEnv('RESEND_DAILY_LIMIT', 100)
+export const resendMonthlyLimit = () => limitFromEnv('RESEND_MONTHLY_LIMIT', 3000)
 
-async function brevoHasCapacity(): Promise<boolean> {
-  if (!process.env.BREVO_API_KEY) return false
-  const used = await getUsageCount('brevo')
-  return used < brevoLimit()
-}
-
-async function resendHasCapacity(): Promise<boolean> {
-  if (!process.env.RESEND_API_KEY) return false
-  const used = await getUsageCount('resend')
-  return used < resendLimit()
+/** Why a provider cannot take a send right now, or null when it can. */
+export async function providerUnavailable(provider: Provider, at = new Date()): Promise<string | null> {
+  if (provider === 'brevo') {
+    if (!process.env.BREVO_API_KEY) return 'Brevo is not configured'
+    const used = await getUsageCount('brevo', dayKey(at))
+    return used >= brevoDailyLimit() ? `Brevo daily limit reached (${used}/${brevoDailyLimit()})` : null
+  }
+  if (!process.env.RESEND_API_KEY) return 'Resend is not configured'
+  const [today, month] = await Promise.all([
+    getUsageCount('resend', dayKey(at)),
+    getUsageCount('resend', monthKey(at)),
+  ])
+  if (today >= resendDailyLimit()) return `Resend daily limit reached (${today}/${resendDailyLimit()})`
+  if (month >= resendMonthlyLimit()) return `Resend monthly limit reached (${month}/${resendMonthlyLimit()})`
+  return null
 }
 
 // ─── Core send with one retry on the other provider ──────────────────────────
@@ -98,8 +124,21 @@ async function tryProvider(
 
 /**
  * Single entry point for all outreach email sends.
- * Order: forceProvider → workspace "auto" routing → Brevo (primary) → Resend (fallback).
- * Increments EmailUsage only on success.
+ *
+ * Provider order:
+ *   - `auto`: Brevo first, Resend as the fallback. A provider at its limit (or
+ *     not configured) is skipped *before* any attempt, so a send goes straight
+ *     to Resend once Brevo's daily allowance is used up.
+ *   - a forced provider: only that one, with its limit still enforced — an
+ *     explicit workspace choice is honoured, not silently overridden.
+ *
+ * Failover happens only on a definite rejection. An ambiguous failure (timeout,
+ * dropped connection) returns immediately without trying the other provider:
+ * the first one may have delivered, and sending again would duplicate the email.
+ * When every candidate fails, the result is unsuccessful and the caller records
+ * the EmailLog as FAILED (or UNCERTAIN when ambiguous).
+ *
+ * Usage is recorded only on success.
  */
 export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput> {
   if (!isEmailDeliveryEnabled()) {
@@ -137,56 +176,46 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
     }
   }
 
-  // Resolve which provider to try first
-  let primary: Provider | null = null
-  let fallback: Provider | null = null
+  // ── 3. Candidates in order, skipping any provider at its limit ───────────
+  const order: Provider[] = forceProvider === 'auto' ? ['brevo', 'resend'] : [forceProvider]
+  const skipped: string[] = []
+  const candidates: Provider[] = []
+  for (const provider of order) {
+    const unavailable = await providerUnavailable(provider)
+    if (unavailable) skipped.push(unavailable)
+    else candidates.push(provider)
+  }
 
-  if (forceProvider === 'brevo') {
-    primary = 'brevo'
-    // No fallback when explicitly forced
-  } else if (forceProvider === 'resend') {
-    primary = 'resend'
-    // No fallback when explicitly forced
-  } else {
-    // auto: Brevo first, Resend fallback (capacity-aware)
-    const brevoOk = await brevoHasCapacity()
-    const resendOk = await resendHasCapacity()
-
-    if (brevoOk) {
-      primary = 'brevo'
-      if (resendOk) fallback = 'resend'
-    } else if (resendOk) {
-      primary = 'resend'
-    } else {
-      return {
-        success: false,
-        error: 'All providers exhausted for this period. Check BREVO_DAILY_LIMIT and RESEND_MONTHLY_LIMIT.',
-      }
+  if (candidates.length === 0) {
+    return {
+      success: false,
+      reason: 'quota_exhausted',
+      error: `No email provider can send right now: ${skipped.join('; ')}.`,
     }
   }
 
-  // Try primary
-  const primaryResult = await tryProvider(primary, opts)
-  if (primaryResult.success) {
-    await incrementUsage(primary)
-    return { success: true, provider: primary, providerMessageId: primaryResult.providerMessageId }
-  }
-
-  console.warn(`[sendEmail] ${primary} failed (${primaryResult.error}); trying fallback`)
-
-  // Try fallback (only in auto mode — forced providers don't fall back)
-  if (!fallback) {
-    return { success: false, provider: primary, error: primaryResult.error }
-  }
-
-  const fallbackResult = await tryProvider(fallback, opts)
-  if (fallbackResult.success) {
-    await incrementUsage(fallback)
-    return { success: true, provider: fallback, providerMessageId: fallbackResult.providerMessageId }
+  // ── 4. Send, failing over only on a definite rejection ───────────────────
+  const errors: string[] = []
+  let last: Provider = candidates[0]!
+  for (const provider of candidates) {
+    last = provider
+    const result = await tryProvider(provider, opts)
+    if (result.success) {
+      await recordProviderUsage(provider)
+      return { success: true, provider, providerMessageId: result.providerMessageId }
+    }
+    if (result.ambiguous) {
+      console.warn(`[sendEmail] ${provider} outcome unknown (${result.error}); not failing over`)
+      return { success: false, provider, error: result.error, ambiguous: true }
+    }
+    errors.push(`${provider === 'brevo' ? 'Brevo' : 'Resend'}: ${result.error ?? 'send failed'}`)
+    const next = candidates[candidates.indexOf(provider) + 1]
+    if (next) console.warn(`[sendEmail] ${provider} failed (${result.error}); trying ${next}`)
   }
 
   return {
     success: false,
-    error: `Both providers failed. Brevo: ${primaryResult.error} | Resend: ${fallbackResult.error}`,
+    provider: last,
+    error: candidates.length > 1 ? `Both providers failed. ${errors.join(' | ')}` : errors[0],
   }
 }
