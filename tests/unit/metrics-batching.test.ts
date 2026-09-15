@@ -61,6 +61,8 @@ function wire() {
     campaignId,
     leadId: 'l1',
     status: 'SENT',
+    outcome: 'ACCEPTED',
+    source: 'MANUAL',
     openedAt: null,
     repliedAt: null,
     clickedAt: null,
@@ -75,8 +77,12 @@ function wire() {
     log('e4', BRAND_A, 'other', 'c2', { bouncedAt: new Date() }),
     log('e5', BRAND_B, MEMBER, null),
     // A failed send must be excluded from "sent".
-    { ...log('e6', BRAND_A, MEMBER, 'c1'), status: 'FAILED' },
+    { ...log('e6', BRAND_A, MEMBER, 'c1'), status: 'FAILED', outcome: 'FAILED' },
   )
+
+  h.prisma.workspace.rows.push({ id: WS, name: 'W', timezone: 'UTC' })
+  // One lead has replied (the member's l1).
+  h.prisma.leadReply.rows.push({ id: 'r1', workspaceId: WS, brandId: BRAND_A, leadId: 'l1', source: 'PROVIDER', providerMessageId: 'p1' })
 
   h.prisma.campaign.rows.push(
     { id: 'c1', name: 'Campaign One', workspaceId: WS, brandId: BRAND_A, ownerId: MEMBER },
@@ -117,6 +123,9 @@ test('getUserMetrics returns the same figures from one batched read', async () =
   assert.equal(Math.round(m.replyRate), 25)
   assert.equal(Math.round(m.clickRate), 25)
   assert.equal(m.followUpsDue, 2)
+  // Only f1 is from before today. This used to compare against now, which made
+  // overdue equal to due (2) for every member.
+  assert.equal(m.followUpsOverdue, 1)
 })
 
 test('brand scope still narrows a member’s figures', async () => {

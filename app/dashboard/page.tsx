@@ -32,7 +32,8 @@ function MetricsContent({ metrics, isAdmin, adminMetrics }: {
 
   return (
     <div className="space-y-8">
-      {/* KPI cards — all 7 cards, clickable */}
+      {/* KPI cards. No Click Rate: nothing records clicks (no tracked links and
+          no provider click events), so it could only ever read 0.0%. */}
       <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
         <Link href="/leads" className="block">
           <StatCard label="Total Leads" value={metrics.totalLeads} accentColor="rgb(var(--color-gold))" />
@@ -42,7 +43,6 @@ function MetricsContent({ metrics, isAdmin, adminMetrics }: {
         </Link>
         <StatCard label="Open Rate" value={`${metrics.openRate.toFixed(1)}%`} accentColor="rgb(var(--color-success))" />
         <StatCard label="Reply Rate" value={`${metrics.replyRate.toFixed(1)}%`} accentColor="rgb(var(--color-success))" />
-        <StatCard label="Click Rate" value={`${metrics.clickRate.toFixed(1)}%`} accentColor="rgb(var(--color-gold))" />
         <Link href="/followups" className="block">
           <StatCard label="Follow-ups Due" value={metrics.followUpsDue ?? 0} accentColor="rgb(var(--color-gold))" />
         </Link>

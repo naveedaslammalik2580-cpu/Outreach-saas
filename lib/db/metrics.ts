@@ -31,10 +31,60 @@ import type { UserMetrics, AdminMetrics } from './types'
  * shares with every other request on the instance.
  */
 
-export function followUpWindows(now: Date = new Date()): { due: Date; overdue: Date } {
+export function followUpWindows(now: Date = new Date(), timeZone?: string): { due: Date; overdue: Date } {
+  if (timeZone) return { due: new Date(now.getTime()), overdue: startOfDayInTimeZone(now, timeZone) }
   const overdue = new Date(now.getTime())
   overdue.setHours(0, 0, 0, 0)
   return { due: new Date(now.getTime()), overdue }
+}
+
+/**
+ * The instant at which `now`'s calendar day began in `timeZone`.
+ *
+ * "Overdue" means scheduled before today — the *workspace's* today. Using the
+ * server's clock instead (UTC on Vercel) moves the boundary by up to a day for a
+ * workspace in, say, Australia/Sydney. Derived by subtracting the wall-clock
+ * time elapsed since local midnight, so it is exact except on the rare
+ * daylight-saving transition day, where it can be off by that hour. An invalid
+ * zone falls back to UTC rather than failing the dashboard.
+ */
+export function startOfDayInTimeZone(now: Date, timeZone: string): Date {
+  let zone = timeZone
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone })
+  } catch {
+    zone = 'UTC'
+  }
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: zone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    }).formatToParts(now).map((p) => [p.type, p.value]),
+  )
+  const elapsedMs =
+    ((Number(parts.hour) % 24) * 3600 + Number(parts.minute) * 60 + Number(parts.second)) * 1000 +
+    now.getUTCMilliseconds()
+  return new Date(now.getTime() - elapsedMs)
+}
+
+/**
+ * What the dashboard rates are measured against.
+ *
+ * - **sent**: the provider accepted it. Account mail (verification, password
+ *   resets) is not outreach, and a failed or unconfirmed attempt was not sent.
+ * - **delivered**: sent and not bounced. Rates use this, so a bounce cannot be
+ *   counted as a delivered email that simply went unopened.
+ *
+ * These replace `status != FAILED`, which counted a bounced email as sent and
+ * would have counted a merely scheduled one too.
+ */
+const SENT = { outcome: 'ACCEPTED', source: { not: 'TRANSACTIONAL' } } as const
+const DELIVERED = { ...SENT, bouncedAt: null } as const
+
+const percent = (part: number, whole: number) => (whole > 0 ? Math.min(100, (part / whole) * 100) : 0)
+
+async function workspaceTimeZone(workspaceId: string): Promise<string> {
+  const row = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { timezone: true } })
+  return row?.timezone || 'UTC'
 }
 
 /**
@@ -46,9 +96,9 @@ export function followUpWindows(now: Date = new Date()): { due: Date; overdue: D
  * batch costs roughly one — nothing about *what* is read has changed.
  */
 export async function getUserMetrics(userId: string, workspaceId: string, brandIds: string[]): Promise<UserMetrics> {
-  // A single instant shared by both follow-up windows, captured before any query
-  // runs so the two counts cannot disagree about "now".
-  const now = new Date()
+  // Both follow-up windows come from one instant, captured before any query runs
+  // so the two counts cannot disagree about "now"; "today" is the workspace's.
+  const { due: now, overdue: startOfToday } = followUpWindows(new Date(), await workspaceTimeZone(workspaceId))
 
   const sentByUser = {
     workspaceId,
@@ -59,18 +109,26 @@ export async function getUserMetrics(userId: string, workspaceId: string, brandI
   const [
     totalLeads,
     totalEmailsSent,
+    delivered,
     opened,
-    replied,
+    repliedLeads,
     clicked,
     stageGroups,
     followUpsDue,
     followUpsOverdue,
   ] = await Promise.all([
     prisma.lead.count({ where: { ownerId: userId, workspaceId, brandId: { in: brandIds } } }),
-    prisma.emailLog.count({ where: { ...sentByUser, status: { not: 'FAILED' } } }),
-    prisma.emailLog.count({ where: { ...sentByUser, openedAt: { not: null } } }),
-    prisma.emailLog.count({ where: { ...sentByUser, repliedAt: { not: null } } }),
-    prisma.emailLog.count({ where: { ...sentByUser, clickedAt: { not: null } } }),
+    prisma.emailLog.count({ where: { ...sentByUser, ...SENT } }),
+    prisma.emailLog.count({ where: { ...sentByUser, ...DELIVERED } }),
+    prisma.emailLog.count({ where: { ...sentByUser, ...DELIVERED, openedAt: { not: null } } }),
+    // Leads, not messages: a lead who replies three times has replied once.
+    // Includes replies recorded by hand, which set no flag on any EmailLog.
+    prisma.leadReply.findMany({
+      where: { workspaceId, brandId: { in: brandIds }, lead: { ownerId: userId } },
+      select: { leadId: true },
+      distinct: ['leadId'],
+    }),
+    prisma.emailLog.count({ where: { ...sentByUser, ...SENT, clickedAt: { not: null } } }),
     prisma.lead.groupBy({
       by: ['stage'],
       where: { ownerId: userId, workspaceId, brandId: { in: brandIds } },
@@ -79,14 +137,19 @@ export async function getUserMetrics(userId: string, workspaceId: string, brandI
     prisma.followUp.count({
       where: { brandId: { in: brandIds }, userId, done: false, scheduledAt: { lte: now } },
     }),
+    // Scheduled before the start of today. This compared against `now`, which
+    // made "overdue" the same set as "due" for every member.
     prisma.followUp.count({
-      where: { brandId: { in: brandIds }, userId, done: false, scheduledAt: { lt: now } },
+      where: { brandId: { in: brandIds }, userId, done: false, scheduledAt: { lt: startOfToday } },
     }),
   ])
 
-  const openRate = totalEmailsSent > 0 ? (opened / totalEmailsSent) * 100 : 0
-  const replyRate = totalEmailsSent > 0 ? (replied / totalEmailsSent) * 100 : 0
-  const clickRate = totalEmailsSent > 0 ? (clicked / totalEmailsSent) * 100 : 0
+  // Open rate: opened ÷ delivered. Reply rate: leads who replied ÷ delivered,
+  // as the dashboard defines it (Team Performance uses leads replied ÷ leads
+  // contacted instead). Click rate is not shown — nothing records clicks.
+  const openRate = percent(opened, delivered)
+  const replyRate = percent(repliedLeads.length, delivered)
+  const clickRate = percent(clicked, delivered)
 
   const leadsPerStage: Record<Stage, number> = {
     [Stage.NEW]: 0,
@@ -128,22 +191,28 @@ export async function getUserMetrics(userId: string, workspaceId: string, brandI
 export async function getAdminMetrics(workspaceId: string, brandIds: string[]): Promise<AdminMetrics> {
   const scope = { workspaceId, brandId: { in: brandIds } } as const
 
-  // Two independent instants, derived before any query runs. See
-  // `followUpWindows` for the mutation bug this shape exists to prevent.
-  const { due: now, overdue: startOfToday } = followUpWindows()
+  // Two independent instants, derived before any query runs, with "today" in
+  // the workspace's own time zone. See `followUpWindows` for the mutation bug
+  // this shape exists to prevent.
+  const { due: now, overdue: startOfToday } = followUpWindows(new Date(), await workspaceTimeZone(workspaceId))
 
   // Wave 1 of 3. See MAX-concurrency note above `followUpWindows`.
-  const [totalLeads, totalUsers, totalEmailsSent, opened] = await Promise.all([
+  const [totalLeads, totalUsers, totalEmailsSent, delivered] = await Promise.all([
     prisma.lead.count({ where: scope }),
     prisma.user.count({ where: { workspaceId } }),
-    prisma.emailLog.count({ where: { ...scope, status: { not: 'FAILED' } } }),
-    prisma.emailLog.count({ where: { ...scope, openedAt: { not: null } } }),
+    prisma.emailLog.count({ where: { ...scope, ...SENT } }),
+    prisma.emailLog.count({ where: { ...scope, ...DELIVERED } }),
   ])
 
-  const [replied, clicked, bounced, followUpsDue] = await Promise.all([
-    prisma.emailLog.count({ where: { ...scope, repliedAt: { not: null } } }),
-    prisma.emailLog.count({ where: { ...scope, clickedAt: { not: null } } }),
-    prisma.emailLog.count({ where: { ...scope, bouncedAt: { not: null } } }),
+  const [opened, repliedLeads, clicked, bounced, followUpsDue] = await Promise.all([
+    prisma.emailLog.count({ where: { ...scope, ...DELIVERED, openedAt: { not: null } } }),
+    prisma.leadReply.findMany({
+      where: { workspaceId, brandId: { in: brandIds } },
+      select: { leadId: true },
+      distinct: ['leadId'],
+    }),
+    prisma.emailLog.count({ where: { ...scope, ...SENT, clickedAt: { not: null } } }),
+    prisma.emailLog.count({ where: { ...scope, ...SENT, bouncedAt: { not: null } } }),
     prisma.followUp.count({
       where: { lead: { workspaceId }, brandId: { in: brandIds }, done: false, scheduledAt: { lte: now } },
     }),
@@ -191,10 +260,12 @@ export async function getAdminMetrics(workspaceId: string, brandIds: string[]): 
     }),
   ])
 
-  const openRate = totalEmailsSent > 0 ? (opened / totalEmailsSent) * 100 : 0
-  const replyRate = totalEmailsSent > 0 ? (replied / totalEmailsSent) * 100 : 0
-  const clickRate = totalEmailsSent > 0 ? (clicked / totalEmailsSent) * 100 : 0
-  const bounceRate = totalEmailsSent > 0 ? (bounced / totalEmailsSent) * 100 : 0
+  // Same definitions as the member figures. Bounce rate is over everything sent,
+  // since a bounced email is by definition not in the delivered set.
+  const openRate = percent(opened, delivered)
+  const replyRate = percent(repliedLeads.length, delivered)
+  const clickRate = percent(clicked, delivered)
+  const bounceRate = percent(bounced, totalEmailsSent)
 
   const leadsPerStage: Record<Stage, number> = {
     [Stage.NEW]: 0,
