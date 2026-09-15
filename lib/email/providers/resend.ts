@@ -43,7 +43,11 @@ export async function sendViaResend(opts: ProviderSendOptions): Promise<Provider
         subject: opts.subject,
         html: opts.html,
         text: opts.text,
-        ...(opts.replyTo && { reply_to: opts.replyTo }),
+        // camelCase. The SDK builds the API request from named fields
+        // (`reply_to: email.replyTo`), so a snake_case key here is silently
+        // dropped — and a conditional spread escapes TypeScript's excess-property
+        // check, so nothing flags it. See tests/unit/provider-send-payload.test.ts.
+        ...(opts.replyTo && { replyTo: opts.replyTo }),
         ...(messageIdHeader && { headers: { 'Message-ID': messageIdHeader } }),
       },
       opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : undefined,
