@@ -299,6 +299,24 @@ export async function memberBrandIds(workspaceId: string, userId: string): Promi
   return rows.map((r) => r.brandId)
 }
 
+/**
+ * Brand assignments for many members at once, keyed by user id.
+ *
+ * `memberBrandIds` per member was one query per person on the members list; this
+ * is one query for the whole list, with the same filter. Every requested user is
+ * present in the result, with an empty list when they have no assignments.
+ */
+export async function memberBrandIdsByUser(workspaceId: string, userIds: string[]): Promise<Map<string, string[]>> {
+  const byUser = new Map<string, string[]>(userIds.map((id) => [id, []]))
+  if (userIds.length === 0) return byUser
+  const rows = await prisma.brandMembership.findMany({
+    where: { workspaceId, userId: { in: userIds } },
+    select: { userId: true, brandId: true },
+  })
+  for (const row of rows) byUser.get(row.userId)?.push(row.brandId)
+  return byUser
+}
+
 function isUniqueViolation(error: unknown): boolean {
   return (
     typeof error === 'object' &&

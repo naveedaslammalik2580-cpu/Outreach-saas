@@ -18,7 +18,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { listLeads, createLead, updateLead, deleteLead, markReplied, markHandled, type Lead } from '@/lib/client/leads'
 import { XlsxImportModal } from '@/components/leads/import/XlsxImportModal'
-import { OneOffSendModal } from '@/components/leads/OneOffSendModal'
+import { OneOffSendModal, usePreloadSendOptions } from '@/components/leads/OneOffSendModal'
 import { AddToBatchModal } from '@/components/leads/AddToBatchModal'
 import { ActionMenu } from '@/components/ui/ActionMenu'
 import { Pagination } from '@/components/ui/Pagination'
@@ -134,6 +134,9 @@ export default function LeadsPage() {
     toast.success('Reply marked as handled')
     void mutate()
   }
+
+  // The send dialog opens with its senders and templates already loaded.
+  usePreloadSendOptions(data?.data?.items)
 
   const tableRows = (data?.data?.items ?? []).map((l) => {
     const needsAttention = !!l.repliedAt && !l.replyHandled

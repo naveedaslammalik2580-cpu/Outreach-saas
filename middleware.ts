@@ -119,6 +119,14 @@ export const config = {
     '/activity/:path*',
     '/settings/:path*',
     '/replies/:path*',
+    // These signed-in screens were missing, so a signed-out visitor downloaded
+    // and booted the whole app before the client noticed and redirected. The
+    // edge now redirects them before any page is served.
+    '/batches/:path*',
+    '/emails/:path*',
+    '/notifications/:path*',
+    '/team-performance/:path*',
+    '/brands/:path*',
     // Admin screens are protected like every other signed-in route; the role
     // check itself lives in the page and the API, not at the edge.
     '/admin/:path*',

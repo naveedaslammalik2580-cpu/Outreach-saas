@@ -9,7 +9,14 @@ export interface BatchView extends AutomationBatch {
   senderActive: boolean
   stateLabel: string
   stateDescription: string
-  /** Reason approval is blocked, or null when the batch is ready. */
+  /**
+   * Reason approval is blocked, or null when the batch is ready.
+   *
+   * Only evaluated by the single-batch endpoints (`GET /api/batches/[id]` and
+   * every action that returns a batch). The list endpoint always returns null
+   * here: the check costs several queries per batch and no list view shows it.
+   * Read it from a batch fetched by id.
+   */
   approvalBlocker: string | null
   dailySuccessCount: number
   dailyThreshold: number

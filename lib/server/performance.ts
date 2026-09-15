@@ -188,5 +188,141 @@ export async function performanceForWorkspace(
     select: { id: true, name: true, email: true, role: true },
     orderBy: { name: 'asc' },
   })
-  return Promise.all(users.map((u) => performanceForUser(workspaceId, u, filters)))
+  if (users.length === 0) return []
+  // One user needs no grouping; the per-user path is exactly as cheap.
+  if (users.length === 1) return [await performanceForUser(workspaceId, users[0]!, filters)]
+  return performanceGrouped(workspaceId, users, filters)
+}
+
+/**
+ * The same rows as calling `performanceForUser` once per user, from a fixed
+ * number of grouped queries instead of twelve per user.
+ *
+ * The per-user version issued 12 queries for every member of the workspace, so
+ * the team page cost grew linearly with team size (39 queries for three users).
+ * Every figure here is the same `where` as `performanceForUser` with `sentById`
+ * / `ownerId` / `userId` widened to the set of users and then grouped on, and a
+ * parity test holds the two implementations to identical output.
+ */
+async function performanceGrouped(
+  workspaceId: string,
+  users: Array<{ id: string; name: string; email: string; role: string }>,
+  filters: PerformanceFilters,
+): Promise<UserPerformanceRow[]> {
+  const ids = users.map((u) => u.id)
+  const brandScope = filters.brandIds ? { brandId: { in: filters.brandIds } } : {}
+  // `emailWhere` with the single sender replaced by the whole set.
+  const where: Prisma.EmailLogWhereInput = { ...emailWhere(workspaceId, ids[0]!, filters), sentById: { in: ids } }
+  const acceptedWhere: Prisma.EmailLogWhereInput = { ...where, outcome: SendOutcome.ACCEPTED }
+
+  const countBy = async (
+    run: () => Promise<Array<Record<string, unknown> & { _count: { _all: number } }>>,
+    key: string,
+  ): Promise<Map<string, number>> => {
+    const rows = await run()
+    return new Map(rows.map((r) => [String(r[key]), r._count._all]))
+  }
+
+  const [
+    leadsOwned,
+    emailsAttempted,
+    emailsAccepted,
+    contactedPairs,
+    opened,
+    bounced,
+    failed,
+    repliedLogs,
+    pendingFollowUps,
+    activeBatches,
+    activeCampaigns,
+    manualReplies,
+  ] = await Promise.all([
+    countBy(() => prisma.lead.groupBy({
+      by: ['ownerId'], where: { ...brandScope, workspaceId, ownerId: { in: ids } }, _count: { _all: true },
+    }) as never, 'ownerId'),
+    countBy(() => prisma.emailLog.groupBy({ by: ['sentById'], where, _count: { _all: true } }) as never, 'sentById'),
+    countBy(() => prisma.emailLog.groupBy({ by: ['sentById'], where: acceptedWhere, _count: { _all: true } }) as never, 'sentById'),
+    // One row per (sender, lead): the number of rows per sender is the distinct-lead count.
+    prisma.emailLog.groupBy({ by: ['sentById', 'leadId'], where: acceptedWhere, _count: { _all: true } }),
+    countBy(() => prisma.emailLog.groupBy({
+      by: ['sentById'], where: { ...acceptedWhere, openedAt: { not: null } }, _count: { _all: true },
+    }) as never, 'sentById'),
+    countBy(() => prisma.emailLog.groupBy({
+      by: ['sentById'], where: { ...acceptedWhere, bouncedAt: { not: null } }, _count: { _all: true },
+    }) as never, 'sentById'),
+    countBy(() => prisma.emailLog.groupBy({
+      by: ['sentById'], where: { ...where, outcome: SendOutcome.FAILED }, _count: { _all: true },
+    }) as never, 'sentById'),
+    prisma.emailLog.findMany({
+      where: { ...acceptedWhere, repliedAt: { not: null } },
+      select: { sentById: true, leadId: true },
+    }),
+    countBy(() => prisma.followUp.groupBy({
+      by: ['userId'], where: { ...brandScope, userId: { in: ids }, done: false }, _count: { _all: true },
+    }) as never, 'userId'),
+    countBy(() => prisma.outreachBatch.groupBy({
+      by: ['ownerId'],
+      where: { ...brandScope, workspaceId, ownerId: { in: ids }, state: { in: ['APPROVED', 'SCHEDULED', 'SENDING'] } },
+      _count: { _all: true },
+    }) as never, 'ownerId'),
+    countBy(() => prisma.campaign.groupBy({
+      by: ['ownerId'], where: { ...brandScope, workspaceId, ownerId: { in: ids }, status: 'ACTIVE' }, _count: { _all: true },
+    }) as never, 'ownerId'),
+    prisma.leadReply.findMany({
+      where: { ...brandScope, workspaceId, source: 'MANUAL', lead: { ownerId: { in: ids } } },
+      select: { leadId: true },
+    }),
+  ])
+
+  const contacted = new Map<string, number>()
+  for (const row of contactedPairs) contacted.set(row.sentById, (contacted.get(row.sentById) ?? 0) + 1)
+
+  const repliedLeads = new Map<string, Set<string>>()
+  const replyMessages = new Map<string, number>()
+  for (const row of repliedLogs) {
+    if (!repliedLeads.has(row.sentById)) repliedLeads.set(row.sentById, new Set())
+    repliedLeads.get(row.sentById)!.add(row.leadId)
+    replyMessages.set(row.sentById, (replyMessages.get(row.sentById) ?? 0) + 1)
+  }
+
+  // Manual replies are attributed through the lead's owner, as in the per-user query.
+  const manualByOwner = new Map<string, number>()
+  if (manualReplies.length) {
+    const owners = await prisma.lead.findMany({
+      where: { id: { in: [...new Set(manualReplies.map((r) => r.leadId))] } },
+      select: { id: true, ownerId: true },
+    })
+    const ownerOf = new Map(owners.map((l) => [l.id, l.ownerId]))
+    for (const r of manualReplies) {
+      const owner = ownerOf.get(r.leadId)
+      if (owner) manualByOwner.set(owner, (manualByOwner.get(owner) ?? 0) + 1)
+    }
+  }
+
+  return users.map((user) => {
+    const uniqueLeadsContacted = contacted.get(user.id) ?? 0
+    const leadsReplied = repliedLeads.get(user.id)?.size ?? 0
+    const accepted = emailsAccepted.get(user.id) ?? 0
+    return {
+      userId: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      leadsOwned: leadsOwned.get(user.id) ?? 0,
+      emailsAttempted: emailsAttempted.get(user.id) ?? 0,
+      emailsAccepted: accepted,
+      uniqueLeadsContacted,
+      delivered: accepted,
+      opened: opened.get(user.id) ?? 0,
+      leadsReplied,
+      replyMessages: replyMessages.get(user.id) ?? 0,
+      manualReplyRecords: manualByOwner.get(user.id) ?? 0,
+      replyRate: uniqueLeadsContacted === 0 ? 0 : Math.round((leadsReplied / uniqueLeadsContacted) * 1000) / 10,
+      bounced: bounced.get(user.id) ?? 0,
+      failed: failed.get(user.id) ?? 0,
+      pendingFollowUps: pendingFollowUps.get(user.id) ?? 0,
+      activeBatches: activeBatches.get(user.id) ?? 0,
+      activeCampaigns: activeCampaigns.get(user.id) ?? 0,
+    }
+  })
 }

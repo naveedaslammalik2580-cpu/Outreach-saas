@@ -46,7 +46,8 @@ export function AddToBatchModal({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  const { data, isLoading } = useSWR(isOpen ? ['batches-editable', ownerId] : null, () =>
+  // The request is the same for every owner (filtered below), so the key is too.
+  const { data, isLoading } = useSWR(isOpen ? 'batches-editable-100' : null, () =>
     listBatches({ limit: 100 }),
   )
 

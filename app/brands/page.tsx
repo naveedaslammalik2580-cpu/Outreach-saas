@@ -8,7 +8,7 @@ import { useAuth } from '@/lib/context/auth-context'
 import { useBrands } from '@/lib/context/brand-context'
 import { apiRequest } from '@/lib/client/api'
 import type { BrandSummary } from '@/lib/client/brands'
-import { getMembers } from '@/lib/client/workspace'
+import { getMembers, MEMBERS_KEY } from '@/lib/client/workspace'
 
 const empty = { name: '', slug: '', websiteUrl: '', logoUrl: '' }
 export default function BrandsPage() {
@@ -17,7 +17,7 @@ export default function BrandsPage() {
   const [form, setForm] = useState(empty)
   const [editing, setEditing] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const { data, mutate } = useSWR(isAdmin ? 'brand-members' : null, getMembers)
+  const { data, mutate } = useSWR(isAdmin ? MEMBERS_KEY : null, getMembers)
   const members = data?.data ?? []
   const change = (key: keyof typeof empty, value: string) => setForm(previous => ({ ...previous, [key]: value }))
   const save = async (event: React.FormEvent) => {

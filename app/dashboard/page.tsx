@@ -113,17 +113,16 @@ function MetricsContent({ metrics, isAdmin, adminMetrics }: {
 export default function DashboardPage() {
   const { isAdmin } = useAuth()
 
+  // One request, polled once a minute. `/api/metrics` already answers an admin
+  // with the admin figures (a superset of the member figures), so the page used
+  // to fetch — and poll — the same endpoint twice under two keys. The admin view
+  // now reads the same response.
   const { data: metricsData, error: metricsError, isLoading } = useSWR(
-    'user-metrics',
-    () => getUserMetrics(),
+    ['metrics', isAdmin ? 'admin' : 'member'],
+    () => (isAdmin ? getAdminMetrics() : getUserMetrics()),
     { refreshInterval: 60000 },
   )
-
-  const { data: adminData } = useSWR(
-    isAdmin ? 'admin-metrics' : null,
-    () => getAdminMetrics(),
-    { refreshInterval: 60000 },
-  )
+  const adminData = isAdmin ? (metricsData as { data?: AdminMetrics | null } | undefined) : undefined
 
   const { data: onboardingData } = useSWR(
     'onboarding',

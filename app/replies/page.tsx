@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/Badge'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Pagination } from '@/components/ui/Pagination'
 import { ActionMenu } from '@/components/ui/ActionMenu'
-import { OneOffSendModal } from '@/components/leads/OneOffSendModal'
+import { OneOffSendModal, usePreloadSendOptions } from '@/components/leads/OneOffSendModal'
 import { LeadReplyPanel } from '@/components/leads/LeadReplyPanel'
 import {
   listReplies,
@@ -22,13 +22,13 @@ import {
 import { QUALIFICATION_META, type LeadQualification } from '@/lib/workflow/types'
 import { useAuth } from '@/lib/context/auth-context'
 import toast from 'react-hot-toast'
-import { getMembers } from '@/lib/client/workspace'
+import { getMembers, MEMBERS_KEY } from '@/lib/client/workspace'
 
 export default function RepliesPage() {
   const { isAdmin, user } = useAuth()
   const [ownerId, setOwnerId] = useState('')
   const [handled, setHandled] = useState(false)
-  const { data: members } = useSWR(isAdmin ? ['reply-owners', user?.id] : null, getMembers)
+  const { data: members } = useSWR(isAdmin ? MEMBERS_KEY : null, getMembers)
   const [page, setPage] = useState(1)
   const [openConversation, setOpenConversation] = useState<string | null>(null)
   const [replyModal, setReplyModal] = useState<{ open: boolean; lead: Lead | null }>({
@@ -41,6 +41,8 @@ export default function RepliesPage() {
   const loadError = error || data?.error
   const items = data?.data?.items ?? []
   const pagination = data?.data?.pagination
+  // The reply dialog opens with its senders and templates already loaded.
+  usePreloadSendOptions(items)
 
   async function handleMarkHandled(lead: Lead) {
     const { error: err } = await markHandled(lead.id)

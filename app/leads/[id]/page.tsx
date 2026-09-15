@@ -9,7 +9,7 @@ import { PageHeader } from '@/components/ui/PageHeader'
 import { BackLink } from '@/components/ui/BackLink'
 import { ActionMenu } from '@/components/ui/ActionMenu'
 import { AddToBatchModal } from '@/components/leads/AddToBatchModal'
-import { OneOffSendModal } from '@/components/leads/OneOffSendModal'
+import { OneOffSendModal, usePreloadSendOptions } from '@/components/leads/OneOffSendModal'
 import { RecordExternalReplyModal } from '@/components/leads/RecordExternalReplyModal'
 import type { Route } from 'next'
 import { Button } from '@/components/ui/Button'
@@ -52,6 +52,9 @@ export default function LeadDetailPage() {
     `lead-${id}`,
     () => getLead(id),
   )
+
+  // The send dialog opens with its senders and templates already loaded.
+  usePreloadSendOptions(leadData?.data ? [leadData.data] : null)
 
   const { data: emailsData } = useSWR(
     `lead-emails-${id}`,

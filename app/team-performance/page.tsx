@@ -14,7 +14,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Button } from '@/components/ui/Button'
 import { getPerformance } from '@/lib/client/performance'
-import { getMembers } from '@/lib/client/workspace'
+import { getMembers, MEMBERS_KEY } from '@/lib/client/workspace'
 import { listCampaigns } from '@/lib/client/campaigns'
 import { useAuth } from '@/lib/context/auth-context'
 
@@ -61,7 +61,7 @@ export default function TeamPerformancePage() {
       }),
   )
 
-  const { data: membersRes } = useSWR(isAdmin ? 'perf-members' : null, getMembers)
+  const { data: membersRes } = useSWR(isAdmin ? MEMBERS_KEY : null, getMembers)
   const { data: campaignsRes } = useSWR(isAdmin ? 'perf-campaigns' : null, () =>
     listCampaigns(1, 100),
   )

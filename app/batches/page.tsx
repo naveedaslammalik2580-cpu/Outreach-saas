@@ -12,7 +12,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { Pagination } from '@/components/ui/Pagination'
 import { BatchStateBadge } from '@/components/batches/BatchStateBadge'
 import { listBatches } from '@/lib/client/batches'
-import { getMembers } from '@/lib/client/workspace'
+import { getMembers, MEMBERS_KEY } from '@/lib/client/workspace'
 import { useAuth } from '@/lib/context/auth-context'
 import { BATCH_STATES } from '@/lib/workflow/types'
 
@@ -35,7 +35,7 @@ export default function BatchesPage() {
   const { data, isLoading } = useSWR(['batches', page, state, userId], () =>
     listBatches({ page, limit: 20, state: state || undefined, userId: userId || undefined }),
   )
-  const { data: membersRes } = useSWR(isAdmin ? 'batch-members' : null, getMembers)
+  const { data: membersRes } = useSWR(isAdmin ? MEMBERS_KEY : null, getMembers)
 
   const batches = data?.data?.items ?? []
   const pagination = data?.data?.pagination

@@ -357,8 +357,14 @@ export async function replaceSteps(
 // ── approval ────────────────────────────────────────────────────────────────
 
 /** Why the batch cannot be approved, or null when it is ready. */
-export async function approvalBlocker(batch: BatchWithRelations): Promise<string | null> {
-  if (!await prisma.$transaction(tx => principalBrandAccessWithin(tx, batch.ownerId, batch.workspaceId, batch.brandId))) {
+export async function approvalBlocker(
+  batch: BatchWithRelations,
+  /** Shares identical lookups across a list; see . */
+  ctx?: { memo<T>(key: string, compute: () => Promise<T>): Promise<T> },
+): Promise<string | null> {
+  const memo = <T,>(key: string, compute: () => Promise<T>) => (ctx ? ctx.memo(key, compute) : compute())
+  if (!await memo(`brand-access:${batch.workspaceId}:${batch.ownerId}:${batch.brandId}`, () =>
+    prisma.$transaction(tx => principalBrandAccessWithin(tx, batch.ownerId, batch.workspaceId, batch.brandId)))) {
     return 'The owner no longer has access to an active brand.'
   }
   const first = batch.steps.find((s) => s.stepNumber === 1)
@@ -373,17 +379,17 @@ export async function approvalBlocker(batch: BatchWithRelations): Promise<string
     return 'No default sender account is assigned to this user. An admin must assign one in Settings before this batch can be approved.'
   }
 
-  const workspace = await prisma.workspace.findUnique({
+  const workspace = await memo(`tz:${batch.workspaceId}`, () => prisma.workspace.findUnique({
     where: { id: batch.workspaceId },
     select: { timezone: true },
-  })
-  const check = await checkSenderEligibility({
+  }))
+  const check = await memo(`sender-eligibility:${batch.workspaceId}:${batch.ownerId}:${batch.brandId}:${senderId}`, () => checkSenderEligibility({
     senderAccountId: senderId,
     ownerId: batch.ownerId,
     workspaceId: batch.workspaceId,
     brandId: batch.brandId,
     timezone: workspace?.timezone ?? 'UTC',
-  })
+  }))
   // A sender at its daily threshold does not block approval — the batch simply
   // pauses when it reaches the limit — but the other reasons do.
   if (!check.ok && check.reason !== 'SENDER_THRESHOLD_REACHED') {

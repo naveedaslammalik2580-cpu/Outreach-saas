@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
 import { getAllUsers, getUserByEmail, createMemberWithBrands } from '@/lib/db/users'
-import { memberBrandIds } from '@/lib/db/brands'
+import { memberBrandIdsByUser } from '@/lib/db/brands'
 import { getUserById } from '@/lib/db/users'
 import { createActivity } from '@/lib/db/activity'
 import { hashPassword } from '@/lib/auth/password'
@@ -38,9 +38,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       const users = await getAllUsers(actor.workspaceId)
       if (!users) return errorResponse('Failed to fetch members', 500)
 
-      return successResponse(await Promise.all(users.map(async (user) => ({
-        ...user, brandIds: await memberBrandIds(actor.workspaceId, user.id),
-      }))))
+      // One membership query for the whole list, not one per member.
+      const brandIds = await memberBrandIdsByUser(actor.workspaceId, users.map((u) => u.id))
+      return successResponse(users.map((user) => ({ ...user, brandIds: brandIds.get(user.id) ?? [] })))
     } catch {
       return errorResponse('Failed to fetch members', 500)
     }

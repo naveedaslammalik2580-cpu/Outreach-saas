@@ -10,7 +10,7 @@ import {
   scopedBrandIds,
 } from '@/lib/server/brandAccess'
 import { createBatch } from '@/lib/server/batches'
-import { serializeBatch } from '@/lib/server/batchSerializer'
+import { createSerializeContext, serializeBatch } from '@/lib/server/batchSerializer'
 
 /** Batches the caller may see: their own, or the whole workspace for an admin. */
 export async function GET(request: NextRequest): Promise<NextResponse> {
@@ -57,7 +57,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       prisma.outreachBatch.count({ where }),
     ])
 
-    const items = await Promise.all(rows.map(serializeBatch))
+    // One context for the whole page: identical per-owner/sender/brand lookups
+    // run once rather than once per batch. The approval check is skipped: no
+    // list view shows it, and `GET /api/batches/[id]` still computes it.
+    const ctx = createSerializeContext()
+    const items = await Promise.all(rows.map((row) => serializeBatch(row, ctx, { approvalCheck: false })))
     return successResponse({
       items,
       pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },

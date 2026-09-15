@@ -12,19 +12,57 @@ import { prisma } from '@/lib/db/client'
 import { readSenderUsage, workspaceDay } from './quota'
 import { approvalBlocker, batchNeedsReapproval, type BatchWithRelations } from './batches'
 
-export async function serializeBatch(batch: BatchWithRelations) {
-  const workspace = await prisma.workspace.findUnique({
-    where: { id: batch.workspaceId },
-    select: { timezone: true },
-  })
+/**
+ * Per-request memo for serializing several batches.
+ *
+ * A list serialized each batch independently, so every batch re-read the same
+ * workspace timezone and re-ran identical sender-usage and approval checks —
+ * 34 queries for three batches. Within one request those answers cannot
+ * differ, so each is computed once per distinct key. Pass one context for a
+ * whole list; a single-batch route can omit it.
+ */
+export interface SerializeContext {
+  memo<T>(key: string, compute: () => Promise<T>): Promise<T>
+}
 
-  const usage = batch.senderAccountId
-    ? await readSenderUsage({
-        workspaceId: batch.workspaceId,
-        userId: batch.ownerId,
-        senderAccountId: batch.senderAccountId,
-        day: workspaceDay(new Date(), workspace?.timezone ?? 'UTC'),
-      })
+export function createSerializeContext(): SerializeContext {
+  const cache = new Map<string, Promise<unknown>>()
+  return {
+    memo<T>(key: string, compute: () => Promise<T>): Promise<T> {
+      if (!cache.has(key)) cache.set(key, compute())
+      return cache.get(key) as Promise<T>
+    },
+  }
+}
+
+export interface SerializeOptions {
+  /**
+   * Evaluate `approvalBlocker`. Defaults to true. The list endpoint passes false:
+   * the check is a brand-access transaction plus a sender-eligibility lookup per
+   * batch, no list view displays it, and the detail endpoint always computes it.
+   */
+  approvalCheck?: boolean
+}
+
+export async function serializeBatch(
+  batch: BatchWithRelations,
+  ctx: SerializeContext = createSerializeContext(),
+  options: SerializeOptions = {},
+) {
+  const workspace = await ctx.memo(`tz:${batch.workspaceId}`, () =>
+    prisma.workspace.findUnique({ where: { id: batch.workspaceId }, select: { timezone: true } }),
+  )
+  const senderAccountId = batch.senderAccountId
+
+  const usage = senderAccountId
+    ? await ctx.memo(`usage:${batch.workspaceId}:${batch.ownerId}:${senderAccountId}`, () =>
+        readSenderUsage({
+          workspaceId: batch.workspaceId,
+          userId: batch.ownerId,
+          senderAccountId,
+          day: workspaceDay(new Date(), workspace?.timezone ?? 'UTC'),
+        }),
+      )
     : { used: 0, accepted: 0, limit: SENDER_DAILY_SUCCESS_THRESHOLD }
 
   const state = batch.state as unknown as BatchState
@@ -62,7 +100,7 @@ export async function serializeBatch(batch: BatchWithRelations) {
     pausedReason: batch.pausedReason,
     stateLabel: meta?.label ?? batch.state,
     stateDescription: meta?.description ?? '',
-    approvalBlocker: await approvalBlocker(batch),
+    approvalBlocker: options.approvalCheck === false ? null : await approvalBlocker(batch, ctx),
     stepCount: batch.steps.length,
     totalRecipients: batch.recipients.length,
     sentCount: batch.recipients.filter((r) => r.steps.some((s) => s.state === 'SENT')).length,

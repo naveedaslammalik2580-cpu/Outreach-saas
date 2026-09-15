@@ -20,7 +20,7 @@ import {
   type ImportLeadsResult,
 } from '@/lib/client/leads'
 import { createBatch } from '@/lib/client/batches'
-import { getMembers, type WorkspaceMember } from '@/lib/client/workspace'
+import { getMembers, MEMBERS_KEY, type WorkspaceMember } from '@/lib/client/workspace'
 import {
   buildInitialMapping,
   importableRows,
@@ -89,7 +89,7 @@ export function XlsxImportModal({ isOpen, onClose, onSuccess }: XlsxImportModalP
   const [creatingBatch, setCreatingBatch] = useState(false)
 
   // Admins may import on another member's behalf.
-  const { data: membersRes } = useSWR(isOpen && isAdmin ? 'members-for-import' : null, getMembers)
+  const { data: membersRes } = useSWR(isOpen && isAdmin ? MEMBERS_KEY : null, getMembers)
   const members: WorkspaceMember[] = membersRes?.data ?? []
 
   const effectiveTargetId = targetUserId || user?.id || ''

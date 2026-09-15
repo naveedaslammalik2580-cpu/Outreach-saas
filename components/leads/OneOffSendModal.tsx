@@ -10,7 +10,7 @@
  */
 import { LeadReplyPanel } from './LeadReplyPanel'
 import { useEffect, useMemo, useState } from 'react'
-import useSWR from 'swr'
+import useSWR, { unstable_serialize, useSWRConfig } from 'swr'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { listTemplates } from '@/lib/client/templates'
@@ -34,6 +34,54 @@ interface Props {
 
 type Step = 'compose' | 'review'
 
+/** SWR keys shared by the modal and `usePreloadSendOptions`, so a preload is a cache hit. */
+const TEMPLATES_KEY = 'templates-list-100'
+const sendersKey = (ownerId: string, brandId: string | null | undefined) => ['member-senders', ownerId, brandId] as const
+
+/** Most distinct owner/brand pairs preloaded at once; enough for a page of leads. */
+const MAX_PRELOADED_SENDER_SETS = 10
+
+/**
+ * Loads what the send dialog needs before anyone opens it.
+ *
+ * The dialog used to fetch its sender accounts and templates on open, so every
+ * first open sat on "Loading sender accounts…" for a full server round trip.
+ * Host pages call this with the leads they are showing: templates load once for
+ * the page, and senders load for each distinct owner/brand on screen (capped),
+ * into the same SWR cache entries the dialog reads — so opening it shows the
+ * lists immediately and only revalidates in the background.
+ */
+export function usePreloadSendOptions(leads: ReadonlyArray<Pick<Lead, 'ownerId' | 'brandId'>> | null | undefined) {
+  const { cache, mutate } = useSWRConfig()
+  useSWR(TEMPLATES_KEY, () => listTemplates(1, 100))
+
+  const pairs = useMemo(() => {
+    const seen = new Set<string>()
+    const out: Array<[string, string]> = []
+    for (const l of leads ?? []) {
+      if (!l.ownerId || !l.brandId) continue
+      const id = `${l.ownerId}|${l.brandId}`
+      if (seen.has(id)) continue
+      seen.add(id)
+      out.push([l.ownerId, l.brandId])
+      if (out.length >= MAX_PRELOADED_SENDER_SETS) break
+    }
+    return out
+  }, [leads])
+  const pairsKey = pairs.map((p) => p.join('|')).join(',')
+
+  useEffect(() => {
+    for (const [ownerId, brandId] of pairs) {
+      const key = sendersKey(ownerId, brandId)
+      // SWR stores array keys under their serialized form; skip what is already cached.
+      if (cache.get(unstable_serialize(key))?.data) continue
+      void mutate(key, listMemberSenders(ownerId, brandId), { revalidate: false })
+    }
+    // `pairsKey` captures the content of `pairs`; the array identity is irrelevant.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pairsKey, cache, mutate])
+}
+
 const FIELD =
   'w-full rounded-lg bg-bg2 border border-border text-ink px-3 py-2 text-sm outline-none focus:border-accent'
 
@@ -55,11 +103,11 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
   // `lead.brandId`, and the server refuses a sender from another brand. Listing
   // one here would offer a choice that cannot succeed.
   const { data: senderRes, isLoading: sendersLoading } = useSWR(
-    isOpen ? ['member-senders', lead.ownerId, lead.brandId] : null,
+    isOpen ? sendersKey(lead.ownerId, lead.brandId) : null,
     () => listMemberSenders(lead.ownerId, lead.brandId),
   )
   const { data: tplRes, isLoading: templatesLoading } = useSWR(
-    isOpen ? 'templates-list-100' : null,
+    isOpen ? TEMPLATES_KEY : null,
     () => listTemplates(1, 100),
   )
 

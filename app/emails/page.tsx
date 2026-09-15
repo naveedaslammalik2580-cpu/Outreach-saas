@@ -12,7 +12,7 @@ import { Table, type Column } from '@/components/ui/Table'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { useAuth } from '@/lib/context/auth-context'
 import { listEmails } from '@/lib/client/emails'
-import { getMembers } from '@/lib/client/workspace'
+import { getMembers, MEMBERS_KEY } from '@/lib/client/workspace'
 
 const COLUMNS: Column<Record<string, unknown>>[] = [
   { key: 'sentBy', header: 'Sent by' },
@@ -41,10 +41,11 @@ export default function EmailsPage() {
     }
   }, [loading, isAdmin, router])
 
-  const { data: membersData } = useSWR(isAdmin ? 'workspace-members' : null, getMembers)
+  const { data: membersData } = useSWR(isAdmin ? MEMBERS_KEY : null, getMembers)
 
+  // Admin-only data: not requested at all for a member, who is being redirected.
   const { data, error, isLoading } = useSWR(
-    ['admin-emails', userFilter],
+    isAdmin ? ['admin-emails', userFilter] : null,
     () => listEmails(200, undefined, userFilter || undefined),
   )
 

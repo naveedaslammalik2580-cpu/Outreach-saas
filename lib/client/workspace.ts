@@ -23,6 +23,15 @@ export interface InviteMemberData {
   role?: 'USER' | 'ADMIN'
 }
 
+/**
+ * The one SWR key for the workspace member list.
+ *
+ * Six screens used to cache this same response under six different keys, so
+ * every page and dialog refetched it. Sharing the key lets a page reuse what an
+ * earlier one loaded (then revalidate), and a mutation on one screen updates all.
+ */
+export const MEMBERS_KEY = 'workspace-members'
+
 export function getMembers(): Promise<ApiResponse<WorkspaceMember[]>> {
   return apiRequest<WorkspaceMember[]>('GET', API_ROUTES.workspace.members)
 }
