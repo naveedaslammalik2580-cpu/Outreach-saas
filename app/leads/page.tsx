@@ -17,6 +17,7 @@ import { Modal } from '@/components/ui/Modal'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { listLeads, createLead, updateLead, deleteLead, markReplied, markHandled, type Lead } from '@/lib/client/leads'
+import { joinLeadName, leadDisplayName } from '@/lib/leads/name'
 import { XlsxImportModal } from '@/components/leads/import/XlsxImportModal'
 import { OneOffSendModal, usePreloadSendOptions } from '@/components/leads/OneOffSendModal'
 import { AddToBatchModal } from '@/components/leads/AddToBatchModal'
@@ -52,17 +53,20 @@ const COLUMNS: Column<Record<string, unknown>>[] = [
 ]
 
 interface NewLeadForm {
-  firstName: string; lastName: string; email: string; company: string
+  /** One optional field; the server splits it into firstName / lastName. */
+  name: string; email: string; company: string
   phone: string; notes: string; stage: string
 }
 
 const emptyForm: NewLeadForm = {
-  firstName: '', lastName: '', email: '', company: '', phone: '', notes: '', stage: 'NEW',
+  name: '', email: '', company: '', phone: '', notes: '', stage: 'NEW',
 }
 
+/** Only the email is required; name, company and phone are optional. */
 function validateField(name: string, value: string): string {
+  if (name !== 'email') return ''
   if (!value.trim()) return 'Required'
-  if (name === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return 'Invalid email address'
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())) return 'Invalid email address'
   return ''
 }
 
@@ -102,7 +106,7 @@ export default function LeadsPage() {
   const openEdit = (lead: Lead) => {
     setEditingId(lead.id)
     setForm({
-      firstName: lead.firstName, lastName: lead.lastName, email: lead.email,
+      name: joinLeadName(lead), email: lead.email,
       company: lead.company, phone: lead.phone ?? '', notes: lead.notes ?? '', stage: lead.stage,
     })
     setFieldErrors({})
@@ -144,7 +148,7 @@ export default function LeadsPage() {
       id: l.id,
       name: (
         <span className="flex items-center gap-2">
-          {`${l.firstName} ${l.lastName}`}
+          {leadDisplayName(l)}
           {/* The stage column already shows REPLIED, so repeating it here would
               be noise. What the list cannot show is that it still needs a human. */}
           {needsAttention && (
@@ -186,7 +190,7 @@ export default function LeadsPage() {
             </Button>
           )}
           <ActionMenu
-            label={`More actions for ${l.firstName} ${l.lastName}`}
+            label={`More actions for ${leadDisplayName(l)}`}
             items={[
               {
                 label: 'Send one-off email',
@@ -213,10 +217,6 @@ export default function LeadsPage() {
 
   const handleSubmit = async () => {
     const newErrors: Record<string, string> = {}
-    ;(['firstName', 'lastName', 'company'] as const).forEach((f) => {
-      const err = validateField(f, form[f])
-      if (err) newErrors[f] = err
-    })
     const emailErr = validateField('email', form.email)
     if (emailErr) newErrors.email = emailErr
     if (Object.keys(newErrors).length > 0) {
@@ -227,11 +227,11 @@ export default function LeadsPage() {
 
     setSaving(true)
     const payload = {
-      firstName: form.firstName,
-      lastName: form.lastName,
-      email: form.email,
-      company: form.company,
-      phone: form.phone || undefined,
+      name: form.name.trim(),
+      email: form.email.trim(),
+      company: form.company.trim(),
+      // Editing sends '' so a cleared number is actually removed.
+      phone: editingId ? form.phone.trim() : form.phone.trim() || undefined,
       notes: form.notes || undefined,
       stage: form.stage,
     }
@@ -364,13 +364,10 @@ export default function LeadsPage() {
         title={editingId ? 'Edit Lead' : 'New Lead'}
       >
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <Input label="First Name" required {...field('firstName')} />
-            <Input label="Last Name" required {...field('lastName')} />
-          </div>
+          <Input label="Name" placeholder="Optional" {...field('name')} />
           <Input label="Email" type="email" required {...field('email')} />
-          <Input label="Company" required {...field('company')} />
-          <Input label="Phone" type="tel" {...field('phone')} />
+          <Input label="Company" placeholder="Optional" {...field('company')} />
+          <Input label="Phone" type="tel" placeholder="Optional" {...field('phone')} />
           <div className="flex flex-col gap-1.5">
             <label htmlFor="lead-stage" className="text-xs font-bold text-muted uppercase tracking-wider">Stage</label>
             <select

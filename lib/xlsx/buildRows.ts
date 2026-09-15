@@ -18,6 +18,7 @@ import type {
 } from '@/lib/workflow/types'
 import { isFormulaCell, type ParsedWorksheet } from './parseWorkbook'
 import { cellToText, guessImportField, safeLinkedInUrl, validateEmailCell } from './normalize'
+import { splitLeadName } from '@/lib/leads/name'
 
 /**
  * Column position -> lead field, or '' to ignore that column.
@@ -131,13 +132,19 @@ export function buildRows({
     if (errors.length === 0) valid += 1
     else invalid += 1
 
+    // Separate First/Last Name cells win; a full-name column fills them only
+    // when both are empty, split as the lead form does.
+    const firstName = read(raw, 'firstName')
+    const lastName = read(raw, 'lastName')
+    const fromFullName = !firstName && !lastName ? splitLeadName(read(raw, 'name')) : null
+
     rows.push({
       // Real worksheet row (1-based), so numbers still point at the right
       // line when blank rows were skipped.
       rowNumber: (sheet.rowIndexes[index] ?? index + 1) + 1,
       email,
-      firstName: read(raw, 'firstName'),
-      lastName: read(raw, 'lastName'),
+      firstName: fromFullName ? fromFullName.firstName : firstName,
+      lastName: fromFullName ? fromFullName.lastName : lastName,
       company: read(raw, 'company'),
       phone: read(raw, 'phone'),
       linkedinUrl: safeLinkedInUrl(read(raw, 'linkedinUrl')),

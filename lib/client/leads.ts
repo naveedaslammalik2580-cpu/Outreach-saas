@@ -32,11 +32,16 @@ export interface Lead {
   updatedAt: string
 }
 
+/**
+ * Only `email` is required. Send the name as one `name` field (split into
+ * first/last on the server) or as `firstName`/`lastName`; both are optional.
+ */
 export interface CreateLeadData {
-  firstName: string
-  lastName: string
+  name?: string
+  firstName?: string
+  lastName?: string
   email: string
-  company: string
+  company?: string
   phone?: string
   linkedinUrl?: string
   notes?: string
@@ -47,10 +52,13 @@ export interface CreateLeadData {
 }
 
 export interface UpdateLeadData {
+  /** Present (even '') replaces the stored name; absent leaves it unchanged. */
+  name?: string
   firstName?: string
   lastName?: string
   email?: string
   company?: string
+  /** '' clears the stored number. */
   phone?: string
   linkedinUrl?: string
   notes?: string

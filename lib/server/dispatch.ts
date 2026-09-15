@@ -26,6 +26,7 @@ import type { Provider } from '@/lib/email/sendEmail'
 import { renderTemplate, buildLeadVariables } from '@/lib/email/renderer'
 import { normalizeProviderMessageId, generateRfcMessageId } from '@/lib/email/messageId'
 import { generateReplyToken, inboundReplyAddressForToken } from '@/lib/email/replyAddress'
+import { leadDisplayName } from '@/lib/leads/name'
 import { notifyUser, notifyOwnerAndAdmins } from './notifications'
 import {
   EMAIL_DELIVERY_DISABLED_MESSAGE,
@@ -324,7 +325,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     await announceSendOutcome(input, {
       failed: true,
       emailLogId: log.id,
-      leadName: `${lead.firstName} ${lead.lastName}`.trim(),
+      leadName: leadDisplayName(lead),
       error: providerResult.error ?? 'Send failed',
     })
     return {
@@ -369,7 +370,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   await announceSendOutcome(input, {
     failed: false,
     emailLogId: log.id,
-    leadName: `${lead.firstName} ${lead.lastName}`.trim(),
+    leadName: leadDisplayName(lead),
   })
 
   return {

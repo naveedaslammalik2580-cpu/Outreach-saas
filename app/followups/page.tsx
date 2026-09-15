@@ -22,6 +22,7 @@ import {
   type CreateFollowUpData,
 } from '@/lib/client/followups'
 import { listLeads } from '@/lib/client/leads'
+import { leadDisplayName } from '@/lib/leads/name'
 import { AutomatedStepsList } from '@/components/followups/AutomatedStepsList'
 import toast from 'react-hot-toast'
 
@@ -274,7 +275,7 @@ export default function FollowUpsPage() {
               <option value="">Select a lead…</option>
               {leads.map((l) => (
                 <option key={l.id} value={l.id}>
-                  {l.firstName} {l.lastName} — {l.company}
+                  {leadDisplayName(l)}{l.company ? ` — ${l.company}` : ''}
                 </option>
               ))}
             </select>
@@ -343,7 +344,7 @@ function FollowUpRow({
   onEdit,
   onDelete,
 }: FollowUpRowProps) {
-  const leadName = `${followUp.lead.firstName} ${followUp.lead.lastName}`
+  const leadName = leadDisplayName(followUp.lead)
   const dateLabel = done && followUp.completedAt
     ? `Completed ${format(new Date(followUp.completedAt), 'MMM d, yyyy · h:mm a')}`
     : format(new Date(followUp.scheduledAt), 'MMM d, yyyy · h:mm a')

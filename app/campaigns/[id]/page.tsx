@@ -19,6 +19,7 @@ import {
 } from '@/lib/client/campaigns'
 import { listLeads } from '@/lib/client/leads'
 import { listEmails } from '@/lib/client/emails'
+import { leadDisplayName } from '@/lib/leads/name'
 import toast from 'react-hot-toast'
 
 const statusBadge = (status: string) => {
@@ -334,7 +335,7 @@ export default function CampaignDetailPage() {
                 disabled={addingLead}
                 className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm hover:bg-bg3 transition-colors text-left disabled:opacity-50"
               >
-                <span className="text-ink font-medium">{lead.firstName} {lead.lastName}</span>
+                <span className="text-ink font-medium">{leadDisplayName(lead)}</span>
                 <span className="text-muted font-mono text-xs">{lead.email}</span>
               </button>
             ))}

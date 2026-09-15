@@ -20,6 +20,7 @@ import { sendOneOffEmail, type Lead } from '@/lib/client/leads'
 import type { Template } from '@/lib/client/templates'
 import { renderEmailTemplate } from '@/lib/email/renderTemplate'
 import { useAuth } from '@/lib/context/auth-context'
+import { joinLeadName, leadDisplayName } from '@/lib/leads/name'
 import toast from 'react-hot-toast'
 
 interface Props {
@@ -180,7 +181,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
       setStep('compose')
       return
     }
-    toast.success(`Email sent to ${lead.firstName} ${lead.lastName}`)
+    toast.success(`Email sent to ${leadDisplayName(lead)}`)
     if (data?.sequencePaused) toast('Its automated sequence was paused.', { icon: '⏸' })
     onSuccess?.()
     onClose()
@@ -222,7 +223,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`One-off email — ${lead.firstName} ${lead.lastName}`}
+      title={`One-off email — ${leadDisplayName(lead)}`}
       size="lg"
     >
       <div className="space-y-4">
@@ -250,7 +251,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
               <input
                 id="oneoff-to"
                 className={FIELD}
-                value={`${lead.firstName} ${lead.lastName} <${lead.email}>`}
+                value={joinLeadName(lead) ? `${joinLeadName(lead)} <${lead.email}>` : lead.email}
                 readOnly
               />
             </div>
@@ -355,7 +356,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
                 From <span className="text-ink">{sender?.name} &lt;{sender?.email}&gt;</span>
               </p>
               <p className="text-xs text-muted">
-                To <span className="text-ink">{lead.firstName} {lead.lastName} &lt;{lead.email}&gt;</span>
+                To <span className="text-ink">{joinLeadName(lead) ? <>{joinLeadName(lead)} &lt;{lead.email}&gt;</> : lead.email}</span>
               </p>
               <p className="text-sm font-semibold text-ink pt-1">{subject}</p>
               <pre className="whitespace-pre-wrap font-sans text-sm text-ink">{body}</pre>

@@ -23,6 +23,7 @@ import { QUALIFICATION_META, type LeadQualification } from '@/lib/workflow/types
 import { useAuth } from '@/lib/context/auth-context'
 import toast from 'react-hot-toast'
 import { getMembers, MEMBERS_KEY } from '@/lib/client/workspace'
+import { leadDisplayName } from '@/lib/leads/name'
 
 export default function RepliesPage() {
   const { isAdmin, user } = useAuth()
@@ -185,7 +186,7 @@ function ReplyCard({
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-semibold text-ink">
-              {lead.firstName} {lead.lastName}
+              {leadDisplayName(lead)}
             </span>
             {/* Every lead in this list has replied, so a "Replied" badge on each
                 row would say nothing. Only the assessment is worth showing. */}
@@ -215,7 +216,7 @@ function ReplyCard({
           </Button>
 
           <label className="sr-only" htmlFor={`qual-${lead.id}`}>
-            Qualification for {lead.firstName} {lead.lastName}
+            Qualification for {leadDisplayName(lead)}
           </label>
           <select
             id={`qual-${lead.id}`}
@@ -229,7 +230,7 @@ function ReplyCard({
           </select>
 
           <ActionMenu
-            label={`More actions for ${lead.firstName} ${lead.lastName}`}
+            label={`More actions for ${leadDisplayName(lead)}`}
             items={[
               lead.replyHandled
                 ? { label: 'Reopen', onSelect: onReopen }

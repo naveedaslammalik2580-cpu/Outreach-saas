@@ -38,7 +38,9 @@ interface TemplateForm {
 
 const emptyForm: TemplateForm = { brandId: '', name: '', subject: '', body: '', variables: '' }
 
-function validateField(_name: string, value: string): string {
+/** Subject and body are required. Name is optional — it defaults to the subject. */
+function validateField(name: string, value: string): string {
+  if (name === 'name') return ''
   if (!value.trim()) return 'Required'
   return ''
 }
@@ -86,7 +88,7 @@ export default function TemplatesPage() {
 
   const handleSave = async () => {
     const newErrors: Record<string, string> = {}
-    ;(['name', 'subject', 'body'] as const).forEach((f) => {
+    ;(['subject', 'body'] as const).forEach((f) => {
       const err = validateField(f, form[f])
       if (err) newErrors[f] = err
     })
@@ -98,23 +100,26 @@ export default function TemplatesPage() {
     }
 
     const variables = form.variables.split(',').map((v) => v.trim()).filter(Boolean)
+    // Left blank, the server names the template after its subject.
+    const name = form.name.trim()
+    const shownName = name || form.subject.trim()
     setSaving(true)
 
     if (editingId) {
       const { error: err } = await updateTemplate(editingId, {
-        name: form.name, subject: form.subject, body: form.body, variables,
+        name, subject: form.subject, body: form.body, variables,
       })
       setSaving(false)
       if (err) { toast.error(err); return }
-      toast.success(`"${form.name}" template updated`)
+      toast.success(`"${shownName}" template updated`)
     } else {
       const { error: err } = await createTemplate({
         brandId: form.brandId,
-        name: form.name, subject: form.subject, body: form.body, variables,
+        name, subject: form.subject, body: form.body, variables,
       })
       setSaving(false)
       if (err) { toast.error(err); return }
-      toast.success(`"${form.name}" template created`)
+      toast.success(`"${shownName}" template created`)
     }
 
     setModalOpen(false)
@@ -218,7 +223,7 @@ export default function TemplatesPage() {
             error={fieldErrors.brandId}
             disabled={Boolean(editingId)}
           />
-          <Input label="Name" required {...field('name')} />
+          <Input label="Name" placeholder="Optional — defaults to the subject" {...field('name')} />
           <Input label="Subject" required {...field('subject')} />
           <div className="flex flex-col gap-1.5">
             <label htmlFor="template-body" className="text-xs font-bold text-muted uppercase tracking-wider">

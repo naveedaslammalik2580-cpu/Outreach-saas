@@ -21,6 +21,8 @@ import type { EmailLog } from '@/lib/client/emails'
 import type { WorkspaceMember } from '@/lib/client/workspace'
 import type { UserMetrics, AdminMetrics } from '@/lib/db/types'
 import { MOCK_MIN_PASSWORD_LENGTH } from './config'
+import { splitLeadName } from '@/lib/leads/name'
+import { templateNameFromSubject } from '@/lib/templates/name'
 import { WORKSPACE_ID, type MockUser } from './data'
 import {
   LEAD_QUALIFICATIONS,
@@ -348,7 +350,8 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
 
   if (path === '/api/leads' && method === 'POST') {
     if (wantsServerError(rec)) return fail('Internal server error', 500)
-    const err = missing(rec, ['firstName', 'lastName', 'email', 'company'])
+    // Mirrors the real API: only the email is required.
+    const err = missing(rec, ['email'])
     if (err) return fail(err, 400)
     const email = str(rec, 'email') as string
     if (!EMAIL_RE.test(email)) return fail('Enter a valid email address', 400)
@@ -727,10 +730,11 @@ function stopSequencesForLead(leadId: string, reason: StopReason): number {
 
 function makeLead(rec: Record<string, unknown>): Lead {
   const now = nowIso()
+  const named = str(rec, 'name') !== undefined ? splitLeadName(str(rec, 'name')) : null
   return {
     id: nextId('lead'),
-    firstName: str(rec, 'firstName') ?? '',
-    lastName: str(rec, 'lastName') ?? '',
+    firstName: named ? named.firstName : str(rec, 'firstName') ?? '',
+    lastName: named ? named.lastName : str(rec, 'lastName') ?? '',
     email: str(rec, 'email') ?? '',
     company: str(rec, 'company') ?? '',
     phone: str(rec, 'phone') ?? null,
@@ -757,6 +761,8 @@ function applyLeadPatch(lead: Lead, rec: Record<string, unknown>): void {
     const value = str(rec, field)
     if (value !== undefined) lead[field] = value
   }
+  const name = str(rec, 'name')
+  if (name !== undefined) Object.assign(lead, splitLeadName(name))
   const subscribers = num(rec, 'subscribers')
   if (subscribers !== undefined) lead.subscribers = subscribers
   lead.updatedAt = nowIso()
@@ -946,13 +952,14 @@ function handleTemplates(method: string, path: string, params: URLSearchParams, 
 
   if (path === '/api/templates' && method === 'POST') {
     if (wantsServerError(rec)) return fail('Internal server error', 500)
-    const err = missing(rec, ['name', 'subject', 'body'])
+    // Mirrors the real API: name is optional and defaults to the subject.
+    const err = missing(rec, ['subject', 'body'])
     if (err) return fail(err, 400)
     const now = nowIso()
     const template: Template = {
       brandId: str(rec, 'brandId'),
       id: nextId('tpl'),
-      name: str(rec, 'name') as string,
+      name: str(rec, 'name')?.trim() || templateNameFromSubject(str(rec, 'subject') as string),
       subject: str(rec, 'subject') as string,
       body: str(rec, 'body') as string,
       variables: Array.isArray(rec['variables']) ? (rec['variables'] as string[]) : [],

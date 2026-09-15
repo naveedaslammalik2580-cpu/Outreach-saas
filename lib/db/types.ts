@@ -48,7 +48,8 @@ export type UpdateLeadInput = {
   lastName?: string
   email?: string
   company?: string
-  phone?: string
+  /** `null` clears a stored number; absent leaves it unchanged. */
+  phone?: string | null
   linkedinUrl?: string
   notes?: string
   stage?: Stage

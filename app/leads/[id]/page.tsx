@@ -18,6 +18,7 @@ import { Modal } from '@/components/ui/Modal'
 import { Spinner } from '@/components/ui/Spinner'
 import { getLead, updateLead, unsubscribeLead } from '@/lib/client/leads'
 import { listEmails } from '@/lib/client/emails'
+import { leadDisplayName } from '@/lib/leads/name'
 import { LeadReplyPanel } from '@/components/leads/LeadReplyPanel'
 import toast from 'react-hot-toast'
 
@@ -106,7 +107,7 @@ export default function LeadDetailPage() {
     <DashboardLayout title="Leads">
       <BackLink href="/leads" label="Back to leads" />
       <PageHeader
-        title={`${lead.firstName} ${lead.lastName}`}
+        title={leadDisplayName(lead)}
         subtitle={lead.company}
         actions={
           <div className="flex items-center gap-2">
@@ -130,7 +131,7 @@ export default function LeadDetailPage() {
               </Button>
             )}
             <ActionMenu
-              label={`More actions for ${lead.firstName} ${lead.lastName}`}
+              label={`More actions for ${leadDisplayName(lead)}`}
               items={[
                 {
                   label: 'Send one-off email',

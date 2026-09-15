@@ -268,6 +268,9 @@ export interface AutomationBatch {
 /** Fields an uploaded workbook column can be mapped onto. */
 export const IMPORT_FIELDS = [
   'email',
+  // A single full-name column. Split into first/last name for any row whose
+  // First Name and Last Name cells are empty. Optional, like everything but Email.
+  'name',
   'firstName',
   'lastName',
   'company',
@@ -280,6 +283,7 @@ export type ImportField = (typeof IMPORT_FIELDS)[number]
 
 export const IMPORT_FIELD_LABELS: Record<ImportField, string> = {
   email: 'Email',
+  name: 'Name (full)',
   firstName: 'First Name',
   lastName: 'Last Name',
   company: 'Company',

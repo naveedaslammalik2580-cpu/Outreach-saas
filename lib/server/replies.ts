@@ -12,6 +12,7 @@
  */
 import { LeadQualification, ReplySource, Stage } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
+import { leadDisplayName } from '@/lib/leads/name'
 import { stopSequencesForLead } from './batches'
 import { notifyOwnerAndAdmins } from './notifications'
 
@@ -162,7 +163,7 @@ export async function recordProviderReply(input: {
 
   const lead = await prisma.lead.findUnique({
     where: { id: input.leadId },
-    select: { ownerId: true, firstName: true, lastName: true, company: true },
+    select: { ownerId: true, firstName: true, lastName: true, email: true, company: true },
   })
   if (lead) {
     await notifyOwnerAndAdmins({
@@ -171,7 +172,8 @@ export async function recordProviderReply(input: {
       ownerId: original.ownerId ?? original.sentById,
       type: 'NEW_REPLY',
       severity: 'SUCCESS',
-      title: `New reply from ${lead.firstName} ${lead.lastName}`.trim(),
+      // A lead may have no name; the address stands in rather than a blank.
+      title: `New reply from ${leadDisplayName(lead)}`,
       message: `${lead.company || 'This lead'} replied to your outreach.`,
       href: '/replies',
       dedupeKey: `reply:${input.providerMessageId}`,
@@ -270,7 +272,7 @@ export async function recordExternalReply(input: {
     severity: 'INFO',
     title: 'External reply recorded',
     message:
-      `${input.actorName} recorded a reply from ${lead.firstName} ${lead.lastName}. ` +
+      `${input.actorName} recorded a reply from ${leadDisplayName(lead)}. ` +
       'It was not confirmed by the email provider.',
     href: '/replies',
     dedupeKey: `external-reply:${created.id}`,

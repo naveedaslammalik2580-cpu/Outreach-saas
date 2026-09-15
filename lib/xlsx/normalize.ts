@@ -27,6 +27,12 @@ const HEADER_ALIASES: Record<string, ImportField> = {
   workemail: 'email',
   e: 'email',
 
+  // full name
+  name: 'name',
+  fullname: 'name',
+  contactname: 'name',
+  leadname: 'name',
+
   // first name
   firstname: 'firstName',
   first: 'firstName',

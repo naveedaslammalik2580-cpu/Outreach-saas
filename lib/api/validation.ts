@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { Stage, CampaignStatus, WarmupStatus } from '@/lib/db/types'
 import { sanitiseString, stripHtml } from '@/lib/security/sanitiser'
+import { splitLeadName } from '@/lib/leads/name'
+import { templateNameFromSubject } from '@/lib/templates/name'
 
 export function sanitiseBody<T extends z.ZodTypeAny>(
   body: unknown,
@@ -21,41 +23,76 @@ const sanitisedText = () =>
     .optional()
     .transform((v) => (v !== undefined ? stripHtml(sanitiseString(v)) : v))
 
-export const createLeadSchema = z.object({
-  /**
-   * Required. Every operational record belongs to exactly one brand, and there
-   * is no default: the API refuses rather than guessing a business identity.
-   * Access to the named brand is checked in the handler before anything is
-   * written — a valid id here is a request, not permission.
-   */
-  brandId: z.string().min(1, 'Select a brand.'),
-  firstName: sanitisedString(),
-  lastName: sanitisedString(),
-  email: z.string().email(),
-  company: sanitisedString(),
-  phone: z.string().optional(),
-  linkedinUrl: z.string().url().optional(),
-  notes: sanitisedText(),
-  stage: z.nativeEnum(Stage).optional(),
-  country: z.string().optional(),
-  subscribers: z.number().int().nonnegative().nullable().optional(),
-  channelUrl: z.string().optional(),
-})
+/** An optional free-text field: sanitised and trimmed, '' when absent. */
+const optionalText = (max = 200) =>
+  z
+    .string()
+    .max(max)
+    .optional()
+    .nullable()
+    .transform((v) => (v ? sanitiseString(v).trim() : ''))
 
-export const updateLeadSchema = z.object({
-  brandId: z.never().optional(),
-  firstName: sanitisedString().optional(),
-  lastName: sanitisedString().optional(),
-  email: z.string().email().optional(),
-  company: sanitisedString().optional(),
-  phone: z.string().optional(),
-  linkedinUrl: z.string().url().optional(),
-  notes: sanitisedText(),
-  stage: z.nativeEnum(Stage).optional(),
-  country: z.string().optional(),
-  subscribers: z.number().int().nonnegative().nullable().optional(),
-  channelUrl: z.string().optional(),
-})
+/**
+ * Only `email` (and the brand) is required to create a lead.
+ *
+ * The name arrives either as one `name` field — what the form sends — or as the
+ * legacy `firstName` / `lastName` pair. `name` wins when present and is split
+ * into the two stored columns; a lead with no name is stored with empty strings.
+ * `company` and `phone` are optional. `name` never reaches the database layer.
+ */
+export const createLeadSchema = z
+  .object({
+    /**
+     * Required. Every operational record belongs to exactly one brand, and there
+     * is no default: the API refuses rather than guessing a business identity.
+     * Access to the named brand is checked in the handler before anything is
+     * written — a valid id here is a request, not permission.
+     */
+    brandId: z.string().min(1, 'Select a brand.'),
+    name: optionalText(),
+    firstName: optionalText(),
+    lastName: optionalText(),
+    email: z.string().trim().email('Enter a valid email address'),
+    company: optionalText(),
+    phone: z.string().max(50).optional().nullable().transform((v) => (v?.trim() ? v.trim() : undefined)),
+    linkedinUrl: z.string().url().optional(),
+    notes: sanitisedText(),
+    stage: z.nativeEnum(Stage).optional(),
+    country: z.string().optional(),
+    subscribers: z.number().int().nonnegative().nullable().optional(),
+    channelUrl: z.string().optional(),
+  })
+  .transform(({ name, ...rest }) => ({
+    ...rest,
+    ...(name ? splitLeadName(name) : {}),
+  }))
+
+export const updateLeadSchema = z
+  .object({
+    brandId: z.never().optional(),
+    // Present (even as '') means "set the name"; absent means "leave it alone".
+    name: z.string().max(200).optional().nullable(),
+    firstName: optionalText().optional(),
+    lastName: optionalText().optional(),
+    email: z.string().trim().email('Enter a valid email address').optional(),
+    company: z.string().max(200).optional().nullable().transform((v) => (v === undefined ? undefined : v ? sanitiseString(v).trim() : '')),
+    phone: z.string().max(50).optional().nullable().transform((v) => (v === undefined ? undefined : v?.trim() ? v.trim() : null)),
+    linkedinUrl: z.string().url().optional(),
+    notes: sanitisedText(),
+    stage: z.nativeEnum(Stage).optional(),
+    country: z.string().optional(),
+    subscribers: z.number().int().nonnegative().nullable().optional(),
+    channelUrl: z.string().optional(),
+  })
+  .transform(({ name, firstName, lastName, ...rest }) => ({
+    ...rest,
+    ...(name !== undefined
+      ? splitLeadName(name === null ? '' : sanitiseString(name))
+      : {
+          ...(firstName !== undefined ? { firstName } : {}),
+          ...(lastName !== undefined ? { lastName } : {}),
+        }),
+  }))
 
 export const createCampaignSchema = z.object({
   /**
@@ -135,34 +172,53 @@ export const updateSequenceSchema = z.object({
   body: z.string().min(1).transform((v) => sanitiseString(v)).optional(),
 })
 
-export const createTemplateSchema = z.object({
-  /**
-   * Required. Every operational record belongs to exactly one brand, and there
-   * is no default: the API refuses rather than guessing a business identity.
-   * Access to the named brand is checked in the handler before anything is
-   * written — a valid id here is a request, not permission.
-   */
-  brandId: z.string().min(1, 'Select a brand.'),
-  name: sanitisedString(),
-  subject: sanitisedString(),
-  body: z
-    .string()
-    .min(1)
-    .transform((v) => sanitiseString(v)),
-  variables: z.array(z.string()).default([]),
-})
+/**
+ * `subject` and `body` are required; `name` is optional and defaults to the
+ * subject, so a template can be saved straight from what the email says.
+ */
+export const createTemplateSchema = z
+  .object({
+    /**
+     * Required. Every operational record belongs to exactly one brand, and there
+     * is no default: the API refuses rather than guessing a business identity.
+     * Access to the named brand is checked in the handler before anything is
+     * written — a valid id here is a request, not permission.
+     */
+    brandId: z.string().min(1, 'Select a brand.'),
+    name: z.string().max(200).optional().nullable(),
+    subject: z.string().trim().min(1, 'Subject is required').transform((v) => sanitiseString(v)),
+    body: z
+      .string()
+      .trim()
+      .min(1, 'Body is required')
+      .transform((v) => sanitiseString(v)),
+    variables: z.array(z.string()).default([]),
+  })
+  .transform(({ name, ...rest }) => ({
+    ...rest,
+    name: name?.trim() ? sanitiseString(name.trim()) : templateNameFromSubject(rest.subject),
+  }))
 
-export const updateTemplateSchema = z.object({
-  brandId: z.never().optional(),
-  name: sanitisedString().optional(),
-  subject: sanitisedString().optional(),
-  body: z
-    .string()
-    .min(1)
-    .transform((v) => sanitiseString(v))
-    .optional(),
-  variables: z.array(z.string()).optional(),
-})
+export const updateTemplateSchema = z
+  .object({
+    brandId: z.never().optional(),
+    // Blank means "use the subject": the subject sent with this edit, or — when
+    // the edit does not change the subject — the stored name is left as it is.
+    name: z.string().max(200).optional().nullable(),
+    subject: z.string().trim().min(1, 'Subject is required').transform((v) => sanitiseString(v)).optional(),
+    body: z
+      .string()
+      .trim()
+      .min(1, 'Body is required')
+      .transform((v) => sanitiseString(v))
+      .optional(),
+    variables: z.array(z.string()).optional(),
+  })
+  .transform(({ name, ...rest }) => {
+    if (name?.trim()) return { ...rest, name: sanitiseString(name.trim()) }
+    if (name !== undefined && rest.subject) return { ...rest, name: templateNameFromSubject(rest.subject) }
+    return rest
+  })
 
 export const createSenderAccountSchema = z.object({
   /**

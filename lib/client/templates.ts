@@ -23,7 +23,8 @@ export interface CreateTemplateData {
    * "Select a brand." with nowhere in the UI to select one.
    */
   brandId: string
-  name: string
+  /** Optional. When blank the server names the template after its subject. */
+  name?: string
   subject: string
   body: string
   variables?: string[]

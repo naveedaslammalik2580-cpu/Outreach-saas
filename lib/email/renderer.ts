@@ -41,7 +41,7 @@ export function buildLeadVariables(lead: {
   return {
     firstName: lead.firstName,
     lastName: lead.lastName,
-    fullName: `${lead.firstName} ${lead.lastName}`,
+    fullName: `${lead.firstName} ${lead.lastName}`.trim(),
     email: lead.email,
     company: lead.company,
     phone: lead.phone ?? '',
