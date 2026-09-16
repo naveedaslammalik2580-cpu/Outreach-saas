@@ -12,6 +12,7 @@ import { apiRequest } from '@/lib/client/api'
 import { API_ROUTES } from '@/lib/api/routes'
 import { readItems } from '@/lib/client/shape'
 import { useAuth } from '@/lib/context/auth-context'
+import { STATUS_POLLING } from '@/lib/client/polling'
 
 type ActivityKind =
   | 'email_sent' | 'email_failed' | 'email_uncertain' | 'email_opened' | 'email_bounced' | 'reply_received' | 'event'
@@ -43,8 +44,10 @@ const styleFor = (kind: ActivityKind | undefined) =>
 
 export default function ActivityPage() {
   const { isAdmin } = useAuth()
-  const { data, isLoading, error } = useSWR('activity-feed', () =>
-    apiRequest<ActivityEntry[]>('GET', `${API_ROUTES.activity}?limit=50`),
+  const { data, isLoading, error } = useSWR(
+    'activity-feed',
+    () => apiRequest<ActivityEntry[]>('GET', `${API_ROUTES.activity}?limit=50`),
+    STATUS_POLLING,
   )
 
   // `readItems` accepts a bare array or an `{ items }` envelope, and returns []

@@ -32,15 +32,23 @@ import {
 /** Repository root, resolved from the compiled test's location. */
 const ROOT = path.resolve(__dirname, '..', '..', '..')
 
-/** Every `type: '...'` literal passed to the notification service in server code. */
+/**
+ * Every `type: '...'` literal passed to the notification service.
+ *
+ * Both `lib/server` and `lib/db` are scanned: `recordEmailOpen` raises
+ * EMAIL_OPENED from the database layer, which a server-only scan would miss —
+ * the very blind spot that let EMAIL_SENT reach production unrenderable.
+ */
 function typesEmittedByServer(): string[] {
-  const dir = path.join(ROOT, 'lib', 'server')
   const found = new Set<string>()
-  for (const file of fs.readdirSync(dir)) {
-    if (!file.endsWith('.ts')) continue
-    const source = fs.readFileSync(path.join(dir, file), 'utf8')
-    for (const match of source.matchAll(/\btype:\s*'([A-Z][A-Z0-9_]+)'/g)) {
-      found.add(match[1]!)
+  for (const dirName of [['lib', 'server'], ['lib', 'db']]) {
+    const dir = path.join(ROOT, ...dirName)
+    for (const file of fs.readdirSync(dir)) {
+      if (!file.endsWith('.ts')) continue
+      const source = fs.readFileSync(path.join(dir, file), 'utf8')
+      for (const match of source.matchAll(/\btype:\s*'([A-Z][A-Z0-9_]+)'/g)) {
+        found.add(match[1]!)
+      }
     }
   }
   return [...found].sort()

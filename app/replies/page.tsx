@@ -25,6 +25,7 @@ import { useAuth } from '@/lib/context/auth-context'
 import toast from 'react-hot-toast'
 import { getMembers, MEMBERS_KEY } from '@/lib/client/workspace'
 import { leadDisplayName } from '@/lib/leads/name'
+import { STATUS_POLLING } from '@/lib/client/polling'
 
 type Tab = 'attention' | 'handled' | 'unmatched'
 
@@ -52,6 +53,7 @@ export default function RepliesPage() {
   const { data, isLoading, error, mutate } = useSWR(
     user && activeTab !== 'unmatched' ? ['replies', user.id, page, ownerId, handled] : null,
     () => listReplies(page, isAdmin ? ownerId : '', handled),
+    STATUS_POLLING,
   )
 
   const loadError = error || data?.error

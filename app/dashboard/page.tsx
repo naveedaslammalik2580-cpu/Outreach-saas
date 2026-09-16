@@ -12,6 +12,7 @@ import { OnboardingChecklist, type OnboardingStep } from '@/components/dashboard
 import { apiRequest } from '@/lib/client/api'
 import { API_ROUTES } from '@/lib/api/routes'
 import type { UserMetrics, AdminMetrics } from '@/lib/db/types'
+import { STATUS_POLLING } from '@/lib/client/polling'
 
 // Stage colors — brand-aware but semantically distinct
 const STAGE_COLORS: Record<string, string> = {
@@ -121,7 +122,7 @@ export default function DashboardPage() {
   const { data: metricsData, error: metricsError, isLoading } = useSWR(
     ['metrics', isAdmin ? 'admin' : 'member'],
     () => (isAdmin ? getAdminMetrics() : getUserMetrics()),
-    { refreshInterval: 60000 },
+    STATUS_POLLING,
   )
   const adminData = isAdmin ? (metricsData as { data?: AdminMetrics | null } | undefined) : undefined
 

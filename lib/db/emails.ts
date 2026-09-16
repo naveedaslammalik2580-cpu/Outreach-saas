@@ -2,6 +2,8 @@ import { prisma } from './client'
 import type { Actor } from '@/lib/server/authz'
 import { principalBrandAccessWithin } from '@/lib/server/brandAccess'
 import { normalizeProviderMessageId } from '@/lib/email/messageId'
+import { leadDisplayName } from '@/lib/leads/name'
+import { notifyUser } from '@/lib/server/notifications'
 import type { CreateEmailLogInput } from './types'
 
 export async function getEmailLogById(id: string) {
@@ -172,18 +174,96 @@ export async function recordEmailOpen(
   where: { id: string } | { providerMessageId: string } | { rfcMessageId: string },
   at: Date = new Date(),
 ): Promise<boolean> {
-  return prisma.$transaction(async (tx) => {
+  const opened = await prisma.$transaction(async (tx) => {
     const first = await tx.emailLog.updateMany({ where: { ...where, openedAt: null }, data: { openedAt: at } })
-    if (first.count === 0) return false
+    if (first.count === 0) return null
 
     await tx.emailLog.updateMany({ where: { ...where, status: 'SENT' }, data: { status: 'OPENED' } })
 
-    const log = await tx.emailLog.findFirst({ where, select: { campaignId: true } })
+    const log = await tx.emailLog.findFirst({ where, select: {
+      id: true, subject: true, campaignId: true, leadId: true,
+      workspaceId: true, brandId: true, ownerId: true, sentById: true,
+    } })
     if (log?.campaignId) {
       await tx.campaign.update({ where: { id: log.campaignId }, data: { opened: { increment: 1 } } })
     }
-    return true
+    return log
   })
+
+  if (!opened) return false
+  // Outside the transaction on purpose: telling someone about the open must
+  // never roll back the record of it, and must never hold the row lock while a
+  // second write happens.
+  await notifyOwnerOfOpen(opened, at)
+  return true
+}
+
+/**
+ * Tells whoever sent the message that it was read.
+ *
+ * Only ever fired from the first open (see above), so a campaign produces one
+ * notification per recipient rather than one per image load. The dedupe key is
+ * the email itself, so a pixel and a provider webhook reporting the same open
+ * cannot produce two.
+ *
+ * Failures here are swallowed: the open is already recorded, and the tracking
+ * pixel must still return an image.
+ */
+async function notifyOwnerOfOpen(
+  log: {
+    id: string
+    subject: string
+    leadId: string | null
+    workspaceId: string | null
+    brandId: string | null
+    ownerId: string | null
+    sentById: string | null
+  },
+  at: Date,
+): Promise<void> {
+  const userId = log.ownerId ?? log.sentById
+  // Legacy rows predate the workspace and owner columns; there is nobody to
+  // notify, and the open itself is already recorded.
+  if (!userId || !log.workspaceId) return
+  const workspaceId = log.workspaceId
+
+  try {
+    const [lead, workspace] = await Promise.all([
+      log.leadId
+        ? prisma.lead.findUnique({ where: { id: log.leadId }, select: { firstName: true, lastName: true, email: true } })
+        : null,
+      prisma.workspace.findUnique({ where: { id: workspaceId }, select: { timezone: true } }),
+    ])
+
+    const who = lead ? leadDisplayName(lead) : 'A lead'
+    await notifyUser({
+      workspaceId,
+      brandId: log.brandId,
+      userId,
+      type: 'EMAIL_OPENED',
+      severity: 'SUCCESS',
+      title: `${who} opened your email`,
+      message: `"${log.subject}" was opened at ${formatOpenedAt(at, workspace?.timezone)}.`,
+      href: log.leadId ? `/leads/${log.leadId}` : null,
+      // One per email, whichever signal reported the open first.
+      dedupeKey: `email_opened:${log.id}`,
+    })
+  } catch (error) {
+    console.error('[emails:notifyOwnerOfOpen]', error instanceof Error ? error.message : error)
+  }
+}
+
+/** The open time in the workspace's own timezone, e.g. "16 Sep, 14:05". */
+function formatOpenedAt(at: Date, timezone: string | undefined): string {
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+      timeZone: timezone || 'UTC',
+    }).format(at)
+  } catch {
+    // An unrecognised stored timezone must not cost us the notification.
+    return at.toISOString()
+  }
 }
 
 export async function markEmailOpened(id: string) {

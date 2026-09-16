@@ -13,6 +13,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { useAuth } from '@/lib/context/auth-context'
 import { listEmails } from '@/lib/client/emails'
 import { getMembers, MEMBERS_KEY } from '@/lib/client/workspace'
+import { STATUS_POLLING } from '@/lib/client/polling'
 
 const COLUMNS: Column<Record<string, unknown>>[] = [
   { key: 'sentBy', header: 'Sent by' },
@@ -47,6 +48,7 @@ export default function EmailsPage() {
   const { data, error, isLoading } = useSWR(
     isAdmin ? ['admin-emails', userFilter] : null,
     () => listEmails(200, undefined, userFilter || undefined),
+    STATUS_POLLING,
   )
 
   if (loading) return null

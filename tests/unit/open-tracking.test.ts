@@ -212,6 +212,50 @@ test('an open after a reply, click, bounce or failure records openedAt without c
   }
 })
 
+// ── the notification ────────────────────────────────────────────────────────
+
+const notifications = (h: Harness) => h.prisma.notification.rows
+
+test('the first open notifies the owner, naming the lead and the subject', async () => {
+  const h = createHarness()
+  await seedSent(h, { subject: 'Quick question' })
+
+  await hit(h, openTrackingToken(MID)!)
+
+  assert.equal(notifications(h).length, 1)
+  const note = notifications(h)[0]!
+  assert.equal(note['userId'], 'owner1', 'it goes to whoever the outreach belongs to')
+  assert.equal(note['type'], 'EMAIL_OPENED')
+  assert.equal(note['workspaceId'], 'ws1')
+  assert.equal(note['href'], '/leads/lead1')
+  assert.match(String(note['title']), /Lea Dee/, 'names the lead')
+  assert.match(String(note['message']), /Quick question/, 'names the subject')
+  assert.match(String(note['message']), /opened at .+\d\d:\d\d/, 'says when it was opened')
+  assert.equal(note['dedupeKey'], 'email_opened:log1')
+})
+
+test('repeat opens, and a webhook after the pixel, do not notify again', async () => {
+  const h = createHarness()
+  await seedSent(h)
+  const emails = h.load<typeof import('@/lib/db/emails')>('lib/db/emails.js')
+
+  await hit(h, openTrackingToken(MID)!)
+  await hit(h, openTrackingToken(MID)!)
+  await emails.markEmailOpenedByProviderMessageId('prov-1')
+
+  assert.equal(notifications(h).length, 1)
+})
+
+test('an open on an email with no owner records the open and skips the notification', async () => {
+  const h = createHarness()
+  await seedSent(h, { ownerId: null, sentById: null })
+
+  await hit(h, openTrackingToken(MID)!)
+
+  assert.ok(row(h)['openedAt'] instanceof Date, 'the open is still recorded')
+  assert.equal(notifications(h).length, 0)
+})
+
 test('pixel and provider webhook for the same email count one open', async () => {
   const h = createHarness()
   await seedSent(h)

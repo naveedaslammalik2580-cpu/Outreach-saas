@@ -21,6 +21,7 @@ import { listEmails } from '@/lib/client/emails'
 import { leadDisplayName } from '@/lib/leads/name'
 import { LeadReplyPanel } from '@/components/leads/LeadReplyPanel'
 import toast from 'react-hot-toast'
+import { STATUS_POLLING } from '@/lib/client/polling'
 
 const STAGES = ['NEW', 'CONTACTED', 'REPLIED', 'MEETING', 'CLOSED']
 
@@ -49,9 +50,11 @@ export default function LeadDetailPage() {
   const [updatingStage, setUpdatingStage] = useState(false)
   const [unsubscribing, setUnsubscribing] = useState(false)
 
+  // Polled: a reply, open or bounce can land while this page is open.
   const { data: leadData, isLoading, mutate } = useSWR(
     `lead-${id}`,
     () => getLead(id),
+    STATUS_POLLING,
   )
 
   // The send dialog opens with its senders and templates already loaded.
@@ -60,6 +63,7 @@ export default function LeadDetailPage() {
   const { data: emailsData } = useSWR(
     `lead-emails-${id}`,
     () => listEmails(50, id),
+    STATUS_POLLING,
   )
 
   const lead = leadData?.data

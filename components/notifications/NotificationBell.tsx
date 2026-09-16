@@ -20,6 +20,7 @@ import {
   markNotificationRead,
 } from '@/lib/client/notifications'
 import { NotificationList } from './NotificationList'
+import { STATUS_POLLING } from '@/lib/client/polling'
 
 const PANEL_LIMIT = 8
 
@@ -30,9 +31,12 @@ export function NotificationBell() {
   const [marking, setMarking] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
 
+  // Polled, so the unread badge picks up notifications raised by things that
+  // happen outside the browser — an open, a reply, a bounce.
   const { data: countRes, mutate: mutateCount } = useSWR(
     user ? ['notifications-unread', user.id] : null,
     getUnreadCount,
+    STATUS_POLLING,
   )
   const unread = countRes?.data?.count ?? 0
 
@@ -40,8 +44,11 @@ export function NotificationBell() {
     data: listRes,
     isLoading,
     mutate: mutateList,
-  } = useSWR(user && open ? ['notifications-panel', user.id] : null, () =>
-    listNotifications({ limit: PANEL_LIMIT }),
+  } = useSWR(
+    // Only while the panel is open: a closed panel has nothing to show.
+    user && open ? ['notifications-panel', user.id] : null,
+    () => listNotifications({ limit: PANEL_LIMIT }),
+    STATUS_POLLING,
   )
 
   const notifications = listRes?.data?.items ?? []

@@ -379,6 +379,9 @@ export const NOTIFICATION_TYPES = [
   'BATCH_PAUSED',
   'SENDER_WARMUP',
   'LEAD_REPLIED',
+  // Raised on the first recorded open of a message (lib/db/emails.ts), whether
+  // the tracking pixel or a provider webhook reported it.
+  'EMAIL_OPENED',
 ] as const
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number]
@@ -395,6 +398,7 @@ export interface NotificationTypeMeta {
 
 export const NOTIFICATION_TYPE_META: Record<NotificationType, NotificationTypeMeta> = {
   EMAIL_SENT: { label: 'Email sent', severity: 'SUCCESS', icon: '📤' },
+  EMAIL_OPENED: { label: 'Email opened', severity: 'SUCCESS', icon: '👀' },
   BATCH_PAUSED: { label: 'Batch paused', severity: 'WARNING', icon: '⏸' },
   SENDER_WARMUP: { label: 'Sender warm-up', severity: 'INFO', icon: '🌡' },
   LEAD_REPLIED: { label: 'Lead replied', severity: 'SUCCESS', icon: '💬' },
