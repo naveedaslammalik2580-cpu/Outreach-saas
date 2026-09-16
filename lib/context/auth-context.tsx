@@ -73,6 +73,49 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     })
   }, [])
 
+  /**
+   * Re-reads the identity when the tab is looked at again.
+   *
+   * The bootstrap above runs once per mount, so a tab left open kept rendering
+   * whatever was true when it loaded: a role changed from USER to ADMIN showed
+   * the old menu until a reload, and a sign-out in another tab left this one
+   * looking signed in until something happened to call the API. Both are
+   * already enforced on the server — every route re-reads the row — so this
+   * only brings the interface back in step with it.
+   *
+   * Cheap and quiet: one request, only when the tab becomes visible again, and
+   * never while it is in the background. The signed-out case hands over to the
+   * API client's own redirect rather than routing from here.
+   */
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+
+    const recheck = () => {
+      if (document.visibilityState !== 'visible') return
+      const version = authVersion.current
+      void getMe().then(({ user: u }) => {
+        // A login, logout or role switch started after this call must win.
+        if (authVersion.current !== version) return
+        setUser((previous) => {
+          if (previous === null && u === null) return previous
+          if (previous && u && previous.id === u.id && previous.role === u.role &&
+              previous.name === u.name && previous.emailVerified === u.emailVerified) {
+            return previous // nothing changed: no re-render
+          }
+          if (previous && !u) clearCachedData() // signed out elsewhere
+          return u
+        })
+      })
+    }
+
+    document.addEventListener('visibilitychange', recheck)
+    window.addEventListener('focus', recheck)
+    return () => {
+      document.removeEventListener('visibilitychange', recheck)
+      window.removeEventListener('focus', recheck)
+    }
+  }, [clearCachedData])
+
   const login = useCallback(async (email: string, password: string): Promise<string | null> => {
     authVersion.current += 1
     clearCachedData()

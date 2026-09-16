@@ -57,15 +57,28 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next()
   }
 
-  // /login: a signed-in user has nothing to do there, so go to the dashboard.
-  if (pathname === '/login') {
+  // /login and /register: someone already signed in has nothing to do on
+  // either, so they go to the dashboard before any form is rendered.
+  //
+  // Two faults are fixed here. `/register` was not matched at all, so a signed-in
+  // visitor was served the registration form. And `/login` redirected only on a
+  // *valid access token* — which is the minority state, since that token lives
+  // fifteen minutes while the session lives seven days. Anyone returning to
+  // /login after a quarter of an hour was shown the login form, typed their
+  // password, and never learned they had been signed in the whole time. The
+  // renewable refresh token is the real test of "signed in", and it is the same
+  // one the protected branch below already trusts.
+  if (pathname === '/login' || pathname === '/register') {
     if (token) {
       try {
         await jwtVerify(token, secret)
         return NextResponse.redirect(new URL('/dashboard', request.url))
       } catch {
-        // Invalid token — serve the page normally; cookies will be cleared on next protected route visit
+        // Expired or invalid — fall through to the refresh check.
       }
+    }
+    if (await hasRenewableSession(request)) {
+      return NextResponse.redirect(new URL('/dashboard', request.url))
     }
     return NextResponse.next()
   }
@@ -110,6 +123,9 @@ export const config = {
   matcher: [
     '/',
     '/login',
+    // Matched so a signed-in visitor is redirected at the edge rather than
+    // being shown a registration form they cannot use.
+    '/register',
     '/dashboard/:path*',
     '/leads/:path*',
     '/campaigns/:path*',

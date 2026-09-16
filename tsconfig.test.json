@@ -12,6 +12,6 @@
     "noUnusedParameters": false,
     "types": ["node"]
   },
-  "include": ["lib/**/*.ts", "tests/unit/**/*.ts", "tests/fixtures/**/*.ts"],
+  "include": ["lib/**/*.ts", "middleware.ts", "middleware/**/*.ts", "tests/unit/**/*.ts", "tests/fixtures/**/*.ts"],
   "exclude": ["node_modules", ".next", "prisma/seed.ts"]
 }
