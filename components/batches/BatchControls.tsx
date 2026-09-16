@@ -12,6 +12,7 @@ import useSWR from 'swr'
 import toast from 'react-hot-toast'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { senderLabel } from '@/lib/senders/name'
 import {
   cancelBatch,
   changeBatchSender,
@@ -160,7 +161,7 @@ export function BatchControls({
                 <option value="">— Select a sender —</option>
                 {available.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.name} ({s.email})
+                    {senderLabel(s)}
                   </option>
                 ))}
               </select>

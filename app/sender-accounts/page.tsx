@@ -50,8 +50,12 @@ interface AccountForm {
 
 const emptyForm: AccountForm = { brandId: '', email: '', name: '', dailyLimit: '50' }
 
+// The display name is optional: with none, the message goes out from the bare
+// address rather than "" <address>.
+const OPTIONAL_FIELDS = new Set(['name'])
+
 function validateField(name: string, value: string): string {
-  if (!value.trim()) return 'Required'
+  if (!value.trim()) return OPTIONAL_FIELDS.has(name) ? '' : 'Required'
   if (name === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return 'Invalid email address'
   return ''
 }
@@ -107,7 +111,7 @@ export default function SenderAccountsPage() {
 
   const handleSave = async () => {
     const newErrors: Record<string, string> = {}
-    ;(['email', 'name'] as const).forEach((f) => {
+    ;(['email'] as const).forEach((f) => {
       const err = validateField(f, form[f])
       if (err) newErrors[f] = err
     })
@@ -125,7 +129,7 @@ export default function SenderAccountsPage() {
       : await createSenderAccount({ brandId: form.brandId, email: form.email, name: form.name, dailyLimit })
     setSaving(false)
     if (err) { toast.error(err); return }
-    toast.success(editingId ? 'Sender account updated' : `Sender account "${form.name}" added`)
+    toast.success(editingId ? 'Sender account updated' : `Sender account "${form.name.trim() || form.email}" added`)
     setModalOpen(false)
     setForm(emptyForm)
     setFieldErrors({})
@@ -170,7 +174,9 @@ export default function SenderAccountsPage() {
     return {
       id: a.id,
       email: <span className="text-accent font-mono text-xs">{a.email}</span>,
-      name: <span className="font-semibold text-ink">{a.name}</span>,
+      name: a.name?.trim()
+        ? <span className="font-semibold text-ink">{a.name}</span>
+        : <span className="text-muted">—</span>,
       warmup: warmupBadge(a.warmupStatus),
       progress: (
         <div className="min-w-[120px]">
@@ -277,7 +283,7 @@ export default function SenderAccountsPage() {
             error={fieldErrors.brandId}
             disabled={Boolean(editingId)}
           />
-          <Input label="Display Name" required {...field('name')} />
+          <Input label="Display Name" placeholder="Optional — sends from the address alone" {...field('name')} />
           <Input label="Sender Email" type="email" required disabled={Boolean(editingId)} {...field('email')} />
           <Input label="Daily Limit" type="number" min={1} max={1000} {...field('dailyLimit')} />
           <p className="text-xs text-muted leading-relaxed">

@@ -3,6 +3,7 @@ import {
   isEmailDeliveryEnabled,
 } from '@/lib/safety/controls'
 import { formatMessageIdHeader } from '@/lib/email/messageId'
+import { parseFromHeader } from '@/lib/email/fromAddress'
 import { isAmbiguousProviderError } from '@/lib/email/providerAmbiguity'
 
 export interface ProviderSendOptions {
@@ -62,9 +63,10 @@ export async function sendViaBrevo(opts: ProviderSendOptions): Promise<ProviderS
     // Parse "Display Name <email>" format
     const messageIdHeader = formatMessageIdHeader(opts.rfcMessageId ?? '')
 
-    const fromMatch = opts.from.match(/^"?([^"<]+)"?\s*<([^>]+)>$/)
-    const senderName = fromMatch ? fromMatch[1].trim() : opts.from
-    const senderEmail = fromMatch ? fromMatch[2].trim() : opts.from
+    // A sender with no display name is sent with no `name` field at all. It
+    // used to fall back to the whole From header, so an address-only sender
+    // went out as `amir@… <amir@…>`.
+    const { name: senderName, email: senderEmail } = parseFromHeader(opts.from)
 
     const response = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
@@ -74,7 +76,7 @@ export async function sendViaBrevo(opts: ProviderSendOptions): Promise<ProviderS
         Accept: 'application/json',
       },
       body: JSON.stringify({
-        sender: { name: senderName, email: senderEmail },
+        sender: senderName ? { name: senderName, email: senderEmail } : { email: senderEmail },
         to: [{ email: opts.to }],
         subject: opts.subject,
         htmlContent: opts.html,

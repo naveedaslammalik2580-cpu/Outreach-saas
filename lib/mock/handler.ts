@@ -1012,7 +1012,9 @@ function handleSenderAccounts(method: string, path: string, params: URLSearchPar
 
   if (path === '/api/sender-accounts' && method === 'POST') {
     if (wantsServerError(rec)) return fail('Internal server error', 500)
-    const err = missing(rec, ['email', 'name'])
+    // The display name is optional here too: without one the sender goes out
+    // as the bare address.
+    const err = missing(rec, ['email'])
     if (err) return fail(err, 400)
     const email = str(rec, 'email') as string
     if (!EMAIL_RE.test(email)) return fail('Enter a valid email address', 400)
@@ -1024,7 +1026,7 @@ function handleSenderAccounts(method: string, path: string, params: URLSearchPar
       brandId: str(rec, 'brandId'),
       id: nextId('snd'),
       email,
-      name: str(rec, 'name') as string,
+      name: (str(rec, 'name') as string | undefined) ?? '',
       dailyLimit: num(rec, 'dailyLimit') ?? 50,
       dailySent: 0,
       isActive: true,

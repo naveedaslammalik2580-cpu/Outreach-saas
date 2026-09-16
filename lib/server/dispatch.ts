@@ -27,6 +27,7 @@ import { renderTemplate, buildLeadVariables } from '@/lib/email/renderer'
 import { normalizeProviderMessageId, generateRfcMessageId } from '@/lib/email/messageId'
 import { generateReplyToken, inboundReplyAddressForToken } from '@/lib/email/replyAddress'
 import { openPixelHtml } from '@/lib/email/openTracking'
+import { formatFromHeader } from '@/lib/email/fromAddress'
 import { leadDisplayName } from '@/lib/leads/name'
 import { notifyUser, notifyOwnerAndAdmins } from './notifications'
 import {
@@ -217,12 +218,16 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   // ── 3. render and hand to the provider, with no transaction open ────────
   const variables = {
     ...buildLeadVariables(lead),
-    senderName: sender.name,
+    // `{{senderName}}` falls back to the address, so a template that signs off
+    // with it never renders a blank.
+    senderName: sender.name?.trim() || sender.email,
     senderEmail: sender.email,
   }
   const renderedSubject = renderTemplate(input.subject, variables)
   const renderedBody = renderTemplate(input.body, variables)
-  const fromHeader = `"${sender.name}" <${sender.email}>`
+  // The display name is optional; without one the message goes out from the
+  // bare address rather than an empty quoted name.
+  const fromHeader = formatFromHeader(sender.name, sender.email)
 
   const unsubscribeToken = crypto.randomBytes(32).toString('hex')
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'

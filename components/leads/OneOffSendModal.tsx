@@ -21,6 +21,7 @@ import type { Template } from '@/lib/client/templates'
 import { renderEmailTemplate } from '@/lib/email/renderTemplate'
 import { useAuth } from '@/lib/context/auth-context'
 import { joinLeadName, leadDisplayName } from '@/lib/leads/name'
+import { senderLabel } from '@/lib/senders/name'
 import toast from 'react-hot-toast'
 
 interface Props {
@@ -267,7 +268,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
                 onChange={(e) => setSenderAccountId(e.target.value)}
               >
                 {eligible.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name} — {s.email}</option>
+                  <option key={s.id} value={s.id}>{senderLabel(s)}</option>
                 ))}
               </select>
             </div>

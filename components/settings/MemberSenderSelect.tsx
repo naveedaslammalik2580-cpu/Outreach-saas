@@ -11,6 +11,7 @@ import { useState } from 'react'
 import toast from 'react-hot-toast'
 import { setMemberSender } from '@/lib/client/workspace'
 import type { SenderAccount } from '@/lib/client/senderAccounts'
+import { senderLabel } from '@/lib/senders/name'
 
 const SELECT_STYLE: React.CSSProperties = {
   background: 'rgb(var(--color-bg2))',
@@ -68,7 +69,7 @@ export function MemberSenderSelect({
       <option value="">— No sender assigned —</option>
       {senders.map((s) => (
         <option key={s.id} value={s.id}>
-          {s.name} ({s.email}){s.isActive ? '' : ' — inactive'}
+          {senderLabel(s)}{s.isActive ? '' : ' — inactive'}
         </option>
       ))}
     </select>

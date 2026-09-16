@@ -229,13 +229,23 @@ export const createSenderAccountSchema = z.object({
    */
   brandId: z.string().min(1, 'Select a brand.'),
   email: z.string().email(),
-  name: sanitisedString(),
+  /**
+   * Optional. A sender may go out as the bare address; an omitted or blank name
+   * is stored as '' and `formatFromHeader` then leaves the display name off the
+   * From header entirely.
+   */
+  name: optionalText(120),
   dailyLimit: z.number().int().positive().optional(),
 })
 
 export const updateSenderAccountSchema = z.object({
   brandId: z.never().optional(),
-  name: sanitisedString().optional(),
+  /**
+   * Present — even as '' — means "set the display name", so an existing one can
+   * be cleared and the sender goes out as the bare address. Absent leaves it
+   * alone; `optionalText` would turn an untouched field into ''.
+   */
+  name: z.string().max(120).optional().transform((v) => (v === undefined ? undefined : sanitiseString(v).trim())),
   dailyLimit: z.number().int().positive().optional(),
   isActive: z.boolean().optional(),
   warmupStatus: z.nativeEnum(WarmupStatus).optional(),
