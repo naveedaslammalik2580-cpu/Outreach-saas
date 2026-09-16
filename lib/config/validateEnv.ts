@@ -63,6 +63,18 @@ export function validateEnv(): void {
     missing.push('BREVO_WEBHOOK_SECRET (BREVO_API_KEY is set but webhook secret is missing)')
   }
 
+  // Set, but set to Resend's shared sandbox sender — the value .env.example
+  // ships with. It passes the presence check above and then delivers only to
+  // the address that owns the Resend account: every password reset and
+  // verification mail to anyone else is accepted by us and dropped by Resend.
+  if (process.env.RESEND_FROM_EMAIL?.trim().toLowerCase().endsWith('@resend.dev')) {
+    console.warn(
+      '[validateEnv] RESEND_FROM_EMAIL is a resend.dev sandbox address. Resend delivers ' +
+        'from it only to the Resend account owner, so password reset, verification and ' +
+        'welcome email will not reach anyone else. Use an address on a verified domain.',
+    )
+  }
+
   if (missing.length === 0) return
 
   const msg =

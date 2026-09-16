@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db/client'
 import { consumeRateLimit } from '@/lib/security/rate-limiter'
 import { applySecurityHeaders } from '@/lib/security/headers'
 import { sendPasswordResetEmail } from '@/lib/email/transactional'
+import { appBaseUrl } from '@/lib/config/appUrl'
 import { getClientIp } from '@/lib/utils/request'
 import crypto from 'crypto'
 
@@ -44,15 +45,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       data: { resetToken: token, resetTokenExpiry: expiry },
     })
 
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'
-    const resetUrl = `/reset-password?token=${token}`
-    const fullResetUrl = appUrl + resetUrl
+    // `appBaseUrl` warns when NEXT_PUBLIC_APP_URL is unset, rather than mailing
+    // a localhost link that works nowhere but the server.
+    const fullResetUrl = `${appBaseUrl()}/reset-password?token=${token}`
 
+    // The answer to the browser is the same either way — revealing a failure
+    // here would reveal that the address exists — so a failure that is only
+    // visible in the log must be unmistakable when someone reads it.
     try {
-      await sendPasswordResetEmail({ to: user.email, resetUrl: fullResetUrl, name: user.name })
+      const sent = await sendPasswordResetEmail({ to: user.email, resetUrl: fullResetUrl, name: user.name })
+      if (!sent) {
+        // M-04: never log the reset URL or the address — the URL is a valid
+        // credential. The transactional module has already logged the reason.
+        console.error('[auth:forgot-password] reset email was NOT delivered; see [transactional:send] above')
+      }
     } catch (emailErr) {
-      // M-04: never log the full reset URL — it is a valid credential.
-      // If email delivery fails, the user must re-submit the form.
       console.error('[auth:forgot-password] email delivery failed:', emailErr)
     }
 

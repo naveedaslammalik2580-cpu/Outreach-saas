@@ -22,6 +22,29 @@ export function isEmailDeliveryEnabled(): boolean {
   return isExplicitlyEnabled('EMAIL_DELIVERY_ENABLED')
 }
 
+/**
+ * Account email — password reset, address verification, welcome — is **not**
+ * governed by `EMAIL_DELIVERY_ENABLED`.
+ *
+ * That control exists to stop *outreach*: mail this product sends on a user's
+ * behalf to their leads. Account email is different in kind. It is transactional
+ * mail to someone who has just asked for it, and withholding it locks that
+ * person out of their own account — which is exactly what happened: a password
+ * reset silently sent nothing, because `getResend()` in the transactional module
+ * asserted the outreach control and threw, and the caller swallowed the error to
+ * avoid revealing whether an address exists.
+ *
+ * It still has a kill switch, but an opt-out one: set
+ * `TRANSACTIONAL_EMAIL_ENABLED=false` to suppress account email deliberately.
+ * Anything else — including unset — sends.
+ */
+export function isTransactionalEmailEnabled(): boolean {
+  return process.env['TRANSACTIONAL_EMAIL_ENABLED'] !== 'false'
+}
+
+export const TRANSACTIONAL_EMAIL_DISABLED_MESSAGE =
+  'Account email is disabled by TRANSACTIONAL_EMAIL_ENABLED=false'
+
 export function isBackgroundJobsEnabled(): boolean {
   return isExplicitlyEnabled('BACKGROUND_JOBS_ENABLED')
 }

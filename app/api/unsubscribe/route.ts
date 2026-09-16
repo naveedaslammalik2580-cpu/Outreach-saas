@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/client'
 import { unsubscribeLead } from '@/lib/db/leads'
+import { appBaseUrl } from '@/lib/config/appUrl'
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const { searchParams } = new URL(request.url)
   const token = searchParams.get('token')
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'
+  const appUrl = appBaseUrl()
 
   if (!token) {
     return NextResponse.redirect(new URL('/unsubscribed?error=invalid', appUrl))

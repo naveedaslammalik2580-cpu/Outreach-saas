@@ -1,12 +1,55 @@
+/**
+ * Account email: password reset, address verification, welcome.
+ *
+ * Deliberately separate from outreach. It is not gated by
+ * `EMAIL_DELIVERY_ENABLED` — see `isTransactionalEmailEnabled` for why — it
+ * carries no tracking pixel, and it never goes through the outreach quota or
+ * suppression rules. It does share Resend's allowance, so accepted messages are
+ * still counted.
+ *
+ * Every failure here is reported in the log with the reason. The callers answer
+ * the browser identically whether or not the mail went out, so the log is the
+ * only place a broken configuration can show itself.
+ */
 import { Resend } from 'resend'
 import { escapeHtml } from '@/lib/security/sanitiser'
-import { assertEmailDeliveryEnabled } from '@/lib/safety/controls'
+import {
+  TRANSACTIONAL_EMAIL_DISABLED_MESSAGE,
+  isTransactionalEmailEnabled,
+} from '@/lib/safety/controls'
+import { appBaseUrl } from '@/lib/config/appUrl'
 import { recordProviderUsage } from './sendEmail'
 
-const FROM = () => process.env.RESEND_FROM_EMAIL ?? 'onboarding@resend.dev'
+/** Resend's shared sandbox address, usable without verifying a domain. */
+const RESEND_SANDBOX_FROM = 'onboarding@resend.dev'
+
+let warnedAboutFrom = false
+
+/**
+ * The From address for account email.
+ *
+ * The fallback is Resend's sandbox sender, which **only delivers to the Resend
+ * account owner's own address** — every other recipient is rejected. That is a
+ * silent dead end for a password reset, so an unset `RESEND_FROM_EMAIL` is
+ * called out in the log rather than quietly assumed to be fine.
+ */
+function fromAddress(): string {
+  const configured = process.env.RESEND_FROM_EMAIL?.trim()
+  if (configured) return configured
+
+  if (!warnedAboutFrom) {
+    warnedAboutFrom = true
+    console.warn(
+      `[transactional] RESEND_FROM_EMAIL is not set — falling back to ${RESEND_SANDBOX_FROM}, ` +
+        'which Resend delivers only to the address that owns the Resend account. ' +
+        'Set it to an address on a domain verified in Resend.',
+    )
+  }
+  return RESEND_SANDBOX_FROM
+}
 
 function getResend(): Resend {
-  assertEmailDeliveryEnabled()
+  if (!isTransactionalEmailEnabled()) throw new Error(TRANSACTIONAL_EMAIL_DISABLED_MESSAGE)
   const key = process.env.RESEND_API_KEY
   if (!key) throw new Error('RESEND_API_KEY is not configured')
   return new Resend(key)
@@ -21,13 +64,29 @@ function getResend(): Resend {
  * is logged and not counted; it does not throw, matching the previous behaviour
  * where the SDK's error result was ignored by callers.
  */
-async function sendAndCount(payload: Parameters<Resend['emails']['send']>[0]): Promise<void> {
-  const { error } = await getResend().emails.send(payload)
-  if (error) {
-    console.error('[transactional:send]', error.name, error.message)
-    return
+async function sendAndCount(payload: Parameters<Resend['emails']['send']>[0]): Promise<boolean> {
+  let resend: Resend
+  try {
+    resend = getResend()
+  } catch (error) {
+    // Configuration, not a delivery failure: no key, or account email switched
+    // off. Previously this threw out of the function and the auth routes logged
+    // it as a generic "email delivery failed", which said nothing about why.
+    console.error('[transactional:send] not configured:', error instanceof Error ? error.message : error)
+    return false
   }
+
+  const { error } = await resend.emails.send(payload)
+  if (error) {
+    // Name and message only — never the recipient, the body or the key. The
+    // From address is our own configuration and is what usually explains a
+    // rejection (an unverified domain, or the sandbox sender).
+    console.error(`[transactional:send] rejected by Resend (from ${payload.from}):`, error.name, error.message)
+    return false
+  }
+
   await recordProviderUsage('resend')
+  return true
 }
 
 function emailWrapper(content: string): string {
@@ -74,7 +133,7 @@ export async function sendPasswordResetEmail({
   to: string
   resetUrl: string
   name: string
-}): Promise<void> {
+}): Promise<boolean> {
   const safeName = escapeHtml(name)
   const html = emailWrapper(`
     <h2 style="margin:0 0 8px;font-size:20px;color:#1a1a2e;">Reset your password</h2>
@@ -91,8 +150,8 @@ export async function sendPasswordResetEmail({
 
   const text = `Hi ${name},\n\nReset your Outreach password by visiting:\n${resetUrl}\n\nThis link expires in 1 hour.\n\nIf you didn't request this, ignore this email.`
 
-  await sendAndCount({
-    from: `Outreach <${FROM()}>`,
+  return sendAndCount({
+    from: `Outreach <${fromAddress()}>`,
     to,
     subject: 'Reset your Outreach password',
     html,
@@ -108,7 +167,7 @@ export async function sendVerificationEmail({
   to: string
   verifyUrl: string
   name: string
-}): Promise<void> {
+}): Promise<boolean> {
   const safeName = escapeHtml(name)
   const html = emailWrapper(`
     <h2 style="margin:0 0 8px;font-size:20px;color:#1a1a2e;">Verify your email</h2>
@@ -124,8 +183,8 @@ export async function sendVerificationEmail({
 
   const text = `Hi ${name}, welcome to Outreach!\n\nVerify your email by visiting:\n${verifyUrl}\n\nThis link expires in 24 hours.`
 
-  await sendAndCount({
-    from: `Outreach <${FROM()}>`,
+  return sendAndCount({
+    from: `Outreach <${fromAddress()}>`,
     to,
     subject: 'Verify your Outreach email',
     html,
@@ -141,8 +200,8 @@ export async function sendWelcomeEmail({
   to: string
   name: string
   workspaceName: string
-}): Promise<void> {
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'
+}): Promise<boolean> {
+  const appUrl = appBaseUrl()
   const safeName = escapeHtml(name)
   const safeWorkspaceName = escapeHtml(workspaceName)
 
@@ -179,8 +238,8 @@ export async function sendWelcomeEmail({
 
   const text = `Welcome to Outreach, ${name}!\n\nYour workspace "${workspaceName}" is ready.\n\nGet started:\n1. Add a sender account (Settings → Sender Accounts)\n2. Create an email template\n3. Add leads and launch a campaign\n\nDashboard: ${appUrl}/dashboard`
 
-  await sendAndCount({
-    from: `Outreach <${FROM()}>`,
+  return sendAndCount({
+    from: `Outreach <${fromAddress()}>`,
     to,
     // Plain text subject — no HTML escaping needed
     subject: `Welcome to Outreach, ${name}!`,

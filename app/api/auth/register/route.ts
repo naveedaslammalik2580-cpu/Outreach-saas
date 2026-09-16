@@ -13,6 +13,7 @@ import {
   type RegistrationFailure,
 } from '@/lib/db/registration'
 import { sendVerificationEmail, sendWelcomeEmail } from '@/lib/email/transactional'
+import { appBaseUrl } from '@/lib/config/appUrl'
 import { generateCsrfToken, setCsrfCookie } from '@/lib/security/csrf'
 import { validatePasswordComplexity } from '@/lib/auth/password-policy'
 import { getClientIp } from '@/lib/utils/request'
@@ -129,9 +130,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       sv: owner.sessionVersion,
     })
 
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'
+    // The relative form is returned in the response body, so the flow stays
+    // usable when delivery is off; the absolute one goes in the email.
     const verifyUrl = `/verify-email?token=${owner.verifyToken}`
-    const fullVerifyUrl = appUrl + verifyUrl
+    const fullVerifyUrl = appBaseUrl() + verifyUrl
 
     // Delivery is a side effect, not part of the account. It runs after the
     // commit and its failure — including delivery being switched off by the Phase
@@ -139,7 +141,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // verify link is returned in the body regardless, which is what keeps the
     // flow usable while delivery is disabled.
     try {
-      await sendVerificationEmail({ to: owner.email, verifyUrl: fullVerifyUrl, name: owner.name })
+      const verified = await sendVerificationEmail({ to: owner.email, verifyUrl: fullVerifyUrl, name: owner.name })
+      if (!verified) console.error('[auth:register] verification email was NOT delivered; see [transactional:send] above')
       await sendWelcomeEmail({ to: owner.email, name: owner.name, workspaceName: owner.workspaceName })
     } catch (emailErr) {
       console.error('[auth:register] verification email not sent:', emailErr)

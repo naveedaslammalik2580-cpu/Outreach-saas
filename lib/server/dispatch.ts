@@ -28,6 +28,7 @@ import { normalizeProviderMessageId, generateRfcMessageId } from '@/lib/email/me
 import { generateReplyToken, inboundReplyAddressForToken } from '@/lib/email/replyAddress'
 import { openPixelHtml } from '@/lib/email/openTracking'
 import { formatFromHeader } from '@/lib/email/fromAddress'
+import { appBaseUrl } from '@/lib/config/appUrl'
 import { leadDisplayName } from '@/lib/leads/name'
 import { notifyUser, notifyOwnerAndAdmins } from './notifications'
 import {
@@ -230,7 +231,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   const fromHeader = formatFromHeader(sender.name, sender.email)
 
   const unsubscribeToken = crypto.randomBytes(32).toString('hex')
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'
+  const appUrl = appBaseUrl()
   const unsubscribeUrl = `${appUrl}/api/unsubscribe?token=${unsubscribeToken}`
   const textBody = `${renderedBody}\n\n---\nTo stop receiving these emails: ${unsubscribeUrl}`
   const htmlBody =
