@@ -1,5 +1,5 @@
 import { mockAddressSuppressed } from '../brandScope'
-import { mockBrandAccess, mockBrandRecordVisible } from '../brandScope'
+import { mockBrandAccess, mockBrandRecordVisible, mockMemberBrandAccess } from '../brandScope'
 /**
  * Automation batch routes: create from an import, review, approve, schedule,
  * pause, resume, cancel, change sender, and run a simulated send.
@@ -102,9 +102,9 @@ function incrementSuccess(userId: string, senderAccountId: string): number {
   return counter.successCount
 }
 
-/** Senders a given user is permitted to send through. */
+/** Senders a given user is permitted to send through: every sender on their brands. */
 export function sendersFor(userId: string) {
-  return getDb().senderAccounts.filter((s) => s.ownerId === userId && mockBrandRecordVisible(s))
+  return getDb().senderAccounts.filter((s) => mockMemberBrandAccess(userId, s.brandId) && mockBrandRecordVisible(s))
 }
 
 /**
@@ -129,8 +129,8 @@ export function approvalBlocker(batch: AutomationBatch): string | null {
     return 'The assigned sender account no longer exists. An admin must assign a new one in Settings.'
   }
   if (sender.brandId !== batch.brandId) return 'Sender belongs to another brand.'
-  if (sender.ownerId !== batch.ownerId) {
-    return 'That sender account is assigned to another user. Choose a sender assigned to this user.'
+  if (!mockMemberBrandAccess(batch.ownerId, sender.brandId)) {
+    return 'That sender belongs to a brand this user is not assigned to.'
   }
   if (!sender.isActive) {
     return `“${sender.name}” is inactive. An admin must activate it, or assign a different sender, before approval.`
@@ -342,8 +342,8 @@ export function handleBatches(
         const sender = db.senderAccounts.find((s) => s.id === senderAccountId)
         if (!sender) return notFound('Sender account')
         if (sender.brandId !== batch.brandId) return fail('Sender belongs to another brand.', 404)
-  if (sender.ownerId !== batch.ownerId) {
-          return fail('That sender account is not assigned to this user.', 403)
+  if (!mockMemberBrandAccess(batch.ownerId, sender.brandId)) {
+          return fail('That sender belongs to a brand this user is not assigned to.', 403)
         }
         batch.senderAccountId = senderAccountId
       }
@@ -587,10 +587,10 @@ export function handleBatches(
     if (!senderAccountId) return fail('senderAccountId is required', 400)
     const sender = db.senderAccounts.find((s) => s.id === senderAccountId)
     if (!sender) return notFound('Sender account')
-    // A user may never send through somebody else's sender.
+    // Any sender on a brand the batch owner is assigned to may be used.
     if (sender.brandId !== batch.brandId) return fail('Sender belongs to another brand.', 404)
-  if (sender.ownerId !== batch.ownerId) {
-      return fail('That sender account is not assigned to this user.', 403)
+  if (!mockMemberBrandAccess(batch.ownerId, sender.brandId)) {
+      return fail('That sender belongs to a brand this user is not assigned to.', 403)
     }
     if (!sender.isActive) {
       return fail(`“${sender.name}” is inactive. Ask an admin to activate it.`, 422)

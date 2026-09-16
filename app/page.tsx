@@ -46,7 +46,6 @@ const adminCapabilities = [
   'Sender account configuration',
   'Workspace-level analytics',
   'Bounce rate monitoring',
-  'Onboarding checklist tracking',
 ]
 
 const userCapabilities = [

@@ -175,15 +175,17 @@ test('every imported lead carries a normalized address', async () => {
 
 // ── legacy dispatch paths go through the shared service ─────────────────────
 
-test('the legacy sender adapter refuses a sender not assigned to the lead owner', async () => {
+test('the legacy sender adapter refuses a sender from outside the lead’s brand', async () => {
   const h = createHarness()
   await seedBasics(h.prisma)
+  await h.prisma.brand.create({ data: { id: 'brand2', workspaceId: 'ws1', name: 'Pentium Solution', slug: 'pentium-solution' } })
+  await h.prisma.senderAccount.create({ data: { id: 'snd-b2', brandId: 'brand2', name: 'Other', email: 'other@example.com', ownerId: 'admin1', workspaceId: 'ws1', isActive: true, dailySent: 0, dailyLimit: 200 } })
   const sender = h.load<typeof import('@/lib/email/sender')>('lib/email/sender.js')
 
-  // snd2 belongs to the admin; lead1 belongs to owner1.
+  // snd-b2 is on brand2; lead1 belongs to brand1.
   const result = await sender.sendEmail({
     to: 'lea.dee@example.com',
-    senderAccountId: 'snd2',
+    senderAccountId: 'snd-b2',
     subject: 'Hi',
     body: 'Body',
     leadId: 'lead1',
@@ -191,7 +193,7 @@ test('the legacy sender adapter refuses a sender not assigned to the lead owner'
   })
 
   assert.equal(result.success, false)
-  assert.equal(result.reason, 'SENDER_NOT_ASSIGNED')
+  assert.equal(result.reason, 'SENDER_WRONG_BRAND')
   assert.equal(h.provider.calls.length, 0, 'nothing reached the provider')
 })
 

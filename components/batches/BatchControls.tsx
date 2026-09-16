@@ -4,8 +4,8 @@
  * Lifecycle controls for an approved batch: pause, resume, cancel, the manual
  * sender change required after the daily threshold, and the simulated send.
  *
- * The sender is never rotated automatically — the user must pick one of the
- * senders assigned to them, or wait for the daily reset.
+ * The sender is never rotated automatically — the user must pick another
+ * sender on the batch's brand, or wait for the daily reset.
  */
 import { useCallback, useState } from 'react'
 import useSWR from 'swr'
@@ -141,7 +141,7 @@ export function BatchControls({
           </p>
           <p className="text-xs text-muted leading-relaxed">
             This batch paused after {batch.dailyThreshold} successful sends from{' '}
-            {batch.senderName}. Choose another sender assigned to you, or leave it
+            {batch.senderName}. Choose another sender on this brand, or leave it
             paused until the daily reset. Senders are never switched automatically.
           </p>
 

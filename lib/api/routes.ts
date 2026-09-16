@@ -131,7 +131,6 @@ export const API_ROUTES = {
     verify: (id: string) => `/api/sender-accounts/${id}/verify`,
     resetDaily: '/api/sender-accounts/reset-daily',
   },
-  onboarding: '/api/onboarding',
   metrics: '/api/metrics',
   activity: '/api/activity',
   workspace: {

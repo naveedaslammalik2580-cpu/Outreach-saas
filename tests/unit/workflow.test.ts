@@ -233,22 +233,23 @@ test('an inactive sender blocks approval', () => {
   assert.match(errorOf(blocked), /inactive/i)
 })
 
-test("a user can only pick senders assigned to them", () => {
+test("a user can pick any sender on the batch's brand, and none from another", () => {
   reset('user')
   const id = makeBatch(IDS.user, 'snd_0002', 2)
-  // snd_0001 belongs to the admin.
-  const refused = req('PATCH', `/api/batches/${id}`, { senderAccountId: 'snd_0001' })
-  assert.equal(refused.status, 403)
+  // snd_0001 was created by the admin on the member's brand.
+  assert.equal(req('PATCH', `/api/batches/${id}`, { senderAccountId: 'snd_0001' }).status, 200)
+  assert.equal(req('PATCH', `/api/batches/${id}`, { senderAccountId: 'brand_pentium_sender' }).status, 404)
 
   // The route answers an envelope, not a bare array. This assertion used to cast
   // the payload to `any[]`, which is how a real shape mismatch stayed invisible
   // here while crashing the Send dialog in production.
   const payload = data(req('GET', `/api/workspace/members/${IDS.user}/senders`)) as {
-    items: Array<{ ownerId: string }>
+    items: Array<{ id: string; brandId: string }>
     defaultSenderAccountId: string | null
   }
   assert.ok(Array.isArray(payload.items), 'member senders must arrive under `items`')
-  assert.ok(payload.items.every((s) => s.ownerId === IDS.user))
+  assert.ok(payload.items.some((s) => s.id === 'snd_0001'), 'an admin-created sender on their brand is offered')
+  assert.ok(payload.items.every((s) => s.brandId === 'brand_tetragenuis'))
 })
 
 test('changing a default sender does not rewrite past attribution', () => {

@@ -187,7 +187,6 @@ const MEMBER_SCOPED: Array<{ path: string; owner: (row: any) => string }> = [
   { path: '/api/leads?limit=500', owner: (r) => r.ownerId },
   { path: '/api/campaigns?limit=100', owner: (r) => r.ownerId },
   { path: '/api/templates?limit=100', owner: (r) => r.ownerId },
-  { path: '/api/sender-accounts?limit=100', owner: (r) => r.ownerId },
   { path: '/api/batches?limit=100', owner: (r) => r.ownerId },
 ]
 
@@ -199,6 +198,14 @@ for (const resource of MEMBER_SCOPED) {
     assert.ok(rows.every((row) => resource.owner(row) === IDS.user))
   })
 }
+
+test('a member sees every sender on their brands, whoever created it, and none elsewhere', () => {
+  reset('user')
+  const rows = data(req('GET', '/api/sender-accounts?limit=100')).items as any[]
+  const myBrands = getDb().brandMemberships.filter((m) => m.userId === IDS.user).map((m) => m.brandId)
+  assert.ok(rows.some((row) => row.ownerId !== IDS.user), 'an admin-created sender is visible')
+  assert.ok(rows.every((row) => myBrands.includes(row.brandId)))
+})
 
 test('member-scoped list endpoints for follow-ups, emails and notifications', () => {
   reset('user')

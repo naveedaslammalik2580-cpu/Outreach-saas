@@ -477,7 +477,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                   ))}
                 </select>
                 <p className="text-xs text-muted">
-                  Only senders assigned to {batch.ownerName} are listed. Sending
+                  Every sender on brands {batch.ownerName} is assigned to is listed. Sending
                   pauses automatically after {batch.dailyThreshold} successful
                   emails from one sender in a day.
                 </p>

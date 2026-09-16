@@ -18,7 +18,7 @@ test('ADMIN and USER role switching updates visibility', async ({ page }) => {
   await expect(page.getByRole('link', { name: /Settings/ })).toBeVisible()
 })
 
-test('dashboard and onboarding render', async ({ page }) => {
+test('dashboard renders', async ({ page }) => {
   await login(page)
   await expect(page.getByRole('heading', { name: 'Dashboard' }).first()).toBeVisible()
   await expect(page.getByText('Leads by Stage')).toBeVisible()

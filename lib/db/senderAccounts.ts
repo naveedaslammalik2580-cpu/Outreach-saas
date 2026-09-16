@@ -65,10 +65,9 @@ export async function getSenderAccountsPage(
   skip: number,
   take: number,
   brandIds: string[],
-  ownerId?: string,
 ) {
   try {
-    const where = { workspaceId, brandId: { in: brandIds }, ...(ownerId ? { ownerId } : {}) }
+    const where = { workspaceId, brandId: { in: brandIds } }
     const [items, total] = await Promise.all([
       prisma.senderAccount.findMany({
         where,

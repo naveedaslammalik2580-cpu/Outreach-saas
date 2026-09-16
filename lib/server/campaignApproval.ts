@@ -100,7 +100,7 @@ export async function approveCampaign(input: {
     if (!campaign.senderAccountId) {
       return { ok: false, status: 422, error: 'Assign a sender account before approving.' }
     }
-    const sender = await tx.senderAccount.findFirst({ where: { id: campaign.senderAccountId, workspaceId: input.workspaceId, brandId: campaign.brandId, ownerId: campaign.ownerId, isActive: true } })
+    const sender = await tx.senderAccount.findFirst({ where: { id: campaign.senderAccountId, workspaceId: input.workspaceId, brandId: campaign.brandId, isActive: true } })
     if (!sender) return { ok: false, status: 404, error: 'Sender account not found' }
     if (campaign.templateId && !await tx.emailTemplate.findFirst({ where: { id: campaign.templateId, workspaceId: input.workspaceId, brandId: campaign.brandId } })) {
       return { ok: false, status: 404, error: 'Template not found' }

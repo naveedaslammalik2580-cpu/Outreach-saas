@@ -3,8 +3,9 @@
 /**
  * Admin control for a member's default sender.
  *
- * Assigning a sender also transfers it to that member, because only its
- * assigned user may send through it. Historical email attribution is never
+ * A preference only: senders are shared by brand, so every member of a brand
+ * can already use its senders. Only senders on the member's brands are
+ * offered (admins hold every brand). Historical email attribution is never
  * rewritten — past emails keep the sender they were actually sent from.
  */
 import { useState } from 'react'
@@ -28,6 +29,8 @@ const SELECT_STYLE: React.CSSProperties = {
 interface MemberSenderSelectProps {
   memberId: string
   memberName: string
+  /** The member's assigned brands; omitted for admins, who hold every brand. */
+  brandIds?: string[]
   current: string | null | undefined
   senders: SenderAccount[]
   onChanged: () => void
@@ -36,6 +39,7 @@ interface MemberSenderSelectProps {
 export function MemberSenderSelect({
   memberId,
   memberName,
+  brandIds,
   current,
   senders,
   onChanged,
@@ -67,7 +71,7 @@ export function MemberSenderSelect({
       style={{ ...SELECT_STYLE, opacity: saving ? 0.6 : 1 }}
     >
       <option value="">— No sender assigned —</option>
-      {senders.map((s) => (
+      {senders.filter((s) => !brandIds || (s.brandId !== undefined && brandIds.includes(s.brandId))).map((s) => (
         <option key={s.id} value={s.id}>
           {senderLabel(s)}{s.isActive ? '' : ' — inactive'}
         </option>

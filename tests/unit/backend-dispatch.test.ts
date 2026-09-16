@@ -296,25 +296,55 @@ test('the workspace day follows the workspace timezone, not UTC', async () => {
 
 // ── sender eligibility ──────────────────────────────────────────────────────
 
-test('a sender assigned to somebody else is refused', async () => {
+test('any member of a brand may send from a sender someone else created on it', async () => {
   const h = createHarness()
   await seedBasics(h.prisma)
-  const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
+  const policy = h.load<typeof import('@/lib/server/senderPolicy')>('lib/server/senderPolicy.js')
 
-  // snd2 belongs to the admin; the lead's owner is owner1.
+  // snd2 was created by the admin on brand1; owner1 is assigned to brand1.
+  const check = await policy.checkSenderEligibility({
+    senderAccountId: 'snd2',
+    ownerId: 'owner1',
+    workspaceId: 'ws1',
+    brandId: 'brand1',
+    timezone: 'UTC',
+  })
+  assert.equal(check.ok, true)
+
+  const usable = await policy.listAssignedSenders('owner1', 'ws1', 'brand1')
+  assert.deepEqual(usable.map((s) => s.id).sort(), ['snd1', 'snd2'])
+})
+
+test('a sender on a brand the owner is not assigned to is refused', async () => {
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  await h.prisma.brand.create({ data: { id: 'brand2', workspaceId: 'ws1', name: 'Pentium Solution', slug: 'pentium-solution' } })
+  await h.prisma.senderAccount.create({ data: { id: 'snd-b2', brandId: 'brand2', name: 'Other', email: 'other@example.com', ownerId: 'admin1', workspaceId: 'ws1', isActive: true, dailySent: 0, dailyLimit: 200 } })
+  const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
+  const policy = h.load<typeof import('@/lib/server/senderPolicy')>('lib/server/senderPolicy.js')
+
+  // Without a brand in hand, membership is what refuses it.
+  const check = await policy.checkSenderEligibility({
+    senderAccountId: 'snd-b2',
+    ownerId: 'owner1',
+    workspaceId: 'ws1',
+    timezone: 'UTC',
+  })
+  assert.equal(check.reason, 'SENDER_NOT_ASSIGNED')
+  assert.deepEqual(await policy.listAssignedSenders('owner1', 'ws1', 'brand2'), [])
+
   const result = await dispatch.dispatchOutreach({ brandId: 'brand1',
     workspaceId: 'ws1',
     ownerId: 'owner1',
     leadId: 'lead1',
-    senderAccountId: 'snd2',
+    senderAccountId: 'snd-b2',
     subject: 'Hello',
     body: 'Body',
     source: 'MANUAL' as never,
     idempotencyKey: 'k1',
   })
-
   assert.equal(result.ok, false)
-  assert.equal(result.reason, 'SENDER_NOT_ASSIGNED')
+  assert.equal(result.reason, 'SENDER_WRONG_BRAND')
   assert.equal(h.provider.calls.length, 0, 'nothing was sent')
 })
 

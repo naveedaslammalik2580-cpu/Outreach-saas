@@ -8,9 +8,6 @@ import { StatCard } from '@/components/ui/StatCard'
 import { StatCardSkeleton } from '@/components/ui/Skeleton'
 import { useAuth } from '@/lib/context/auth-context'
 import { getUserMetrics, getAdminMetrics } from '@/lib/client/metrics'
-import { OnboardingChecklist, type OnboardingStep } from '@/components/dashboard/OnboardingChecklist'
-import { apiRequest } from '@/lib/client/api'
-import { API_ROUTES } from '@/lib/api/routes'
 import type { UserMetrics, AdminMetrics } from '@/lib/db/types'
 import { STATUS_POLLING } from '@/lib/client/polling'
 
@@ -126,11 +123,6 @@ export default function DashboardPage() {
   )
   const adminData = isAdmin ? (metricsData as { data?: AdminMetrics | null } | undefined) : undefined
 
-  const { data: onboardingData } = useSWR(
-    'onboarding',
-    () => apiRequest<OnboardingStep[]>('GET', API_ROUTES.onboarding),
-  )
-
   // The "please verify your email" banner that used to sit here has been
   // removed at the product's request. Verification itself is untouched: the
   // registration mail, the token, `/verify-email` and `/api/auth/verify-email`
@@ -151,9 +143,6 @@ export default function DashboardPage() {
       )}
       {metricsData?.error && (
         <div className="text-center py-20 text-danger text-sm">{metricsData.error}</div>
-      )}
-      {onboardingData?.data && onboardingData.data.length > 0 && (
-        <OnboardingChecklist steps={onboardingData.data} />
       )}
       {metricsData?.data && (
         <MetricsContent

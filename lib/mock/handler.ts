@@ -1,5 +1,5 @@
 import { mockAddressSuppressed } from './brandScope'
-import { mockBrandAccess, mockBrandRecordVisible, withMockBrandScope } from './brandScope'
+import { mockBrandAccess, mockBrandRecordVisible, mockMemberBrandAccess, withMockBrandScope } from './brandScope'
 import { handleBrands } from './brands'
 /**
  * Mock request router.
@@ -173,19 +173,6 @@ function buildMetrics(): UserMetrics | AdminMetrics {
       dailyLimit: a.dailyLimit,
     })),
   } satisfies AdminMetrics
-}
-
-function buildOnboarding() {
-  const db = getDb()
-  const me = getCurrentUser()
-  return [
-    { key: 'email_verified', label: 'Verify your email', done: me?.emailVerified ?? false, href: null },
-    { key: 'sender_account', label: 'Add a sender account', done: db.senderAccounts.length > 0, href: '/sender-accounts' },
-    { key: 'first_lead', label: 'Add your first lead', done: db.leads.length > 0, href: '/leads' },
-    { key: 'first_template', label: 'Create an email template', done: db.templates.length > 0, href: '/templates' },
-    { key: 'first_campaign', label: 'Create a campaign', done: db.campaigns.length > 0, href: '/campaigns' },
-    { key: 'first_email', label: 'Send your first email', done: db.emails.length > 0, href: '/campaigns' },
-  ]
 }
 
 function logActivity(action: string, description: string): void {
@@ -609,9 +596,9 @@ function handleLeads(method: string, path: string, params: URLSearchParams, body
       const senderId = str(rec, 'senderAccountId') as string
       const sender = db.senderAccounts.find((x) => x.id === senderId)
       if (!sender) return notFound('Sender account')
-      if (sender.ownerId !== lead.ownerId) {
+      if (!mockMemberBrandAccess(lead.ownerId, sender.brandId)) {
         return fail(
-          'That sender account is not assigned to this lead’s owner. Choose one of their senders.',
+          'That sender account belongs to a brand this lead’s owner is not assigned to.',
           403,
         )
       }
@@ -886,7 +873,7 @@ function handleCampaigns(method: string, path: string, params: URLSearchParams, 
     const campaign = ownedCampaign.record
     if (!campaign.senderAccountId) return fail('Select a sender account before sending', 400)
     if (campaign.status !== 'ACTIVE' || !campaign.approvedAt || campaign.approvedSnapshot !== mockCampaignSnapshot(campaign)) return fail('Campaign requires current approval and activation', 409)
-    const sender = db.senderAccounts.find(s => s.id === campaign.senderAccountId && s.brandId === campaign.brandId && s.ownerId === campaign.ownerId && s.isActive)
+    const sender = db.senderAccounts.find(s => s.id === campaign.senderAccountId && s.brandId === campaign.brandId && s.isActive)
     if (!sender) return notFound('Sender account')
     // Simulated dispatch: rows are written locally, nothing is transmitted.
     const rows = db.campaignLeads.filter((cl) => cl.campaignId === campaign.id && cl.status === 'PENDING')
@@ -1004,9 +991,8 @@ function handleSenderAccounts(method: string, path: string, params: URLSearchPar
   const rec = asRecord(body)
 
   if (path === '/api/sender-accounts' && method === 'GET') {
-    // Members see only senders assigned to them; they may never send from
-    // another user's sender, so they are not shown one.
-    const rows = visibleTo(db.senderAccounts, (a) => a.ownerId)
+    // Senders are shared by brand: everyone sees every sender on their brands.
+    const rows = db.senderAccounts.filter(mockBrandRecordVisible)
     return ok(paginate(rows, intParam(params, 'page', 1), intParam(params, 'limit', 20)))
   }
 
@@ -1066,11 +1052,15 @@ function handleSenderAccounts(method: string, path: string, params: URLSearchPar
   }
 
   const detail = /^\/api\/sender-accounts\/([^/]+)$/.exec(path)
+  if (detail && method === 'GET') {
+    const account = db.senderAccounts.find((a) => a.id === detail[1] && mockBrandRecordVisible(a))
+    return account ? ok(account) : notFound('Record')
+  }
   if (detail) {
+    // Editing and deleting stay with the sender's creator or an admin.
     const owned = findOwned(db.senderAccounts, detail[1] as string, (a) => a.id, (a) => a.ownerId)
     if ('error' in owned) return owned.error
     const account = owned.record
-    if (method === 'GET') return ok(account)
     if (method === 'PATCH') {
       const name = str(rec, 'name')
       if (name !== undefined) account.name = name
@@ -1274,10 +1264,8 @@ function handleWorkspace(method: string, path: string, body: unknown): MockResul
     const sender = db.senderAccounts.find((a) => a.id === senderAccountId)
     if (!sender) return notFound('Sender account')
 
-    // Assigning also transfers the sender to that member, since only its
-    // assigned user may ever send through it.
-    sender.ownerId = member.id
-    sender.updatedAt = nowIso()
+    // A preference only: senders are shared by brand, so nothing is transferred.
+    if (!mockMemberBrandAccess(member.id, sender.brandId)) return notFound('Sender account')
     member.defaultSenderAccountId = sender.id
     member.updatedAt = nowIso()
 
@@ -1291,7 +1279,7 @@ function handleWorkspace(method: string, path: string, body: unknown): MockResul
       dedupeKey: `default-sender:${member.id}:${sender.id}:${nowIso()}`,
     })
 
-    logActivity('SENDER_ASSIGNED', `Assigned ${sender.email} to ${member.name}`)
+    logActivity('SENDER_ASSIGNED', `Set ${sender.email} as ${member.name}'s default sender`)
     return ok(member)
   }
 
@@ -1375,7 +1363,6 @@ function handleMisc(method: string, path: string, params: URLSearchParams): Mock
   const db = getDb()
 
   if (path === '/api/metrics' && method === 'GET') return ok(buildMetrics())
-  if (path === '/api/onboarding' && method === 'GET') return ok(buildOnboarding())
 
   if (path === '/api/activity' && method === 'GET') {
     const limit = intParam(params, 'limit', 50)

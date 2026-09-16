@@ -227,7 +227,7 @@ test('a member cannot create a sender account outside their assigned active bran
   assert.deepEqual(h.provider.calls, [])
 })
 
-test('a member manages only their own sender account', async () => {
+test('a member can read every sender on their brand but manages only their own', async () => {
   const h = await setup()
   const item = h.load<SenderItemRoute>('app/api/sender-accounts/[id]/route.js')
   const before = h.prisma.senderAccount.rows.length
@@ -237,9 +237,9 @@ test('a member manages only their own sender account', async () => {
   actorId = 'owner1'
   assert.equal((await item.PATCH(patch('http://localhost/x', { name: 'Renamed' }), { params: { id: 'snd-mine' } })).status, 200)
 
-  // Enabling somebody else's sender would be the way to send as them.
+  // Senders are shared by brand, so reading one is fine; changing it is not.
+  assert.equal((await item.GET(new NextRequest('http://localhost/x'), { params: { id: 'snd-theirs' } })).status, 200)
   for (const call of [
-    () => item.GET(new NextRequest('http://localhost/x'), { params: { id: 'snd-theirs' } }),
     () => item.PATCH(patch('http://localhost/x', { isActive: true }), { params: { id: 'snd-theirs' } }),
     () => item.DELETE(del('http://localhost/x'), { params: { id: 'snd-theirs' } }),
   ]) {

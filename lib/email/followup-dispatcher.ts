@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db/client'
 import { EmailSource } from '@prisma/client'
+import { listAssignedSenders } from '@/lib/server/senderPolicy'
 import { followUpIdempotencyKey, sendEmail } from './sender'
 
 export type FollowUpDispatchResult = {
@@ -41,27 +42,24 @@ export async function dispatchDueFollowUps(workspaceId: string): Promise<FollowU
   result.total = dueFollowUps.length
   if (result.total === 0) return result
 
-  // H-08: eliminate the N+1 — fetch one active sender account per unique user
-  // in a single query instead of one findFirst per follow-up in the loop.
+  // H-08: no per-follow-up sender query — candidates are resolved once per
+  // (user, brand) pair. Any active sender on the lead's brand the user is
+  // assigned to is usable, preferring their configured default. Eligibility,
+  // suppression and the shared daily counter are enforced again by the
+  // dispatch service; this only picks a candidate.
   const uniqueUserIds = [...new Set(dueFollowUps.map((f) => f.userId))]
-  // Only senders assigned to the user, preferring their configured default.
-  // Eligibility, suppression and the shared daily counter are enforced again by
-  // the dispatch service; this only picks a candidate.
-  const senderAccounts = await prisma.senderAccount.findMany({
-    where: { ownerId: { in: uniqueUserIds }, isActive: true },
-  })
   const defaults = await prisma.user.findMany({
     where: { id: { in: uniqueUserIds } },
     select: { id: true, defaultSenderAccountId: true },
   })
   const defaultByUser = new Map(defaults.map((u) => [u.id, u.defaultSenderAccountId]))
-  const senderByUser = new Map(
-    uniqueUserIds.map((userId) => {
-      const owned = senderAccounts.filter((sa) => sa.ownerId === userId)
-      const preferred = owned.find((sa) => sa.id === defaultByUser.get(userId))
-      return [userId, preferred ?? owned[0]]
-    }),
-  )
+  const senderByUserBrand = new Map<string, { id: string } | undefined>()
+  for (const f of dueFollowUps) {
+    const key = `${f.userId}:${f.lead.brandId}`
+    if (senderByUserBrand.has(key)) continue
+    const usable = (await listAssignedSenders(f.userId, workspaceId, f.lead.brandId)).filter((sa) => sa.isActive)
+    senderByUserBrand.set(key, usable.find((sa) => sa.id === defaultByUser.get(f.userId)) ?? usable[0])
+  }
 
   for (const followUp of dueFollowUps) {
     const lead = followUp.lead
@@ -76,7 +74,7 @@ export async function dispatchDueFollowUps(workspaceId: string): Promise<FollowU
       continue
     }
 
-    const senderAccount = senderByUser.get(followUp.userId)
+    const senderAccount = senderByUserBrand.get(`${followUp.userId}:${lead.brandId}`)
 
     if (!senderAccount) {
       console.warn(

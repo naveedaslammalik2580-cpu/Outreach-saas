@@ -14,9 +14,9 @@ export function accessibleMockBrands() {
 export function mockBrandAccess(id: string | undefined, active = false): boolean {
   return !!id && accessibleMockBrands().some(b => b.id === id && (!active || b.status === 'ACTIVE'))
 }
-export function mockMemberBrandAccess(userId: string, brandId: string): boolean {
+export function mockMemberBrandAccess(userId: string, brandId: string | undefined): boolean {
   const db = getDb(), user = db.users.find(u => u.id === userId)
-  return !!user && db.brands.some(b => b.id === brandId && b.workspaceId === user.workspaceId && b.status === 'ACTIVE') &&
+  return !!user && !!brandId && db.brands.some(b => b.id === brandId && b.workspaceId === user.workspaceId && b.status === 'ACTIVE') &&
     (user.role === 'ADMIN' || db.brandMemberships.some(m => m.userId === userId && m.brandId === brandId && m.workspaceId === user.workspaceId))
 }
 export function mockBrandRecordVisible(row: unknown): boolean {

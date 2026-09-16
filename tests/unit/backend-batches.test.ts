@@ -188,15 +188,24 @@ test('a batch without a schedule, content, recipients or sender cannot be approv
   assert.match((await batches.approvalBlocker(noSender as never)) ?? '', /default sender/i)
 })
 
-test('a sender assigned to another member blocks approval', async () => {
+test('a sender created by someone else on the same brand does not block approval', async () => {
   const h = createHarness()
   await seedBasics(h.prisma)
   const batches = h.load<typeof import('@/lib/server/batches')>('lib/server/batches.js')
 
-  // snd2 belongs to the admin, not to this batch's owner.
-  const wrongSender = batchLike({ senderAccountId: 'snd2' })
-  const blocker = await batches.approvalBlocker(wrongSender as never)
-  assert.match(blocker ?? '', /not assigned/i)
+  // snd2 was created by the admin, on the batch's brand.
+  assert.equal(await batches.approvalBlocker(batchLike({ senderAccountId: 'snd2' }) as never), null)
+})
+
+test('a sender from another brand blocks approval', async () => {
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  await h.prisma.brand.create({ data: { id: 'brand2', workspaceId: 'ws1', name: 'Pentium Solution', slug: 'pentium-solution' } })
+  await h.prisma.senderAccount.create({ data: { id: 'snd-b2', brandId: 'brand2', name: 'Other', email: 'other@example.com', ownerId: 'admin1', workspaceId: 'ws1', isActive: true, dailySent: 0, dailyLimit: 200 } })
+  const batches = h.load<typeof import('@/lib/server/batches')>('lib/server/batches.js')
+
+  const blocker = await batches.approvalBlocker(batchLike({ senderAccountId: 'snd-b2' }) as never)
+  assert.match(blocker ?? '', /different brand/i)
 })
 
 test('an inactive sender blocks approval', async () => {

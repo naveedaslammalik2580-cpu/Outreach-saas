@@ -42,17 +42,30 @@ async function importOneFor(targetUserId: string, email: string): Promise<void> 
   if (previewId) req('POST', '/api/leads/import/confirm', { previewId })
 }
 
-test('manual send refuses a sender that is not assigned to the lead owner', () => {
-  reset('admin')
+test('manual send may use any sender on the lead’s brand, whoever created it', () => {
+  reset('user')
+  clearSenderCounters()
   const lead = freshLead(IDS.user)
-  // snd_0001 belongs to the admin, not to the lead's owner.
+  // snd_0001 was created by the admin on the member's brand.
   const result = req('POST', `/api/leads/${lead.id}/send`, {
     senderAccountId: 'snd_0001',
     subject: 'Hello',
     body: 'Body',
   })
-  assert.equal(result.status, 403)
-  assert.match(errorOf(result), /not assigned to this lead/i)
+  assert.equal(result.status, 200)
+})
+
+test('manual send refuses a sender from another brand', () => {
+  reset('admin')
+  const lead = freshLead(IDS.user)
+  // Pentium Solution's sender; the lead belongs to Tetragenuis.
+  const result = req('POST', `/api/leads/${lead.id}/send`, {
+    senderAccountId: 'brand_pentium_sender',
+    subject: 'Hello',
+    body: 'Body',
+  })
+  assert.equal(result.status, 404)
+  assert.match(errorOf(result), /not found/i)
   assert.equal(getDb().emails.some((e) => e.leadId === lead.id), false)
 })
 

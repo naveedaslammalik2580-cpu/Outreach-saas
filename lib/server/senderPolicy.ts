@@ -4,12 +4,16 @@
  * One authority, used by every sending path: approved sequences, one-off
  * manual messages, campaigns and retries. Eligibility is always judged against
  * the **lead owner**, never against whoever is operating the UI — an admin
- * acting on a member's behalf must still use that member's sender and consume
- * that member's allowance.
+ * acting on a member's behalf consumes that member's allowance.
+ *
+ * Senders are shared by brand: a sender belongs to one brand, and anyone with
+ * access to that brand may send through it. `ownerId` on a sender records who
+ * created it; it does not restrict who may use it.
  */
 import { prisma } from '@/lib/db/client'
 import { SENDER_DAILY_SUCCESS_THRESHOLD } from '@/lib/workflow/constants'
 import { readSenderUsage, workspaceDay } from './quota'
+import { principalBrandAccessWithin } from './brandAccess'
 
 export type SenderRejection =
   | 'SENDER_NOT_FOUND'
@@ -86,12 +90,15 @@ export async function checkSenderEligibility(input: {
       message: 'That sender belongs to a different brand.',
     }
   }
-  if (sender.ownerId !== input.ownerId) {
+  // Brand access, not ownership: every member of the sender's brand may use it.
+  // Archived brands are not refused here — whether an archived brand may still
+  // send is decided by the paths that start new work, not by the sender check.
+  if (!await principalBrandAccessWithin(prisma, input.ownerId, input.workspaceId, sender.brandId, false)) {
     return {
       ok: false,
       reason: 'SENDER_NOT_ASSIGNED',
       message:
-        'That sender account is not assigned to this lead’s owner. Choose one of their senders.',
+        'That sender account belongs to a brand this lead’s owner is not assigned to.',
       sender,
     }
   }
@@ -191,14 +198,21 @@ export async function checkLeadSendable(input: {
   return { ok: true }
 }
 
-/** Senders a member may choose from, within one brand when one is named. */
+/**
+ * Senders a member may choose from: every sender on a brand they are assigned
+ * to (every brand, for an admin), within one brand when one is named.
+ */
 export async function listAssignedSenders(
-  ownerId: string,
+  userId: string,
   workspaceId: string,
   brandId?: string | null,
 ) {
+  const brandIds = await usableBrandIds(userId, workspaceId)
   return prisma.senderAccount.findMany({
-    where: { ownerId, workspaceId, ...(brandId ? { brandId } : {}) },
+    where: {
+      workspaceId,
+      brandId: brandId ? { in: brandIds.includes(brandId) ? [brandId] : [] } : { in: brandIds },
+    },
     select: {
       id: true,
       name: true,
@@ -211,6 +225,24 @@ export async function listAssignedSenders(
   })
 }
 
+/** Brands whose senders a user may use, archived ones included. */
+async function usableBrandIds(userId: string, workspaceId: string): Promise<string[]> {
+  const user = await prisma.user.findFirst({
+    where: { id: userId, workspaceId },
+    select: { role: true },
+  })
+  if (!user) return []
+  if (user.role === 'ADMIN') {
+    const brands = await prisma.brand.findMany({ where: { workspaceId }, select: { id: true } })
+    return brands.map((b) => b.id)
+  }
+  const memberships = await prisma.brandMembership.findMany({
+    where: { userId, workspaceId },
+    select: { brandId: true },
+  })
+  return memberships.map((m) => m.brandId)
+}
+
 /** The sender a batch or one-off should default to for an owner. */
 export async function resolveDefaultSender(
   ownerId: string,
@@ -221,23 +253,16 @@ export async function resolveDefaultSender(
     where: { id: ownerId, workspaceId },
     select: { defaultSenderAccountId: true },
   })
+  const usable = await listAssignedSenders(ownerId, workspaceId, brandId)
+  // A default carried over from another brand is not a default here: it would
+  // send this brand's outreach under another brand's name.
   if (user?.defaultSenderAccountId) {
-    // A default carried over from another brand is not a default here: it would
-    // send this brand's outreach under another brand's name.
     if (!brandId) return user.defaultSenderAccountId
-    const inBrand = await prisma.senderAccount.findFirst({
-      where: { id: user.defaultSenderAccountId, brandId },
-      select: { id: true },
-    })
-    if (inBrand) return inBrand.id
+    if (usable.some((s) => s.id === user.defaultSenderAccountId)) return user.defaultSenderAccountId
   }
 
-  // Fall back to a single active assigned sender in this brand, if there is
-  // exactly one — an unambiguous choice is not really a choice.
-  const assigned = await prisma.senderAccount.findMany({
-    where: { ownerId, workspaceId, isActive: true, ...(brandId ? { brandId } : {}) },
-    select: { id: true },
-    take: 2,
-  })
-  return assigned.length === 1 ? (assigned[0]?.id ?? null) : null
+  // Fall back to the single active sender on this brand, if there is exactly
+  // one — an unambiguous choice is not really a choice.
+  const active = usable.filter((s) => s.isActive)
+  return active.length === 1 ? (active[0]?.id ?? null) : null
 }

@@ -166,6 +166,7 @@ export default function SettingsPage() {
         <MemberSenderSelect
           memberId={m.id}
           memberName={m.name}
+          brandIds={m.role === 'ADMIN' ? undefined : (m.brandIds ?? [])}
           current={m.defaultSenderAccountId}
           senders={senderAccounts}
           onChanged={() => {
