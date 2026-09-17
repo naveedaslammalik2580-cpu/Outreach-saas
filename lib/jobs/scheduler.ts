@@ -1,7 +1,6 @@
 import cron from 'node-cron'
 import { BACKGROUND_JOBS_DISABLED_MESSAGE, isBackgroundJobsEnabled } from '@/lib/safety/controls'
 import { sendCampaignsJob } from './send-campaigns'
-import { sendFollowUpsJob } from './send-followups'
 import { resetDailyLimitsJob } from './reset-daily-limits'
 import { warmupCheckerJob } from './warmup-checker'
 import { retryEmailsJob } from './retry-emails'
@@ -31,10 +30,6 @@ export function startScheduler(): void {
     await sendCampaignsJob(CRON_CTX)
   })
 
-  cron.schedule('*/10 * * * *', async () => {
-    await sendFollowUpsJob(CRON_CTX)
-  })
-
   cron.schedule('0 * * * *', async () => {
     await warmupCheckerJob(CRON_CTX)
   })
@@ -49,7 +44,6 @@ export function startScheduler(): void {
 
   console.log('[scheduler] All cron jobs registered ✅')
   console.log('  • */5  min  — send-campaigns')
-  console.log('  • */10 min  — send-followups')
   console.log('  • hourly    — warmup-checker')
   console.log('  • midnight  — reset-daily-limits')
   console.log('  • */15 min  — retry-emails')

@@ -102,6 +102,7 @@ export async function serializeBatch(
     stateDescription: meta?.description ?? '',
     approvalBlocker: options.approvalCheck === false ? null : await approvalBlocker(batch, ctx),
     stepCount: batch.steps.length,
+    dueStepCount: countDueSteps(batch.recipients),
     totalRecipients: batch.recipients.length,
     sentCount: batch.recipients.filter((r) => r.steps.some((s) => s.state === 'SENT')).length,
     skippedCount: batch.recipients.filter((r) =>
@@ -140,4 +141,13 @@ export function serializeRecipient(recipient: BatchWithRelations['recipients'][n
       dueAt: s.dueAt?.toISOString() ?? null,
     })),
   }
+}
+
+/** Pending steps whose due time has passed — what "Send due" would send now. */
+function countDueSteps(recipients: Array<{ steps: Array<{ state: string; dueAt: Date | null }> }>): number {
+  const now = Date.now()
+  return recipients.reduce(
+    (n, r) => n + r.steps.filter((s) => s.state === 'PENDING' && s.dueAt && s.dueAt.getTime() <= now).length,
+    0,
+  )
 }

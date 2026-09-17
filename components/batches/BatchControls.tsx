@@ -2,7 +2,7 @@
 
 /**
  * Lifecycle controls for an approved batch: pause, resume, cancel, the manual
- * sender change required after the daily threshold, and the simulated send.
+ * sender change required after the daily threshold, and sending due steps now.
  *
  * The sender is never rotated automatically — the user must pick another
  * sender on the batch's brand, or wait for the daily reset.
@@ -18,7 +18,8 @@ import {
   changeBatchSender,
   pauseBatch,
   resumeBatch,
-  simulateBatchSend,
+  sendDueSteps,
+  describeSendDue,
   type BatchView,
 } from '@/lib/client/batches'
 import { getMemberSenders, type MemberSender } from '@/lib/client/workspace'
@@ -46,6 +47,8 @@ export function BatchControls({
 }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmCancel, setConfirmCancel] = useState(false)
+  const [confirmSend, setConfirmSend] = useState(false)
+  const dueCount = batch.dueStepCount ?? 0
   const [newSenderId, setNewSenderId] = useState('')
 
   const needsSenderChange = batch.state === 'PAUSED_SENDER_CHANGE_REQUIRED'
@@ -73,6 +76,21 @@ export function BatchControls({
     },
     [onUpdated],
   )
+
+  const sendDue = useCallback(async () => {
+    setBusy('send')
+    const { data, error } = await sendDueSteps(batch.id)
+    setBusy(null)
+    if (error || !data) {
+      toast.error(error ?? 'Sending failed')
+    } else if (data.failed > 0) {
+      toast.error(describeSendDue(data))
+    } else {
+      toast.success(describeSendDue(data))
+    }
+    // Refresh even after a partial failure: some steps may have been sent.
+    onUpdated()
+  }, [batch.id, onUpdated])
 
   const terminal = TERMINAL_BATCH_STATES.includes(batch.state)
 
@@ -205,14 +223,9 @@ export function BatchControls({
           </Button>
         )}
 
-        {(batch.state === 'SCHEDULED' || batch.state === 'SENDING') && (
-          <Button
-            onClick={() =>
-              void run('send', () => simulateBatchSend(batch.id), 'Simulated send advanced')
-            }
-            loading={busy === 'send'}
-          >
-            Run simulated send
+        {(batch.state === 'SCHEDULED' || batch.state === 'SENDING') && dueCount > 0 && (
+          <Button onClick={() => setConfirmSend(true)} loading={busy === 'send'}>
+            Send due follow-ups ({dueCount})
           </Button>
         )}
 
@@ -224,9 +237,22 @@ export function BatchControls({
       </div>
 
       <p className="text-[10px] text-muted">
-        Simulated sending is mock-mode only: no provider is contacted, no email
-        leaves the app and no scheduler or cron job is started.
+        Due steps are sent when you press the button — nothing sends in the
+        background. Every send re-checks the sender, brand, suppression, replies
+        and today&apos;s limit.
       </p>
+
+      <ConfirmDialog
+        isOpen={confirmSend}
+        onClose={() => setConfirmSend(false)}
+        onConfirm={() => {
+          setConfirmSend(false)
+          void sendDue()
+        }}
+        title="Send due follow-ups?"
+        message={`Send ${dueCount} due follow-up${dueCount === 1 ? '' : 's'} now?`}
+        confirmLabel="Send now"
+      />
 
       <ConfirmDialog
         isOpen={confirmCancel}

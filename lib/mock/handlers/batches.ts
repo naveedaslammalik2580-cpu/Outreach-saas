@@ -174,6 +174,10 @@ function serialize(batch: AutomationBatch) {
     approvalBlocker: approvalBlocker(batch),
     needsReapproval: needsReapproval(batch),
     stepCount: batch.steps.length,
+    dueStepCount: getDb().batchRecipients
+      .filter((r) => r.batchId === batch.id)
+      .flatMap((r) => r.steps)
+      .filter((s) => s.state === 'PENDING' && s.dueAt && new Date(s.dueAt).getTime() <= now().getTime()).length,
     dailySuccessCount: batch.senderAccountId
       ? successCount(batch.ownerId, batch.senderAccountId)
       : 0,
@@ -625,7 +629,7 @@ export function handleBatches(
 
   // Advances simulated sending. Nothing is transmitted; this only mutates the
   // in-memory store, and only ever one step per recipient per call.
-  if (verb === 'simulate-send' && method === 'POST') {
+  if ((verb === 'simulate-send' || verb === 'send-due') && method === 'POST') {
     if (batch.state !== 'SCHEDULED' && batch.state !== 'SENDING') {
       return fail(
         `“${BATCH_STATE_META[batch.state].label}” batches do not send. ${BATCH_STATE_META[batch.state].description}`,
@@ -784,6 +788,20 @@ export function handleBatches(
     }
 
     batch.updatedAt = nowIso()
+    if (verb === 'send-due') {
+      const pending = db.batchRecipients
+        .filter((r) => r.batchId === batch.id)
+        .flatMap((r) => r.steps)
+        .filter((s) => s.state === 'PENDING')
+      return ok({
+        sent: sentNow,
+        failed: 0,
+        skipped: 0,
+        uncertain: 0,
+        remaining: pending.length,
+        dueRemaining: pending.filter((s) => s.dueAt && new Date(s.dueAt).getTime() <= now().getTime()).length,
+      })
+    }
     return ok({ batch: serialize(batch), sentNow, paused, remaining: unfinished.length })
   }
 

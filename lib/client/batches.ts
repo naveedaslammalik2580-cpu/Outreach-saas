@@ -20,6 +20,8 @@ export interface BatchView extends AutomationBatch {
   approvalBlocker: string | null
   dailySuccessCount: number
   dailyThreshold: number
+  /** Pending steps already due; "Send due follow-ups" is offered only when > 0. */
+  dueStepCount?: number
 }
 
 export interface ListBatchesParams {
@@ -110,19 +112,30 @@ export function changeBatchSender(
   return apiRequest('POST', `/api/batches/${id}/sender`, { senderAccountId })
 }
 
-export interface SimulateSendResult {
-  batch: BatchView
-  sentNow: number
-  paused: boolean
+export interface SendDueResult {
+  sent: number
+  failed: number
+  skipped: number
+  uncertain: number
+  /** Steps still pending in the batch, due now or later. */
+  remaining: number
+  /** Of those, already due (a run stops after 50 sends). */
+  dueRemaining: number
 }
 
-/**
- * Advances simulated sending. Mock-mode only: nothing is transmitted, no
- * provider is contacted and no timer or job is started.
- */
-export function simulateBatchSend(id: string): Promise<ApiResponse<SimulateSendResult>> {
-  return apiRequest('POST', `/api/batches/${id}/simulate-send`)
+/** Sends this batch's due steps now. Real sending; needs EMAIL_DELIVERY_ENABLED. */
+export function sendDueSteps(id: string): Promise<ApiResponse<SendDueResult>> {
+  return apiRequest('POST', `/api/batches/${id}/send-due`)
 }
+
+/** The toast text for a send-due summary, shared by both places that offer it. */
+export function describeSendDue(r: SendDueResult): string {
+  const parts = [`Sent ${r.sent}`, `failed ${r.failed}`]
+  if (r.skipped) parts.push(`skipped ${r.skipped}`)
+  if (r.uncertain) parts.push(`${r.uncertain} unconfirmed`)
+  return `${parts.join(', ')}, ${r.remaining} remaining`
+}
+
 
 // ── Sequence steps ──────────────────────────────────────────────────────────
 

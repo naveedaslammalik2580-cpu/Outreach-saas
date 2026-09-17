@@ -112,7 +112,6 @@ export const API_ROUTES = {
     update: (id: string) => `/api/followups/${id}`,
     delete: (id: string) => `/api/followups/${id}`,
     done: (id: string) => `/api/followups/${id}/done`,
-    dispatch: '/api/followups/dispatch',
   },
   templates: {
     list: '/api/templates',

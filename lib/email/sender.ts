@@ -104,7 +104,3 @@ export function retryIdempotencyKey(emailLogId: string, attempt: number): string
   return `retry:${emailLogId}:${attempt}`
 }
 
-/** Deterministic key for one manual follow-up task dispatch. */
-export function followUpIdempotencyKey(followUpId: string): string {
-  return `followup:${followUpId}`
-}

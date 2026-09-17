@@ -21,7 +21,8 @@ import { prisma } from '@/lib/db/client'
 import { SENDER_DAILY_SUCCESS_THRESHOLD } from '@/lib/workflow/constants'
 import { dispatchOutreach } from './dispatch'
 import { checkLeadSendable, checkSenderEligibility } from './senderPolicy'
-import { batchNeedsReapproval, loadBatch, recordStepSent, settleBatchCompletion } from './batches'
+import { batchNeedsReapproval, enqueueDueWork, loadBatch, recordStepSent, settleBatchCompletion } from './batches'
+import { createActivity } from '@/lib/db/activity'
 import { notifyOwnerAndAdmins, notifyUser } from './notifications'
 import { classifyFailure } from './retryPolicy'
 import {
@@ -48,11 +49,17 @@ export interface WorkerResult {
  * claimable, so a second worker racing for the same row updates zero rows and
  * moves on.
  */
-async function claimOne(workerId: string, now: Date): Promise<string | null> {
+async function claimOne(
+  workerId: string,
+  now: Date,
+  scope: { batchId?: string; excludeIds?: string[] } = {},
+): Promise<string | null> {
   const candidate = await prisma.sendWorkItem.findFirst({
     where: {
       state: { in: [WorkItemState.PENDING, WorkItemState.CLAIMED] },
       runAfter: { lte: now },
+      ...(scope.batchId ? { batchId: scope.batchId } : {}),
+      ...(scope.excludeIds?.length ? { id: { notIn: scope.excludeIds } } : {}),
       OR: [{ state: WorkItemState.PENDING }, { leaseExpiresAt: { lt: now } }],
     },
     orderBy: { runAfter: 'asc' },
@@ -105,6 +112,117 @@ export async function runSendWorker(options: {
   }
 
   return result
+}
+
+export interface SendDueResult {
+  sent: number
+  failed: number
+  /** Stopped (reply, suppression, changed sequence) or deferred (quota, retry backoff). */
+  skipped: number
+  /** Provider outcome unknown; left for reconciliation, never resent. */
+  uncertain: number
+  /** Steps in this batch still pending after the run, due now or later. */
+  remaining: number
+  /** Of `remaining`, how many are already due — non-zero after hitting `max`. */
+  dueRemaining: number
+}
+
+/** Rounds of enqueue → send in one call, so a 0-day follow-up goes out too. */
+const SEND_DUE_ROUNDS = 5
+
+/**
+ * Sends a batch's due steps now, at a user's request.
+ *
+ * The manual counterpart to `runSendWorker`, and deliberately **not** gated on
+ * `BACKGROUND_JOBS_ENABLED`: nothing runs in the background — a person pressed
+ * a button and waits for the answer. `EMAIL_DELIVERY_ENABLED` still governs it,
+ * both in the route and inside `dispatchOutreach`.
+ *
+ * It reuses the worker's own pipeline rather than a parallel one:
+ * `enqueueDueWork` queues exactly the PENDING steps whose `dueAt` has passed
+ * (never ahead of an unsent earlier step), and `processItem` re-checks approval,
+ * brand, reply, suppression, sender eligibility and quota, sends through
+ * `dispatchOutreach`, marks the step SENT with its email log — which also sets
+ * the next step's `dueAt` from the send time — or FAILED with the reason.
+ *
+ * Each item is attempted at most once per call, so a step deferred for quota
+ * cannot spin, and `max` bounds the request's duration.
+ */
+export async function sendDueForBatch(input: {
+  batchId: string
+  workspaceId: string
+  actorId: string
+  max?: number
+}): Promise<SendDueResult> {
+  const result: WorkerResult = { claimed: 0, sent: 0, failed: 0, skipped: 0, uncertain: 0 }
+  const max = input.max ?? 50
+  const workerId = `manual:${input.actorId}:${Date.now()}`
+  const attempted: string[] = []
+
+  for (let round = 0; round < SEND_DUE_ROUNDS && attempted.length < max; round++) {
+    const batch = await loadBatch(input.batchId, input.workspaceId)
+    if (!batch) break
+    await enqueueDueWork(batch)
+
+    const before = attempted.length
+    while (attempted.length < max) {
+      const id = await claimOne(workerId, new Date(), { batchId: batch.id, excludeIds: attempted })
+      if (!id) break
+      attempted.push(id)
+      result.claimed += 1
+      const counts = { ...result }
+      await processItem(id, result)
+      await logAttempt(id, batch, counts, result, input.actorId)
+    }
+    // Nothing new was sendable, or a send paused the batch: stop here.
+    if (attempted.length === before || result.sent === 0) break
+  }
+
+  const batch = await loadBatch(input.batchId, input.workspaceId)
+  const pending = (batch?.recipients ?? []).flatMap((r) => r.steps).filter((s) => s.state === RecipientStepState.PENDING)
+  const now = Date.now()
+  return {
+    sent: result.sent,
+    failed: result.failed,
+    skipped: result.skipped,
+    uncertain: result.uncertain,
+    remaining: pending.length,
+    dueRemaining: pending.filter((s) => s.dueAt && s.dueAt.getTime() <= now).length,
+  }
+}
+
+/** One activity row per attempt, with its outcome, for the audit trail. */
+async function logAttempt(
+  itemId: string,
+  batch: { id: string; name: string; brandId: string; workspaceId: string },
+  before: WorkerResult,
+  after: WorkerResult,
+  actorId: string,
+): Promise<void> {
+  const item = await prisma.sendWorkItem.findUnique({
+    where: { id: itemId },
+    select: { leadId: true, batchStepNumber: true, lastError: true },
+  })
+  if (!item) return
+  const lead = await prisma.lead.findUnique({ where: { id: item.leadId }, select: { email: true } })
+  const outcome =
+    after.sent > before.sent ? 'SENT'
+      : after.failed > before.failed ? 'FAILED'
+        : after.uncertain > before.uncertain ? 'UNCERTAIN'
+          : 'SKIPPED'
+  const target = `step ${item.batchStepNumber ?? '?'} to ${lead?.email ?? 'lead'} (“${batch.name}”)`
+  const description =
+    outcome === 'SENT' ? `Sent ${target}`
+      : outcome === 'UNCERTAIN' ? `Sent ${target}; provider outcome unknown`
+        : `${outcome === 'FAILED' ? 'Failed to send' : 'Skipped'} ${target}${item.lastError ? `: ${item.lastError.slice(0, 160)}` : ''}`
+  await createActivity({
+    action: `SEQUENCE_STEP_${outcome}`,
+    description,
+    userId: actorId,
+    workspaceId: batch.workspaceId,
+    brandId: batch.brandId,
+    leadId: item.leadId,
+  })
 }
 
 /**
@@ -161,6 +279,16 @@ async function processItem(id: string, result: WorkerResult): Promise<void> {
           leaseExpiresAt: null,
         },
       })
+      result.skipped += 1
+      return
+    }
+    // A reply stops the sequence (`stopSequencesForLead`), but work claimed
+    // while that ran could still be in flight. Re-check at send time: a lead who
+    // replied after this sequence was approved is never followed up.
+    const replied = await prisma.lead.findUnique({ where: { id: item.leadId }, select: { repliedAt: true } })
+    if (replied?.repliedAt && batch.approvedAt && replied.repliedAt.getTime() >= batch.approvedAt.getTime()) {
+      await finish(WorkItemState.CANCELLED, 'LEAD_REPLIED')
+      await markStepStopped(item, 'LEAD_REPLIED')
       result.skipped += 1
       return
     }

@@ -11,7 +11,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { NextRequest } from 'next/server'
 
@@ -108,7 +108,7 @@ test('campaign, follow-up and retry sends get the pixel through the shared sende
 })
 
 // Every outreach path — manual, campaign (lib/email/dispatcher.ts), follow-up
-// (followup-dispatcher.ts), retry (lib/retry/engine.ts), worker and the lead
+// retry (lib/retry/engine.ts), worker and the lead
 // send route — reaches the provider only through `dispatchOutreach`, which adds
 // the pixel. These guards fail if a new path calls a provider directly.
 const REPO_ROOT = process.cwd()
@@ -139,7 +139,7 @@ test('only the dispatch service hands outreach to a provider', () => {
     'lib/email/transactional.ts',
   ])
 
-  for (const f of ['lib/email/dispatcher.ts', 'lib/email/followup-dispatcher.ts', 'lib/retry/engine.ts']) {
+  for (const f of ['lib/email/dispatcher.ts', 'lib/retry/engine.ts']) {
     assert.match(read(f), /from ['"](\.|@\/lib\/email)\/sender['"]/, `${f} must send through lib/email/sender`)
   }
   assert.match(read('lib/email/sender.ts'), /dispatchOutreach\(/)
@@ -267,4 +267,11 @@ test('pixel and provider webhook for the same email count one open', async () =>
 
   assert.equal(row(h)['openedAt'], openedAt)
   assert.equal(campaignOpened(h), 1)
+})
+
+test('manual follow-up tasks are reminders and have no email-sending path', () => {
+  for (const f of ['lib/email/followup-dispatcher.ts', 'lib/jobs/send-followups.ts', 'app/api/followups/dispatch/route.ts']) {
+    assert.equal(existsSync(path.join(REPO_ROOT, f)), false, `${f} must not come back: tasks never send email`)
+  }
+  assert.doesNotMatch(read('lib/jobs/scheduler.ts'), /send-followups|sendFollowUps/)
 })

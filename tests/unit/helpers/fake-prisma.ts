@@ -85,6 +85,60 @@ function project(row: Row, select: Row | undefined): Row {
   return out
 }
 
+
+/**
+ * Relations `include` can resolve, per model.
+ *
+ * Only the relations tests actually load are listed. Any other relation named
+ * in an `include` is simply absent from the returned row.
+ */
+const RELATIONS: Record<string, Record<string, { model: string; kind: 'one' | 'many'; local: string; foreign: string }>> = {
+  outreachBatch: {
+    steps: { model: 'batchStep', kind: 'many', local: 'id', foreign: 'batchId' },
+    recipients: { model: 'batchRecipient', kind: 'many', local: 'id', foreign: 'batchId' },
+    senderAccount: { model: 'senderAccount', kind: 'one', local: 'senderAccountId', foreign: 'id' },
+    owner: { model: 'user', kind: 'one', local: 'ownerId', foreign: 'id' },
+    brand: { model: 'brand', kind: 'one', local: 'brandId', foreign: 'id' },
+  },
+  batchRecipient: {
+    steps: { model: 'batchRecipientStep', kind: 'many', local: 'id', foreign: 'recipientId' },
+    batch: { model: 'outreachBatch', kind: 'one', local: 'batchId', foreign: 'id' },
+  },
+}
+
+/** The models of the fake currently in use, so `include` can reach siblings. */
+let registry: Record<string, FakeModel> = {}
+
+function sortRows(rows: Row[], orderBy: unknown): Row[] {
+  if (!orderBy || typeof orderBy !== 'object' || Array.isArray(orderBy)) return rows
+  const [[field, direction]] = Object.entries(orderBy as Row) as [[string, unknown]]
+  const sign = direction === 'desc' ? -1 : 1
+  return [...rows].sort((a, b) => (a[field] < b[field] ? -sign : a[field] > b[field] ? sign : 0))
+}
+
+function shape(model: string, row: Row, args: Row): Row {
+  const include = args['include'] as Row | undefined
+  if (!include) return project(row, args['select'])
+  const out: Row = { ...row }
+  for (const [field, spec] of Object.entries(include)) {
+    if (!spec) continue
+    const relation = RELATIONS[model]?.[field]
+    // Unlisted relations are left off the row, as the fake always did before
+    // `include` was modelled; tests that need one add it to RELATIONS.
+    if (!relation) continue
+    const target = registry[relation.model]
+    if (!target) throw new Error(`[fake-prisma] no model ${relation.model}`)
+    const nested: Row = spec === true ? {} : (spec as Row)
+    const related = target.rows.filter((r) => r[relation.foreign] === row[relation.local])
+    if (relation.kind === 'one') {
+      out[field] = related[0] ? shape(relation.model, related[0], nested) : null
+    } else {
+      out[field] = sortRows(related, nested['orderBy']).map((r) => shape(relation.model, r, nested))
+    }
+  }
+  return out
+}
+
 class UniqueViolation extends Error {
   code = 'P2002'
   constructor(model: string) {
@@ -146,13 +200,13 @@ class FakeModel {
 
   async findFirst(args: Row = {}): Promise<Row | null> {
     const found = this.rows.find((r) => matches(r, args['where']))
-    return found ? project(found, args['select']) : null
+    return found ? shape(this.name, found, args) : null
   }
 
   async findUnique(args: Row): Promise<Row | null> {
     const where = this.resolveWhere(args['where'] ?? {})
     const found = this.rows.find((r) => matches(r, where))
-    return found ? project(found, args['select']) : null
+    return found ? shape(this.name, found, args) : null
   }
 
   async findMany(args: Row = {}): Promise<Row[]> {
@@ -167,7 +221,7 @@ class FakeModel {
       })
     }
     if (typeof args['take'] === 'number') out = out.slice(0, args['take'])
-    return out.map((r) => project(r, args['select']))
+    return out.map((r) => shape(this.name, r, args))
   }
 
   async count(args: Row = {}): Promise<number> {
@@ -401,6 +455,7 @@ export function createFakePrisma(): FakePrisma {
     emailTemplate: new FakeModel('emailTemplate'),
     activityLog: new FakeModel('activityLog'),
   } as unknown as FakePrisma
+  registry = db as unknown as Record<string, FakeModel>
 
   // Interactive and array transactions both run inline. This models atomicity
   // only loosely — genuine isolation needs a real database, and the tests say so.
