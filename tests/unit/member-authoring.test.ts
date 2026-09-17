@@ -272,3 +272,46 @@ test('losing a brand assignment withdraws access to records already created in i
   assert.equal((await item.GET(new NextRequest('http://localhost/x'), { params: { id: 'tpl-mine' } })).status, 404)
   assert.equal((await item.PATCH(patch('http://localhost/x', { name: 'X' }), { params: { id: 'tpl-mine' } })).status, 404)
 })
+
+// ── template list: admin oversight and usage ────────────────────────────────
+
+test('admins list every template in the brand with its creator; members list only their own', async () => {
+  const h = await setup()
+  const route = h.load<TemplatesRoute>('app/api/templates/route.js')
+  await h.prisma.emailTemplate.create({ data: { id: 'tpl-member', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'owner1', name: 'Member copy', subject: 's', body: 'b', variables: [] } })
+  await h.prisma.emailTemplate.create({ data: { id: 'tpl-admin', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'admin1', name: 'Admin copy', subject: 's', body: 'b', variables: [] } })
+
+  // Two sent emails and one failed through a campaign; one sent through a batch step.
+  await h.prisma.campaign.create({ data: { id: 'cmp1', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'owner1', templateId: 'tpl-member' } })
+  await h.prisma.batchStep.create({ data: { id: 'st1', batchId: 'bat1', stepNumber: 1, templateId: 'tpl-member', subject: 's', body: 'b' } })
+  const log = (id: string, extra: Record<string, unknown>) => h.prisma.emailLog.create({ data: {
+    id, idempotencyKey: id, workspaceId: 'ws1', brandId: 'brand1', leadId: 'lead1', ownerId: 'owner1',
+    campaignId: null, batchStepNumber: null, status: 'SENT', ...extra,
+  } })
+  await log('e1', { campaignId: 'cmp1' })
+  await log('e2', { campaignId: 'cmp1' })
+  await log('e3', { campaignId: 'cmp1', status: 'FAILED' })
+  await log('e4', { batchId: 'bat1', batchStepNumber: 1 })
+
+  const list = async (url = 'http://localhost/api/templates') => {
+    const res = await route.GET(new NextRequest(url))
+    assert.equal(res.status, 200)
+    return ((await res.json()) as { data: { items: Array<{ id: string; createdByName: string | null; timesUsed: number }> } }).data.items
+  }
+
+  actorId = 'admin1'
+  const all = await list()
+  assert.deepEqual(all.map((t) => t.id).sort(), ['tpl-admin', 'tpl-member'])
+  const member = all.find((t) => t.id === 'tpl-member')!
+  assert.equal(member.createdByName, 'Olive Owner')
+  assert.equal(member.timesUsed, 3, 'sent campaign and batch emails count; a failed one does not')
+  assert.equal(all.find((t) => t.id === 'tpl-admin')!.timesUsed, 0)
+
+  // The send dialog asks for `mine`: an admin is not offered a colleague's copy.
+  assert.deepEqual((await list('http://localhost/api/templates?mine=1')).map((t) => t.id), ['tpl-admin'])
+
+  actorId = 'owner1'
+  const own = await list()
+  assert.deepEqual(own.map((t) => t.id), ['tpl-member'])
+  assert.equal(own[0]!.timesUsed, 3)
+})

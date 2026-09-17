@@ -37,7 +37,8 @@ interface Props {
 type Step = 'compose' | 'review'
 
 /** SWR keys shared by the modal and `usePreloadSendOptions`, so a preload is a cache hit. */
-const TEMPLATES_KEY = 'templates-list-100'
+// Own templates only: nobody sends with a colleague's copy, admins included.
+const TEMPLATES_KEY = 'templates-mine-100'
 const sendersKey = (ownerId: string, brandId: string | null | undefined) => ['member-senders', ownerId, brandId] as const
 
 /** Most distinct owner/brand pairs preloaded at once; enough for a page of leads. */
@@ -55,7 +56,7 @@ const MAX_PRELOADED_SENDER_SETS = 10
  */
 export function usePreloadSendOptions(leads: ReadonlyArray<Pick<Lead, 'ownerId' | 'brandId'>> | null | undefined) {
   const { cache, mutate } = useSWRConfig()
-  useSWR(TEMPLATES_KEY, () => listTemplates(1, 100))
+  useSWR(TEMPLATES_KEY, () => listTemplates(1, 100, { mine: true }))
 
   const pairs = useMemo(() => {
     const seen = new Set<string>()
@@ -110,7 +111,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
   )
   const { data: tplRes, isLoading: templatesLoading } = useSWR(
     isOpen ? TEMPLATES_KEY : null,
-    () => listTemplates(1, 100),
+    () => listTemplates(1, 100, { mine: true }),
   )
 
   // `readItems` rather than `?? []`. The nullish default only guards null and

@@ -933,7 +933,18 @@ function handleTemplates(method: string, path: string, params: URLSearchParams, 
   const rec = asRecord(body)
 
   if (path === '/api/templates' && method === 'GET') {
+    // Same rules as the real route: admins see every template in scope unless
+    // they ask for `mine`; members only ever see their own.
+    const me = getCurrentUser()
     const rows = visibleTo(db.templates, (t) => t.ownerId)
+      .filter((t) => params.get('mine') !== '1' || t.ownerId === me?.id)
+      .map((t) => ({
+        ...t,
+        createdByName: db.users.find((u) => u.id === t.ownerId)?.name ?? null,
+        timesUsed: db.emails.filter((e) =>
+          e.status !== 'FAILED' && e.status !== 'SCHEDULED' &&
+          db.campaigns.some((c) => c.id === e.campaignId && c.templateId === t.id)).length,
+      }))
     return ok(paginate(rows, intParam(params, 'page', 1), intParam(params, 'limit', 20)))
   }
 

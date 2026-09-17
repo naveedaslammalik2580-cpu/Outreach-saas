@@ -28,8 +28,16 @@ const COLUMNS: Column<Record<string, unknown>>[] = [
   { key: 'name', header: 'Name' },
   { key: 'subject', header: 'Subject' },
   { key: 'variables', header: 'Variables' },
+  { key: 'timesUsed', header: 'Times used' },
   { key: 'createdAt', header: 'Created' },
   { key: 'actions', header: '' },
+]
+
+/** Admins see every template in the brand, so they also see who wrote each one. */
+const ADMIN_COLUMNS = [
+  ...COLUMNS.slice(0, 2),
+  { key: 'createdBy', header: 'Created by' },
+  ...COLUMNS.slice(2),
 ]
 
 interface TemplateForm {
@@ -153,6 +161,8 @@ export default function TemplatesPage() {
           </span>
         ))
       : <span className="text-muted text-xs">—</span>,
+    createdBy: <span className="text-muted text-xs">{t.createdByName ?? '—'}</span>,
+    timesUsed: <span className="text-muted text-xs tabular-nums">{t.timesUsed ?? 0}</span>,
     createdAt: format(new Date(t.createdAt), 'MMM d, yyyy'),
     actions: isAdmin || t.ownerId === user?.id ? (
       <div className="flex gap-2 justify-end" onClick={(e) => e.stopPropagation()}>
@@ -194,7 +204,7 @@ export default function TemplatesPage() {
           action={{ label: 'Create Template', onClick: openCreate }}
         />
       ) : (
-        <Table columns={COLUMNS} data={tableRows} loading={isLoading} emptyMessage="No templates found." />
+        <Table columns={isAdmin ? ADMIN_COLUMNS : COLUMNS} data={tableRows} loading={isLoading} emptyMessage="No templates found." />
       )}
 
       {data?.data?.pagination && (

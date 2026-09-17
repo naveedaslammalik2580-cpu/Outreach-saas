@@ -10,6 +10,10 @@ export interface Template {
   body: string
   variables: string[]
   ownerId: string
+  /** Name of the user who created it. Present on list responses. */
+  createdByName?: string | null
+  /** Emails sent using this template. Present on list responses. */
+  timesUsed?: number
   workspaceId: string
   createdAt: string
   updatedAt: string
@@ -37,10 +41,15 @@ export interface UpdateTemplateData {
   variables?: string[]
 }
 
-export function listTemplates(page = 1, limit = 20): Promise<ApiResponse<PaginatedResult<Template>>> {
+/**
+ * `mine` limits the list to the caller's own templates. Members only ever get
+ * their own; for an admin it hides colleagues' templates, as the send dialog needs.
+ */
+export function listTemplates(page = 1, limit = 20, options: { mine?: boolean } = {}): Promise<ApiResponse<PaginatedResult<Template>>> {
   const url = new URL(API_ROUTES.templates.list, typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000')
   url.searchParams.set('page', String(page))
   url.searchParams.set('limit', String(limit))
+  if (options.mine) url.searchParams.set('mine', '1')
   return apiRequest<PaginatedResult<Template>>('GET', url.pathname + url.search)
 }
 

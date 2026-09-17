@@ -25,12 +25,16 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       if ('error' in resolved) return resolved.error
       const brandCtx = await resolveBrandContext(resolved.actor, request.url)
 
+      // Members see their own templates. Admins see every template in the
+      // selected brand(s); `?mine=1` narrows an admin to their own too, which is
+      // what the send dialog asks for, so nobody sends with a colleague's copy.
+      const mine = searchParams.get('mine') === '1'
       const result = await getTemplatesPage(
         resolved.actor.workspaceId,
         skip,
         limit,
         scopedBrandIds(brandCtx),
-        resolved.actor.isAdmin ? undefined : resolved.actor.userId,
+        resolved.actor.isAdmin && !mine ? undefined : resolved.actor.userId,
       )
       if (!result) return errorResponse('Failed to fetch templates', 500)
 
