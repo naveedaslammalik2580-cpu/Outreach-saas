@@ -374,8 +374,10 @@ export interface FakePrisma {
   followUp: FakeModel
   campaign: FakeModel
   emailTemplate: FakeModel
+  emailSignature: FakeModel
   activityLog: FakeModel
   $transaction: (arg: unknown) => Promise<unknown>
+  $queryRaw: (query: TemplateStringsArray, ...values: unknown[]) => Promise<unknown>
 }
 
 /** A fresh, empty database with the schema's unique constraints modelled. */
@@ -452,10 +454,20 @@ export function createFakePrisma(): FakePrisma {
     refreshToken: new FakeModel('refreshToken', { unique: [['token']] }),
     followUp: new FakeModel('followUp'),
     campaign: new FakeModel('campaign'),
-    emailTemplate: new FakeModel('emailTemplate'),
+    emailTemplate: new FakeModel('emailTemplate', { defaults: { signatureMode: 'NONE', signatureId: null } }),
+    emailSignature: new FakeModel('emailSignature', { unique: [['bannerToken']] }),
     activityLog: new FakeModel('activityLog'),
   } as unknown as FakePrisma
   registry = db as unknown as Record<string, FakeModel>
+
+  // The shared signature/template brand lock. Concurrency semantics are tested
+  // against PostgreSQL; refuse any other raw query instead of guessing at SQL.
+  db.$queryRaw = async (query, ...values) => {
+    if (query.join('?') !== 'SELECT "id" FROM "Brand" WHERE "id" = ? AND "workspaceId" = ? FOR UPDATE') {
+      throw new Error('[fake-prisma] unsupported raw query')
+    }
+    return db.brand.findMany({ where: { id: values[0], workspaceId: values[1] }, select: { id: true } })
+  }
 
   // Interactive and array transactions both run inline. This models atomicity
   // only loosely — genuine isolation needs a real database, and the tests say so.

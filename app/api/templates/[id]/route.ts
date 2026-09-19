@@ -6,6 +6,7 @@ import type { AuthContext } from '@/middleware/auth'
 import { getTemplateById, updateTemplate, deleteTemplate } from '@/lib/db'
 import { successResponse, errorResponse, notFoundResponse } from '@/lib/api/response'
 import { updateTemplateSchema } from '@/lib/api/validation'
+import { TemplateSignatureError } from '@/lib/server/templateSignature'
 
 export async function GET(
   request: NextRequest,
@@ -52,9 +53,11 @@ export async function PATCH(
         return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid input')
       }
 
-      const template = await updateTemplate(params.id, parsed.data)
+      const template = await updateTemplate(params.id, parsed.data, resolved.actor)
+      if (!template) return notFoundResponse('Template')
       return successResponse(template)
-    } catch {
+    } catch (error) {
+      if (error instanceof TemplateSignatureError) return errorResponse(error.message, error.status)
       return errorResponse('Failed to update template', 500)
     }
   })(request)

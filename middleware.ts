@@ -131,6 +131,7 @@ export const config = {
     '/campaigns/:path*',
     '/followups/:path*',
     '/templates/:path*',
+    '/signatures/:path*',
     '/sender-accounts/:path*',
     '/activity/:path*',
     '/settings/:path*',

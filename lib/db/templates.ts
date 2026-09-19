@@ -1,4 +1,7 @@
-import { principalBrandAccessWithin } from '@/lib/server/brandAccess'
+import { assertBrandAccessWithin, principalBrandAccessWithin } from '@/lib/server/brandAccess'
+import type { Actor } from '@/lib/server/authz'
+import { lockSignatureBrand } from '@/lib/server/signatures'
+import { TemplateSignatureError, validateTemplateSignatureWithin } from '@/lib/server/templateSignature'
 import { prisma } from './client'
 import { EmailStatus } from '@prisma/client'
 import type { CreateTemplateInput, UpdateTemplateInput } from './types'
@@ -135,19 +138,42 @@ export async function getTemplatesPage(
 export async function createTemplate(data: CreateTemplateInput) {
   try {
     return await prisma.$transaction(async tx => {
+      await lockSignatureBrand(tx, { workspaceId: data.workspaceId }, data.brandId)
       if (!await principalBrandAccessWithin(tx, data.ownerId, data.workspaceId, data.brandId)) return null
-      return tx.emailTemplate.create({ data })
+      const config = { signatureMode: data.signatureMode ?? 'NONE', signatureId: data.signatureId ?? null }
+      await validateTemplateSignatureWithin(tx, data.workspaceId, data.brandId, config)
+      return tx.emailTemplate.create({ data: { ...data, ...config } })
     })
   } catch (error) {
+    if (error instanceof TemplateSignatureError) throw error
     console.error('[templates:createTemplate]', error)
     return null
   }
 }
 
-export async function updateTemplate(id: string, data: UpdateTemplateInput) {
+export async function updateTemplate(id: string, data: UpdateTemplateInput, actor: Actor) {
   try {
-    return await prisma.emailTemplate.update({ where: { id }, data })
+    return await prisma.$transaction(async tx => {
+      const existing = await tx.emailTemplate.findFirst({ where: { id, workspaceId: actor.workspaceId }, select: { brandId: true, ownerId: true } })
+      if (!existing) return null
+      await lockSignatureBrand(tx, actor, existing.brandId)
+      const principal = await tx.user.findFirst({ where: { id: actor.userId, workspaceId: actor.workspaceId }, select: { role: true } })
+      if (!principal) return null
+      const currentActor = { ...actor, role: principal.role, isAdmin: principal.role === 'ADMIN' }
+      if (!currentActor.isAdmin && existing.ownerId !== actor.userId) return null
+      if (!await assertBrandAccessWithin(tx, currentActor, existing.brandId, { requireActive: true })) return null
+      // Omitted configuration is a real partial edit. In particular, a saved
+      // reference to a now-inactive signature stays intact when editing copy.
+      let config = {}
+      if (data.signatureMode !== undefined || data.signatureId !== undefined) {
+        if (!data.signatureMode) throw new TemplateSignatureError('signatureMode is required when changing the signature.', 400)
+        config = { signatureMode: data.signatureMode, signatureId: data.signatureId ?? null }
+        await validateTemplateSignatureWithin(tx, actor.workspaceId, existing.brandId, { signatureMode: data.signatureMode, signatureId: data.signatureId ?? null })
+      }
+      return tx.emailTemplate.update({ where: { id, workspaceId: actor.workspaceId }, data: { ...data, ...config } })
+    })
   } catch (error) {
+    if (error instanceof TemplateSignatureError) throw error
     console.error('[templates:updateTemplate]', error)
     return null
   }

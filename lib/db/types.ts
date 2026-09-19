@@ -9,6 +9,7 @@ export {
 } from '@prisma/client'
 
 import type { Role, Stage, CampaignStatus, WarmupStatus } from '@prisma/client'
+import type { TemplateSignatureConfig } from '@/lib/templates/signature'
 
 export type CreateUserInput = {
   email: string
@@ -140,7 +141,7 @@ export type UpdateSenderAccountInput = {
   warmupStatus?: WarmupStatus
 }
 
-export type CreateTemplateInput = {
+export type CreateTemplateInput = Partial<TemplateSignatureConfig> & {
   brandId: string
   name: string
   subject: string
@@ -150,7 +151,7 @@ export type CreateTemplateInput = {
   workspaceId: string
 }
 
-export type UpdateTemplateInput = {
+export type UpdateTemplateInput = Partial<TemplateSignatureConfig> & {
   name?: string
   subject?: string
   body?: string

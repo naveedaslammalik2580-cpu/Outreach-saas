@@ -98,6 +98,7 @@ model Workspace {
   emailLogs      EmailLog[]
   brands         Brand[]
   brandMemberships BrandMembership[]
+  emailSignatures EmailSignature[]
 }
 
 model User {
@@ -196,6 +197,7 @@ model Brand {
   leads               Lead[]
   senderAccounts      SenderAccount[]
   emailTemplates      EmailTemplate[]
+  emailSignatures     EmailSignature[]
   campaigns           Campaign[]
   campaignSenders     Campaign[]           @relation("CampaignSenderBrand")
   campaignTemplates   Campaign[]           @relation("CampaignTemplateBrand")
@@ -304,12 +306,56 @@ model SenderAccount {
   @@index([brandId, ownerId])
 }
 
+/// Brand-shared, provider-independent signatures. Banner bytes are retained
+/// unchanged, like database-backed avatars, but served as a public image URL.
+model EmailSignature {
+  id              String    @id @default(uuid())
+  workspaceId     String
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  brandId         String
+  brand           Brand     @relation(fields: [brandId, workspaceId], references: [id, workspaceId], onDelete: NoAction)
+  name            String
+  bannerImageUrl  String
+  bannerAltText   String    @default("")
+  bannerLink      String?
+  websiteUrl      String?
+  linkedinUrl     String?
+  facebookUrl     String?
+  instagramUrl    String?
+  xUrl            String?
+  showSocialLinks Boolean   @default(true)
+  isBrandDefault  Boolean   @default(false)
+  isActive        Boolean   @default(true)
+  /// Never included in management API responses. A fresh token on replacement
+  /// prevents stale cached images; deleting the signature deletes its bytes.
+  bannerToken     String    @unique @default(uuid())
+  bannerMimeType  String
+  bannerImageData Bytes
+  templates       EmailTemplate[]
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([workspaceId, brandId])
+  @@index([brandId, isActive])
+  @@unique([id, brandId, workspaceId])
+  // A partial unique index in the migration enforces one default per brand.
+}
+
+enum TemplateSignatureMode {
+  NONE
+  BRAND_DEFAULT
+  SPECIFIC
+}
+
 model EmailTemplate {
   id          String     @id @default(uuid())
   name        String
   subject     String
   body        String
   variables   String[]
+  signatureMode TemplateSignatureMode @default(NONE)
+  signatureId   String?
+  signature     EmailSignature? @relation(fields: [signatureId, brandId, workspaceId], references: [id, brandId, workspaceId], onDelete: NoAction)
   ownerId     String
   // C-10, composite: the owner must belong to this same workspace
   owner       User       @relation(fields: [ownerId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
@@ -330,6 +376,7 @@ model EmailTemplate {
   @@index([brandId, ownerId])
   /// Target of Campaign's template key, which carries the brand.
   @@unique([id, brandId])
+  @@index([signatureId, brandId, workspaceId])
 }
 
 model Lead {

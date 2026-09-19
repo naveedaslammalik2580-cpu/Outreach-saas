@@ -3,6 +3,7 @@ import { Stage, CampaignStatus, WarmupStatus } from '@/lib/db/types'
 import { sanitiseString, stripHtml } from '@/lib/security/sanitiser'
 import { splitLeadName } from '@/lib/leads/name'
 import { templateNameFromSubject } from '@/lib/templates/name'
+import { templateSignatureModeSchema, validTemplateSignature, templateSignatureError } from '@/lib/templates/signature'
 
 export function sanitiseBody<T extends z.ZodTypeAny>(
   body: unknown,
@@ -193,7 +194,10 @@ export const createTemplateSchema = z
       .min(1, 'Body is required')
       .transform((v) => sanitiseString(v)),
     variables: z.array(z.string()).default([]),
+    signatureMode: templateSignatureModeSchema.default('NONE'),
+    signatureId: z.string().uuid().nullable().default(null),
   })
+  .refine(validTemplateSignature, { message: templateSignatureError, path: ['signatureId'] })
   .transform(({ name, ...rest }) => ({
     ...rest,
     name: name?.trim() ? sanitiseString(name.trim()) : templateNameFromSubject(rest.subject),
@@ -213,8 +217,14 @@ export const updateTemplateSchema = z
       .transform((v) => sanitiseString(v))
       .optional(),
     variables: z.array(z.string()).optional(),
+    signatureMode: templateSignatureModeSchema.optional(),
+    signatureId: z.string().uuid().nullable().optional(),
+  })
+  .refine(value => value.signatureMode === undefined && value.signatureId === undefined || validTemplateSignature(value), {
+    message: templateSignatureError, path: ['signatureId'],
   })
   .transform(({ name, ...rest }) => {
+    if (rest.signatureMode && rest.signatureMode !== 'SPECIFIC') rest.signatureId = null
     if (name?.trim()) return { ...rest, name: sanitiseString(name.trim()) }
     if (name !== undefined && rest.subject) return { ...rest, name: templateNameFromSubject(rest.subject) }
     return rest

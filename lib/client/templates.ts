@@ -1,7 +1,8 @@
 import { API_ROUTES } from '@/lib/api/routes'
 import { apiRequest, type ApiResponse, type PaginatedResult } from './api'
+import type { TemplateSignatureConfig } from '@/lib/templates/signature'
 
-export interface Template {
+export interface Template extends Partial<TemplateSignatureConfig> {
   brandId?: string
   brand?: { id: string; name: string }
   id: string
@@ -19,7 +20,7 @@ export interface Template {
   updatedAt: string
 }
 
-export interface CreateTemplateData {
+export interface CreateTemplateData extends Partial<TemplateSignatureConfig> {
   /**
    * Required, and chosen explicitly in the form rather than inherited from the
    * brand selector in the top bar. That selector can sit on "All Brands", which
@@ -34,7 +35,7 @@ export interface CreateTemplateData {
   variables?: string[]
 }
 
-export interface UpdateTemplateData {
+export interface UpdateTemplateData extends Partial<TemplateSignatureConfig> {
   name?: string
   subject?: string
   body?: string

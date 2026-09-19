@@ -22,6 +22,8 @@ import {
 import { useAuth } from '@/lib/context/auth-context'
 import { useBrands } from '@/lib/context/brand-context'
 import { BrandField } from '@/components/brands/BrandField'
+import { TemplateSignatureField } from '@/components/templates/TemplateSignatureField'
+import { brandDefaultSignature, type TemplateSignatureConfig } from '@/lib/templates/signature'
 import toast from 'react-hot-toast'
 
 const COLUMNS: Column<Record<string, unknown>>[] = [
@@ -40,11 +42,11 @@ const ADMIN_COLUMNS = [
   ...COLUMNS.slice(2),
 ]
 
-interface TemplateForm {
+interface TemplateForm extends TemplateSignatureConfig {
   brandId: string; name: string; subject: string; body: string; variables: string
 }
 
-const emptyForm: TemplateForm = { brandId: '', name: '', subject: '', body: '', variables: '' }
+const emptyForm: TemplateForm = { brandId: '', name: '', subject: '', body: '', variables: '', ...brandDefaultSignature }
 
 /** Subject and body are required. Name is optional — it defaults to the subject. */
 function validateField(name: string, value: string): string {
@@ -60,6 +62,7 @@ export default function TemplatesPage() {
   const [modalOpen, setModalOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState<TemplateForm>(emptyForm)
+  const [savedSignature, setSavedSignature] = useState<TemplateSignatureConfig>({ signatureMode: 'NONE', signatureId: null })
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
   const [confirmState, setConfirmState] = useState<{ open: boolean; id: string | null; loading: boolean }>({
@@ -76,6 +79,7 @@ export default function TemplatesPage() {
   }
 
   const openCreate = () => {
+    toast.remove('template-result')
     setEditingId(null)
     // Preselect whatever brand the top bar is filtered to, when that is a single
     // active brand. On "All Brands" it stays empty and the person picks one.
@@ -85,10 +89,14 @@ export default function TemplatesPage() {
     setModalOpen(true)
   }
   const openEdit = (t: Template) => {
+    toast.remove('template-result')
     setEditingId(t.id)
+    const signature = { signatureMode: t.signatureMode ?? 'NONE', signatureId: t.signatureId ?? null }
+    setSavedSignature(signature)
     setForm({
       brandId: t.brandId ?? '',
       name: t.name, subject: t.subject, body: t.body, variables: t.variables.join(', '),
+      ...signature,
     })
     setFieldErrors({})
     setModalOpen(true)
@@ -111,23 +119,27 @@ export default function TemplatesPage() {
     // Left blank, the server names the template after its subject.
     const name = form.name.trim()
     const shownName = name || form.subject.trim()
+    const signature = { signatureMode: form.signatureMode, signatureId: form.signatureId }
+    const signatureChanged = signature.signatureMode !== savedSignature.signatureMode || signature.signatureId !== savedSignature.signatureId
     setSaving(true)
 
     if (editingId) {
       const { error: err } = await updateTemplate(editingId, {
         name, subject: form.subject, body: form.body, variables,
+        ...(signatureChanged ? signature : {}),
       })
       setSaving(false)
       if (err) { toast.error(err); return }
-      toast.success(`"${shownName}" template updated`)
+      toast.success(`"${shownName}" template updated`, { id: 'template-result' })
     } else {
       const { error: err } = await createTemplate({
         brandId: form.brandId,
         name, subject: form.subject, body: form.body, variables,
+        ...signature,
       })
       setSaving(false)
       if (err) { toast.error(err); return }
-      toast.success(`"${shownName}" template created`)
+      toast.success(`"${shownName}" template created`, { id: 'template-result' })
     }
 
     setModalOpen(false)
@@ -179,7 +191,7 @@ export default function TemplatesPage() {
     _raw: t,
   })) as Record<string, unknown>[]
 
-  const field = (k: keyof TemplateForm) => ({
+  const field = (k: 'name' | 'subject' | 'body' | 'variables') => ({
     value: form[k],
     onChange: (v: string) => setForm((f) => ({ ...f, [k]: v })),
     onBlur: () => blurField(k, form[k]),
@@ -219,7 +231,7 @@ export default function TemplatesPage() {
 
       <Modal
         isOpen={modalOpen}
-        onClose={() => { setModalOpen(false); setFieldErrors({}) }}
+        onClose={() => { if (!saving) { setModalOpen(false); setFieldErrors({}) } }}
         title={editingId ? 'Edit Template' : 'New Template'}
       >
         <div className="space-y-4">
@@ -227,11 +239,11 @@ export default function TemplatesPage() {
             noun="template"
             value={form.brandId}
             onChange={(brandId) => {
-              setForm((f) => ({ ...f, brandId }))
+              setForm((f) => ({ ...f, brandId, ...brandDefaultSignature }))
               setFieldErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => k !== 'brandId')))
             }}
             error={fieldErrors.brandId}
-            disabled={Boolean(editingId)}
+            disabled={Boolean(editingId) || saving}
           />
           <Input label="Name" placeholder="Optional — defaults to the subject" {...field('name')} />
           <Input label="Subject" required {...field('subject')} />
@@ -250,6 +262,9 @@ export default function TemplatesPage() {
             />
             {fieldErrors.body && <p className="text-xs text-danger">{fieldErrors.body}</p>}
           </div>
+          {modalOpen && <TemplateSignatureField key={`${editingId ?? 'new'}:${form.brandId}`} brandId={form.brandId}
+            value={{ signatureMode: form.signatureMode, signatureId: form.signatureId }} disabled={saving}
+            onChange={signature => setForm(previous => ({ ...previous, ...signature }))} />}
           <Input
             label="Variables (comma separated)"
             placeholder="firstName, company, role"

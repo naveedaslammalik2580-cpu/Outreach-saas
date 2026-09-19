@@ -16,6 +16,7 @@ const NAV_ITEMS = [
   { href: '/campaigns', label: 'Campaigns', icon: '📨' },
   { href: '/followups', label: 'Follow-ups', icon: '🔔' },
   { href: '/templates', label: 'Templates', icon: '📝' },
+  { href: '/signatures', label: 'Email Signatures', icon: '✍' },
   { href: '/sender-accounts', label: 'Sender Accounts', icon: '📧' },
   { href: '/activity', label: 'Activity', icon: '📋' },
   { href: '/notifications', label: 'Notifications', icon: '🔔' },

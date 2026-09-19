@@ -5,6 +5,7 @@ import { getTemplatesPage, createTemplate } from '@/lib/db'
 import { successResponse, errorResponse } from '@/lib/api/response'
 import { createTemplateSchema } from '@/lib/api/validation'
 import { resolveActor } from '@/lib/server/authz'
+import { TemplateSignatureError } from '@/lib/server/templateSignature'
 import {
   requireBrandAccess,
   resolveBrandContext,
@@ -78,8 +79,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         workspaceId: resolved.actor.workspaceId,
       })
 
+      if (!template) return errorResponse('Template could not be created. Check your brand access and try again.', 404)
       return successResponse(template, 201)
-    } catch {
+    } catch (error) {
+      if (error instanceof TemplateSignatureError) return errorResponse(error.message, error.status)
       return errorResponse('Failed to create template', 500)
     }
   })(request)
