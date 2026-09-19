@@ -15,6 +15,7 @@ import {
   deleteBrand,
   restoreBrand,
   updateBrand,
+  setBrandDefaultSignature,
   BrandHasRecordsError,
   DuplicateBrandError,
 } from '@/lib/db/brands'
@@ -36,6 +37,12 @@ const updateBrandSchema = z.object({
   logoUrl: httpUrl.nullable().optional(),
   websiteUrl: httpUrl.nullable().optional(),
   status: z.nativeEnum(BrandStatus).optional(),
+  /**
+   * The brand's default signature. `null` clears it; absent leaves it alone.
+   * Applied by `setBrandDefaultSignature`, which checks that the id names an
+   * active signature of this same brand before writing.
+   */
+  defaultSignatureId: z.string().uuid('Select a signature from this brand.').nullable().optional(),
 })
 
 export async function GET(
@@ -77,9 +84,22 @@ export async function PATCH(
         return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid input')
       }
 
+      // The signature is written first and on its own: it is the only field
+      // that must be checked against another table, and a rejected signature
+      // must not leave a half-applied name or URL change behind.
+      const { defaultSignatureId, ...fields } = parsed.data
+      if (defaultSignatureId !== undefined) {
+        const applied = await setBrandDefaultSignature(params.id, actor.workspaceId, defaultSignatureId)
+        if (!applied.ok) {
+          return applied.reason === 'BRAND_NOT_FOUND'
+            ? notFoundResponse('Brand')
+            : errorResponse('That signature is not an active signature of this brand.', 404)
+        }
+      }
+
       // updateBrand scopes by workspace itself, so an id from another tenant
       // updates nothing and reads back as not-found.
-      const brand = await updateBrand(params.id, actor.workspaceId, parsed.data)
+      const brand = await updateBrand(params.id, actor.workspaceId, fields)
       if (!brand) return notFoundResponse('Brand')
 
       await createActivity({

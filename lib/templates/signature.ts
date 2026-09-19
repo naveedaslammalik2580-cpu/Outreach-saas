@@ -1,3 +1,12 @@
+/**
+ * DEPRECATED (Phase 2b). The template-level signature rules.
+ *
+ * Still imported by `lib/api/validation.ts` and `lib/server/templateSignature.ts`,
+ * which continue to accept and validate `signatureMode`/`signatureId` on the
+ * template API so existing rows and older clients keep working. Nothing reads
+ * these columns when sending: `lib/server/signatureResolution.ts` consults the
+ * sender account and then the brand default instead.
+ */
 import { z } from 'zod'
 
 export const templateSignatureModeSchema = z.enum(['NONE', 'BRAND_DEFAULT', 'SPECIFIC'])

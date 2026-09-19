@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
-import { getSenderAccountsPage, createSenderAccount } from '@/lib/db'
+import { getSenderAccountsPage, createSenderAccount, SenderSignatureError } from '@/lib/db'
 import { successResponse, errorResponse } from '@/lib/api/response'
 import { createSenderAccountSchema } from '@/lib/api/validation'
 import { resolveActor } from '@/lib/server/authz'
@@ -76,7 +76,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       })
 
       return successResponse(account, 201)
-    } catch {
+    } catch (error) {
+      if (error instanceof SenderSignatureError) return errorResponse(error.message, 404)
       return errorResponse('Failed to create sender account', 500)
     }
   })(request)

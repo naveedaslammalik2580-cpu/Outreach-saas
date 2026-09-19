@@ -1,3 +1,11 @@
+/**
+ * DEPRECATED (Phase 2b). Server-side validation for the template-level
+ * signature columns, retained for backward compatibility only.
+ *
+ * The columns are still written when a client sends them, and are still checked
+ * against the template's own brand here. They are simply never read at send
+ * time — see `lib/server/signatureResolution.ts`.
+ */
 import type { Prisma } from '@prisma/client'
 import { validTemplateSignature, templateSignatureError, type TemplateSignatureConfig } from '@/lib/templates/signature'
 

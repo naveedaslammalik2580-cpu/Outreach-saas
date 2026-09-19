@@ -246,6 +246,13 @@ export const createSenderAccountSchema = z.object({
    */
   name: optionalText(120),
   dailyLimit: z.number().int().positive().optional(),
+  /**
+   * The signature this sender overrides the brand default with. Null — the
+   * default — means it follows the brand. The id is checked against the
+   * sender's own brand in `lib/db/senderAccounts.ts`; a valid-looking uuid
+   * here is a request, not permission.
+   */
+  signatureId: z.string().uuid('Select a signature from this brand.').nullable().optional(),
 })
 
 export const updateSenderAccountSchema = z.object({
@@ -259,6 +266,8 @@ export const updateSenderAccountSchema = z.object({
   dailyLimit: z.number().int().positive().optional(),
   isActive: z.boolean().optional(),
   warmupStatus: z.nativeEnum(WarmupStatus).optional(),
+  /** Null clears the override; absent leaves the current selection alone. */
+  signatureId: z.string().uuid('Select a signature from this brand.').nullable().optional(),
 })
 
 export const emailProviderSchema = z.object({

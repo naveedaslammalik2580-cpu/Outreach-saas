@@ -67,7 +67,23 @@ export async function deleteSignature(actor: Actor, id: string) {
     if (!existing) return missing
     await lockSignatureBrand(tx, actor, existing.brandId)
     if (!await principalBrandAccessWithin(tx, actor.userId, actor.workspaceId, existing.brandId, false)) return missing
-    if (await tx.emailTemplate.count({ where: { signatureId: id, workspaceId: actor.workspaceId, brandId: existing.brandId } })) {
+    // Every NO ACTION reference has to be reported here. The database refuses
+    // the delete either way, but a constraint violation reaches the person as
+    // an unexplained 500 instead of a sentence naming what still uses it.
+    const [templates, brandDefaults, senders] = await Promise.all([
+      tx.emailTemplate.count({ where: { signatureId: id, workspaceId: actor.workspaceId, brandId: existing.brandId } }),
+      tx.brand.count({ where: { defaultSignatureId: id, workspaceId: actor.workspaceId } }),
+      tx.senderAccount.count({ where: { signatureId: id, workspaceId: actor.workspaceId, brandId: existing.brandId } }),
+    ])
+    if (brandDefaults) {
+      return { ok: false as const, status: 409, error: 'This signature is the brand default. Choose a different default on the Brands page before deleting it, or deactivate this signature.' }
+    }
+    if (senders) {
+      const noun = senders === 1 ? 'sender account uses' : 'sender accounts use'
+      return { ok: false as const, status: 409, error: `${senders} ${noun} this signature. Switch them to the brand default before deleting it, or deactivate this signature.` }
+    }
+    if (templates) {
+      // Template selection is deprecated, but old rows still hold the key.
       return { ok: false as const, status: 409, error: 'This signature is used by a template. Change its signature selection before deleting, or deactivate this signature.' }
     }
     // Unreferenced signatures retain Phase 1 hard-delete behavior. A dynamic

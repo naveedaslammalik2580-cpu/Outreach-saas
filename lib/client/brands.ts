@@ -6,6 +6,11 @@ export interface BrandSummary {
   status: 'ACTIVE' | 'ARCHIVED'
   logoUrl?: string | null
   websiteUrl?: string | null
+  /**
+   * The brand's default signature, applied to every send from this brand whose
+   * sender account names none of its own. Null or absent means none.
+   */
+  defaultSignatureId?: string | null
 }
 
 let selectedBrand: string | undefined

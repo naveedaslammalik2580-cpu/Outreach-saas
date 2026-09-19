@@ -132,6 +132,11 @@ export type CreateSenderAccountInput = {
   dailyLimit?: number
   ownerId: string
   workspaceId: string
+  /**
+   * Overrides the brand's default signature for this account. Null or absent
+   * means "follow the brand default", which is the normal case.
+   */
+  signatureId?: string | null
 }
 
 export type UpdateSenderAccountInput = {
@@ -139,6 +144,8 @@ export type UpdateSenderAccountInput = {
   dailyLimit?: number
   isActive?: boolean
   warmupStatus?: WarmupStatus
+  /** Null clears the override and returns the account to the brand default. */
+  signatureId?: string | null
 }
 
 export type CreateTemplateInput = Partial<TemplateSignatureConfig> & {

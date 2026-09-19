@@ -23,6 +23,7 @@ import {
 import { useAuth } from '@/lib/context/auth-context'
 import { useBrands } from '@/lib/context/brand-context'
 import { BrandField } from '@/components/brands/BrandField'
+import { SignatureSelect } from '@/components/signatures/SignatureSelect'
 import toast from 'react-hot-toast'
 
 const warmupBadge = (status: string) => {
@@ -46,9 +47,11 @@ interface AccountForm {
   email: string
   name: string
   dailyLimit: string
+  /** Null follows the brand default; an id overrides it for this account. */
+  signatureId: string | null
 }
 
-const emptyForm: AccountForm = { brandId: '', email: '', name: '', dailyLimit: '50' }
+const emptyForm: AccountForm = { brandId: '', email: '', name: '', dailyLimit: '50', signatureId: null }
 
 // The display name is optional: with none, the message goes out from the bare
 // address rather than "" <address>.
@@ -105,6 +108,7 @@ export default function SenderAccountsPage() {
     setForm({
       brandId: account.brandId ?? '',
       email: account.email, name: account.name, dailyLimit: String(account.dailyLimit),
+      signatureId: account.signatureId ?? null,
     })
     setFieldErrors({}); setModalOpen(true)
   }
@@ -125,8 +129,8 @@ export default function SenderAccountsPage() {
     setSaving(true)
     const dailyLimit = form.dailyLimit ? parseInt(form.dailyLimit) : undefined
     const { error: err } = editingId
-      ? await updateSenderAccount(editingId, { name: form.name, dailyLimit })
-      : await createSenderAccount({ brandId: form.brandId, email: form.email, name: form.name, dailyLimit })
+      ? await updateSenderAccount(editingId, { name: form.name, dailyLimit, signatureId: form.signatureId })
+      : await createSenderAccount({ brandId: form.brandId, email: form.email, name: form.name, dailyLimit, signatureId: form.signatureId })
     setSaving(false)
     if (err) { toast.error(err); return }
     toast.success(editingId ? 'Sender account updated' : `Sender account "${form.name.trim() || form.email}" added`)
@@ -224,7 +228,8 @@ export default function SenderAccountsPage() {
     }
   }) as Record<string, unknown>[]
 
-  const field = (k: keyof AccountForm) => ({
+  // Text inputs only. `signatureId` is nullable and has its own control.
+  const field = (k: 'brandId' | 'email' | 'name' | 'dailyLimit') => ({
     value: form[k],
     onChange: (v: string) => setForm((f) => ({ ...f, [k]: v })),
     onBlur: () => blurField(k, form[k]),
@@ -277,7 +282,11 @@ export default function SenderAccountsPage() {
             noun="sender account"
             value={form.brandId}
             onChange={(brandId) => {
-              setForm((f) => ({ ...f, brandId }))
+              // A signature belongs to one brand, so a pending override cannot
+              // survive the brand changing. Clearing it returns the account to
+              // "Use Brand Default" rather than carrying an id the new brand
+              // would reject.
+              setForm((f) => ({ ...f, brandId, signatureId: null }))
               setFieldErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => k !== 'brandId')))
             }}
             error={fieldErrors.brandId}
@@ -286,6 +295,15 @@ export default function SenderAccountsPage() {
           <Input label="Display Name" placeholder="Optional — sends from the address alone" {...field('name')} />
           <Input label="Sender Email" type="email" required disabled={Boolean(editingId)} {...field('email')} />
           <Input label="Daily Limit" type="number" min={1} max={1000} {...field('dailyLimit')} />
+          <SignatureSelect
+            label="Signature"
+            brandId={form.brandId}
+            value={form.signatureId}
+            onChange={(signatureId) => setForm((f) => ({ ...f, signatureId }))}
+            noneLabel="Use Brand Default"
+            help="Overrides the brand default for messages sent from this account."
+            disabled={saving}
+          />
           <p className="text-xs text-muted leading-relaxed">
             {editingId
               ? 'Emails send via Brevo (primary) with Resend as fallback. Make sure this email domain is verified in both providers.'

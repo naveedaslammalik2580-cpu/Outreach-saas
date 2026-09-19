@@ -84,6 +84,15 @@ export interface UpdateBrandInput {
   logoUrl?: string | null
   websiteUrl?: string | null
   status?: BrandStatus
+  /**
+   * The brand's default signature, or null for none. Absent leaves it alone.
+   *
+   * Validated by `setBrandDefaultSignature`, not here: the id must name an
+   * active signature of this same brand, and that is a read the caller must
+   * not be able to skip. The composite foreign key refuses a cross-brand or
+   * cross-tenant id independently.
+   */
+  defaultSignatureId?: string | null
 }
 
 export async function updateBrand(id: string, workspaceId: string, input: UpdateBrandInput) {
@@ -112,6 +121,41 @@ export async function updateBrand(id: string, workspaceId: string, input: Update
     if (isUniqueViolation(error)) throw new DuplicateBrandError()
     throw error
   }
+}
+
+/**
+ * Point a brand at one of its own active signatures, or at none.
+ *
+ * Separate from `updateBrand` because it is the only brand field whose value
+ * has to be checked against another table. Both statements run in one
+ * transaction so the signature cannot be deactivated between the check and the
+ * write.
+ *
+ * Returns null when the brand is not this workspace's, and
+ * `SIGNATURE_NOT_FOUND` when the id is not an active signature of this brand —
+ * which is also what a cross-brand or cross-tenant id produces, so neither is
+ * confirmed to exist.
+ */
+export async function setBrandDefaultSignature(
+  id: string,
+  workspaceId: string,
+  signatureId: string | null,
+): Promise<{ ok: true } | { ok: false; reason: 'BRAND_NOT_FOUND' | 'SIGNATURE_NOT_FOUND' }> {
+  return prisma.$transaction(async (tx) => {
+    const brand = await tx.brand.findFirst({ where: { id, workspaceId }, select: { id: true } })
+    if (!brand) return { ok: false as const, reason: 'BRAND_NOT_FOUND' as const }
+
+    if (signatureId) {
+      const signature = await tx.emailSignature.findFirst({
+        where: { id: signatureId, workspaceId, brandId: id, isActive: true },
+        select: { id: true },
+      })
+      if (!signature) return { ok: false as const, reason: 'SIGNATURE_NOT_FOUND' as const }
+    }
+
+    await tx.brand.updateMany({ where: { id, workspaceId }, data: { defaultSignatureId: signatureId } })
+    return { ok: true as const }
+  })
 }
 
 /** Counts every operational record that would be destroyed by a hard delete. */

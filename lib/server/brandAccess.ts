@@ -117,7 +117,7 @@ export async function listAccessibleBrands(
   if (actor.isAdmin) {
     return prisma.brand.findMany({
       where: { workspaceId: actor.workspaceId, ...statusFilter },
-      select: { id: true, name: true, slug: true, status: true },
+      select: { id: true, name: true, slug: true, status: true, defaultSignatureId: true },
       orderBy: { name: 'asc' },
     })
   }
@@ -125,7 +125,7 @@ export async function listAccessibleBrands(
   const ids = await listAccessibleBrandIds(actor, options)
   return prisma.brand.findMany({
     where: { id: { in: ids }, workspaceId: actor.workspaceId, ...statusFilter },
-    select: { id: true, name: true, slug: true, status: true },
+    select: { id: true, name: true, slug: true, status: true, defaultSignatureId: true },
     orderBy: { name: 'asc' },
   })
 }
@@ -155,7 +155,7 @@ export async function requireBrandAccess(
     // from another tenant simply does not exist as far as this read is
     // concerned, so there is no object to leak.
     where: { id: brandId, workspaceId: actor.workspaceId },
-    select: { id: true, name: true, slug: true, status: true },
+    select: { id: true, name: true, slug: true, status: true, defaultSignatureId: true },
   })
   if (!brand) return { ok: false, error: notFoundResponse('Brand') }
 

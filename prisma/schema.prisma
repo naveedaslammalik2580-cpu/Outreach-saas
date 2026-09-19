@@ -198,6 +198,16 @@ model Brand {
   senderAccounts      SenderAccount[]
   emailTemplates      EmailTemplate[]
   emailSignatures     EmailSignature[]
+  /// The signature used for this brand's sends when the sending account names
+  /// none of its own. Optional: a brand with no default simply sends none.
+  ///
+  /// The composite key carries the brand's own `id` and `workspaceId`, so a
+  /// brand can only ever point at a signature that already belongs to it. A
+  /// cross-brand or cross-tenant default is impossible at the database level,
+  /// not merely refused by the API. NoAction: a signature that is a brand
+  /// default must be cleared before it can be deleted.
+  defaultSignatureId  String?
+  defaultSignature    EmailSignature?      @relation("BrandDefaultSignature", fields: [defaultSignatureId, id, workspaceId], references: [id, brandId, workspaceId], onDelete: NoAction, onUpdate: NoAction)
   campaigns           Campaign[]
   campaignSenders     Campaign[]           @relation("CampaignSenderBrand")
   campaignTemplates   Campaign[]           @relation("CampaignTemplateBrand")
@@ -286,6 +296,15 @@ model SenderAccount {
   /// authority.
   brandId      String
   brand        Brand        @relation(fields: [brandId, workspaceId], references: [id, workspaceId], onDelete: NoAction)
+  /// Overrides `Brand.defaultSignatureId` for messages sent through this
+  /// account. Null means "use the brand default", which is the normal case —
+  /// it is deliberately not a second copy of the brand's choice, so changing
+  /// the brand default moves every sender that has not opted out.
+  ///
+  /// Composite FK: the signature must belong to this sender's own brand and
+  /// workspace. NoAction, like the brand default.
+  signatureId  String?
+  signature    EmailSignature? @relation("SenderSignature", fields: [signatureId, brandId, workspaceId], references: [id, brandId, workspaceId], onDelete: NoAction, onUpdate: NoAction)
   campaigns    Campaign[]
   emailLogs    EmailLog[]
   createdAt    DateTime     @default(now())
@@ -304,6 +323,7 @@ model SenderAccount {
   @@index([brandId])
   @@index([brandId, isActive])
   @@index([brandId, ownerId])
+  @@index([signatureId, brandId, workspaceId])
 }
 
 /// Brand-shared, provider-independent signatures. Banner bytes are retained
@@ -331,7 +351,13 @@ model EmailSignature {
   bannerToken     String    @unique @default(uuid())
   bannerMimeType  String
   bannerImageData Bytes
+  /// Deprecated as of Phase 2b: template-level selection is no longer shown in
+  /// the UI. Retained so existing rows and API clients keep working.
   templates       EmailTemplate[]
+  /// Brands that use this signature as their default, and sender accounts that
+  /// override that default with this one.
+  brandDefaults   Brand[]         @relation("BrandDefaultSignature")
+  senderAccounts  SenderAccount[] @relation("SenderSignature")
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -353,6 +379,12 @@ model EmailTemplate {
   subject     String
   body        String
   variables   String[]
+  /// DEPRECATED (Phase 2b). Signatures moved to the brand and sender level:
+  /// see `Brand.defaultSignatureId` and `SenderAccount.signatureId`, which are
+  /// what `resolveSignatureForSend` actually consults. These two columns are
+  /// retained, still validated by the API and still writable, so existing rows
+  /// and older clients keep working — but nothing reads them when sending, and
+  /// the template UI no longer offers them. Do not add new readers.
   signatureMode TemplateSignatureMode @default(NONE)
   signatureId   String?
   signature     EmailSignature? @relation(fields: [signatureId, brandId, workspaceId], references: [id, brandId, workspaceId], onDelete: NoAction)
@@ -635,6 +667,16 @@ model EmailLog {
   senderAccountId   String?
   // C-10: SetNull — keep log even if sender account deleted
   senderAccount     SenderAccount? @relation(fields: [senderAccountId], references: [id], onDelete: SetNull)
+  /// Which signature this message was sent under, resolved at send time from
+  /// the sender's own selection and then the brand default. Frozen here like
+  /// the rest of the attribution: later changes to either setting must never
+  /// rewrite what actually went out.
+  ///
+  /// Deliberately **not** a foreign key. A log is a historical record, so it
+  /// must survive the deletion of the signature it names — a FK would either
+  /// block that deletion or null the column and lose the fact. Phase 3 renders
+  /// the signature into the body; this column only records the decision.
+  resolvedSignatureId String?
   unsubscribeToken  String?        @unique
   providerMessageId String?
   /// The RFC 5322 `Message-ID` we put on the outgoing mail ourselves, without

@@ -37,6 +37,7 @@ import {
 } from '@/lib/safety/controls'
 import { checkLeadSendable, checkSenderEligibility } from './senderPolicy'
 import { principalBrandAccessWithin } from './brandAccess'
+import { resolveSignatureForSend } from './signatureResolution'
 import { evaluateCampaignApproval } from './campaignApproval'
 import {
   commitSenderCapacity,
@@ -197,6 +198,25 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     }
   }
 
+  // Which signature this message goes out under: the sender's own selection,
+  // else the brand default, else none. Resolved here, before the provider is
+  // touched, so the value recorded on the log is the one that was true at send
+  // time rather than whatever the settings say by the time the log is written.
+  //
+  // Phase 3 renders it into the body. Nothing below appends it — the message
+  // handed to the provider is byte-for-byte what it was before this column
+  // existed — and a failure to resolve must never block a send.
+  let resolvedSignatureId: string | null = null
+  try {
+    resolvedSignatureId = await resolveSignatureForSend({
+      senderAccountId: sender.id,
+      workspaceId: input.workspaceId,
+      brandId: input.brandId,
+    })
+  } catch (error) {
+    console.error('[dispatch:resolveSignatureForSend]', error)
+  }
+
   // ── 2. reserve capacity before the provider is touched ──────────────────
   const quotaKey: QuotaKey = {
     workspaceId: input.workspaceId,
@@ -304,6 +324,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       replyToken,
       // Which provider to check when reconciling, when it is known.
       provider: providerResult.provider ?? null,
+      resolvedSignatureId,
     })
     // Reservation deliberately kept: the message may have gone out.
     return {
@@ -333,6 +354,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       rfcMessageId,
       replyToken,
       provider: providerResult.provider ?? null,
+      resolvedSignatureId,
     })
     await releaseSenderCapacity(quotaKey)
     // A rejected send is rare and actionable, so it is always reported —
@@ -366,6 +388,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     rfcMessageId,
     replyToken,
     provider: providerResult.provider ?? null,
+    resolvedSignatureId,
   })
 
   await commitSenderCapacity(quotaKey)
@@ -478,6 +501,10 @@ function writeLog(
     /// The token in this message's Reply-To; the primary reply-matching key.
     replyToken: string | null
     provider: string | null
+    /// Frozen attribution, like `from`: which signature was in effect for this
+    /// message. Recorded on failed and uncertain attempts too, because those
+    /// may still have reached the recipient.
+    resolvedSignatureId: string | null
   },
 ) {
   return prisma.emailLog.create({
@@ -507,6 +534,7 @@ function writeLog(
       providerMessageId: fields.providerMessageId,
       rfcMessageId: fields.rfcMessageId,
       replyToken: fields.replyToken,
+      resolvedSignatureId: fields.resolvedSignatureId,
       idempotencyKey: input.idempotencyKey,
     },
     select: { id: true },

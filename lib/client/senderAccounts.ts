@@ -14,6 +14,11 @@ export interface SenderAccount {
   /** Who created this sender. It does not limit use: every member of its brand may send through it. */
   ownerId: string
   workspaceId: string
+  /**
+   * This account's own signature, overriding the brand default. Null means it
+   * follows `BrandSummary.defaultSignatureId`.
+   */
+  signatureId?: string | null
   createdAt: string
   updatedAt: string
 }
@@ -29,6 +34,8 @@ export interface CreateSenderAccountData {
   email: string
   name: string
   dailyLimit?: number
+  /** Null, or omitted, means "use the brand default". */
+  signatureId?: string | null
 }
 
 export interface UpdateSenderAccountData {
@@ -36,6 +43,8 @@ export interface UpdateSenderAccountData {
   dailyLimit?: number
   isActive?: boolean
   warmupStatus?: string
+  /** Null clears the override and returns the account to the brand default. */
+  signatureId?: string | null
 }
 
 export function listSenderAccounts(page = 1, limit = 20): Promise<ApiResponse<PaginatedResult<SenderAccount>>> {

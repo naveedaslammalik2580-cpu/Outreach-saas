@@ -3,7 +3,7 @@ import { requireBrandAccess, requireBrandRecordAccess } from '@/lib/server/brand
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/middleware/auth'
 import type { AuthContext } from '@/middleware/auth'
-import { getSenderAccountById, updateSenderAccount, deleteSenderAccount } from '@/lib/db'
+import { getSenderAccountById, updateSenderAccount, deleteSenderAccount, SenderSignatureError } from '@/lib/db'
 import { successResponse, errorResponse, notFoundResponse } from '@/lib/api/response'
 import { updateSenderAccountSchema } from '@/lib/api/validation'
 
@@ -55,8 +55,10 @@ export async function PATCH(
       }
 
       const account = await updateSenderAccount(params.id, parsed.data)
+      if (!account) return notFoundResponse('Sender account')
       return successResponse(account)
-    } catch {
+    } catch (error) {
+      if (error instanceof SenderSignatureError) return errorResponse(error.message, 404)
       return errorResponse('Failed to update sender account', 500)
     }
   })(request)

@@ -1,5 +1,20 @@
 'use client'
 
+/**
+ * DEPRECATED (Phase 2b). No longer rendered anywhere.
+ *
+ * Templates no longer select a signature. The send-time choice now comes from
+ * the sender account's own selection and then the brand default — see
+ * `lib/server/signatureResolution.ts`, `components/signatures/SignatureSelect.tsx`
+ * and the pickers on the Brands and Sender Accounts pages.
+ *
+ * Kept, unreferenced, because `EmailTemplate.signatureMode`/`signatureId` and
+ * their API validation are still in place for existing rows and older clients.
+ * If template-level selection is ever revived, this is the control it had; if
+ * the columns are dropped, delete this file with them. Do not wire it back in
+ * without also deciding which of the three settings wins.
+ */
+
 import { useId, useState } from 'react'
 import useSWR from 'swr'
 import { Button } from '@/components/ui/Button'

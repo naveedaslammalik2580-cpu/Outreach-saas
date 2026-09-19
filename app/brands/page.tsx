@@ -13,6 +13,7 @@ import { useBrands } from '@/lib/context/brand-context'
 import { apiRequest } from '@/lib/client/api'
 import type { BrandSummary } from '@/lib/client/brands'
 import { getMembers, MEMBERS_KEY } from '@/lib/client/workspace'
+import { SignatureSelect } from '@/components/signatures/SignatureSelect'
 
 /**
  * No slug field: the server derives it from the name (`normalizeBrandSlug`) on
@@ -27,6 +28,7 @@ export default function BrandsPage() {
   const [form, setForm] = useState<BrandForm>(empty)
   const [editing, setEditing] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [signingBrand, setSigningBrand] = useState<string | null>(null)
   const { data, mutate } = useSWR(isAdmin ? MEMBERS_KEY : null, getMembers)
   const members = data?.data ?? []
 
@@ -60,6 +62,23 @@ export default function BrandsPage() {
     if (result.error) return void toast.error(result.error)
     await refresh()
     toast.success(brand.status === 'ACTIVE' ? 'Brand archived; history retained' : 'Brand restored')
+  }
+
+  /**
+   * The brand's default signature, applied to every send from this brand whose
+   * sender account names none of its own.
+   *
+   * Saved on change rather than through the form above: that form is shared
+   * between create and edit, and a brand being created has no id yet — so no
+   * signature of its own to choose from.
+   */
+  const setDefaultSignature = async (brandId: string, signatureId: string | null) => {
+    setSigningBrand(brandId)
+    const result = await apiRequest('PATCH', `/api/brands/${brandId}`, { defaultSignatureId: signatureId })
+    setSigningBrand(null)
+    if (result.error) return void toast.error(result.error)
+    await refresh()
+    toast.success(signatureId ? 'Default signature updated' : 'Default signature cleared')
   }
 
   const assign = async (brandId: string, userId: string, checked: boolean) => {
@@ -124,6 +143,18 @@ export default function BrandsPage() {
                 {brand.status !== 'ACTIVE' && (
                   <p className="text-xs text-muted mt-1">History retained.</p>
                 )}
+
+                <div className="border-t border-border pt-4 mt-4">
+                  <SignatureSelect
+                    label="Default signature"
+                    brandId={brand.id}
+                    value={brand.defaultSignatureId ?? null}
+                    onChange={(signatureId) => void setDefaultSignature(brand.id, signatureId)}
+                    noneLabel="No Signature"
+                    help="Used for every send from this brand unless the sender account picks its own."
+                    disabled={signingBrand === brand.id}
+                  />
+                </div>
 
                 <fieldset className="border-t border-border pt-4 mt-4">
                   <legend className="text-xs font-medium uppercase tracking-wide text-muted">Assigned members</legend>

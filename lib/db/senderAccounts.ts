@@ -1,7 +1,7 @@
 import { principalBrandAccessWithin } from '@/lib/server/brandAccess'
 import { prisma } from './client'
 import type { CreateSenderAccountInput, UpdateSenderAccountInput } from './types'
-import { WarmupStatus } from '@prisma/client'
+import { WarmupStatus, type Prisma } from '@prisma/client'
 
 const SENDER_SAFE_SELECT = {
   id: true,
@@ -14,9 +14,39 @@ const SENDER_SAFE_SELECT = {
   ownerId: true,
   workspaceId: true,
   brandId: true,
+  signatureId: true,
   createdAt: true,
   updatedAt: true,
 } as const
+
+/**
+ * Thrown when a sender is pointed at a signature that is not an active
+ * signature of its own brand.
+ *
+ * The composite foreign key refuses the write independently, but a constraint
+ * violation surfaces as an unexplained 500; this makes the refusal a 404 that
+ * neither confirms nor denies that the id exists elsewhere.
+ */
+export class SenderSignatureError extends Error {
+  constructor() {
+    super('That signature is not an active signature of this sender’s brand.')
+    this.name = 'SenderSignatureError'
+  }
+}
+
+/** Runs inside the caller's transaction, so the signature cannot be deactivated between check and write. */
+async function assertSignatureBelongsToBrand(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  brandId: string,
+  signatureId: string,
+) {
+  const signature = await tx.emailSignature.findFirst({
+    where: { id: signatureId, workspaceId, brandId, isActive: true },
+    select: { id: true },
+  })
+  if (!signature) throw new SenderSignatureError()
+}
 
 export async function getSenderAccountById(id: string) {
   try {
@@ -89,6 +119,7 @@ export async function createSenderAccount(data: CreateSenderAccountInput) {
   try {
     return await prisma.$transaction(async tx => {
       if (!await principalBrandAccessWithin(tx, data.ownerId, data.workspaceId, data.brandId)) return null
+      if (data.signatureId) await assertSignatureBelongsToBrand(tx, data.workspaceId, data.brandId, data.signatureId)
       return tx.senderAccount.create({
       // A newly added identity starts switched off and cold, whoever added it.
       // The column defaults are `isActive: true` / `COLD`, so relying on them
@@ -100,6 +131,7 @@ export async function createSenderAccount(data: CreateSenderAccountInput) {
     })
     })
   } catch (error) {
+    if (error instanceof SenderSignatureError) throw error
     console.error('[senderAccounts:createSenderAccount]', error)
     return null
   }
@@ -107,12 +139,26 @@ export async function createSenderAccount(data: CreateSenderAccountInput) {
 
 export async function updateSenderAccount(id: string, data: UpdateSenderAccountInput) {
   try {
-    return await prisma.senderAccount.update({
-      where: { id },
-      data,
-      select: SENDER_SAFE_SELECT,
+    // A plain update when no signature is involved, so the common edit keeps
+    // its single statement. The brand is read only when it has to be: the
+    // signature must belong to *this* account's brand, and the account is the
+    // only thing that knows which brand that is.
+    if (data.signatureId === undefined) {
+      return await prisma.senderAccount.update({ where: { id }, data, select: SENDER_SAFE_SELECT })
+    }
+    return await prisma.$transaction(async tx => {
+      const existing = await tx.senderAccount.findUnique({
+        where: { id },
+        select: { brandId: true, workspaceId: true },
+      })
+      if (!existing) return null
+      if (data.signatureId) {
+        await assertSignatureBelongsToBrand(tx, existing.workspaceId, existing.brandId, data.signatureId)
+      }
+      return tx.senderAccount.update({ where: { id }, data, select: SENDER_SAFE_SELECT })
     })
   } catch (error) {
+    if (error instanceof SenderSignatureError) throw error
     console.error('[senderAccounts:updateSenderAccount]', error)
     return null
   }

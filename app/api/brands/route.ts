@@ -52,7 +52,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
           const brands = await prisma.brand.findMany({
             where: { workspaceId: actor.workspaceId },
             orderBy: [{ status: 'asc' }, { name: 'asc' }],
-            select: { id: true, name: true, slug: true, status: true, logoUrl: true, websiteUrl: true, createdAt: true },
+            select: { id: true, name: true, slug: true, status: true, logoUrl: true, websiteUrl: true, createdAt: true, defaultSignatureId: true },
           })
           return successResponse(brands)
         }
