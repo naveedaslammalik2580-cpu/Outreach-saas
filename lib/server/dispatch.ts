@@ -38,6 +38,7 @@ import {
 import { checkLeadSendable, checkSenderEligibility } from './senderPolicy'
 import { principalBrandAccessWithin } from './brandAccess'
 import { resolveSignatureForSend } from './signatureResolution'
+import { renderSignatureHtml, renderSignatureText, type SignatureForRender } from '@/lib/email/signatureRenderer'
 import { evaluateCampaignApproval } from './campaignApproval'
 import {
   commitSenderCapacity,
@@ -207,14 +208,40 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   // handed to the provider is byte-for-byte what it was before this column
   // existed — and a failure to resolve must never block a send.
   let resolvedSignatureId: string | null = null
+  let signature: SignatureForRender | null = null
   try {
     resolvedSignatureId = await resolveSignatureForSend({
       senderAccountId: sender.id,
       workspaceId: input.workspaceId,
       brandId: input.brandId,
     })
+    if (resolvedSignatureId) {
+      // Never `bannerImageData`. The bytes are served by their own public route
+      // from the token, so pulling megabytes of image into the send path just
+      // to build a URL would be pure waste.
+      // Two primary-key lookups in parallel rather than a join: the brand name
+      // is wanted only for the plain-text footer, and keeping it separate means
+      // the signature projection stays a flat list of the columns that are
+      // actually rendered.
+      const [row, brand] = await Promise.all([
+        prisma.emailSignature.findUnique({
+          where: { id: resolvedSignatureId },
+          select: {
+            bannerToken: true, bannerAltText: true, bannerLink: true, websiteUrl: true,
+            linkedinUrl: true, facebookUrl: true, instagramUrl: true, xUrl: true,
+            showSocialLinks: true,
+          },
+        }),
+        prisma.brand.findUnique({ where: { id: input.brandId }, select: { name: true } }),
+      ])
+      signature = row ? { ...row, brandName: brand?.name ?? null } : null
+    }
   } catch (error) {
-    console.error('[dispatch:resolveSignatureForSend]', error)
+    // A signature is decoration on a message that still has to go out. The id
+    // stays on the log either way, so the failure is visible without having
+    // cost anyone a send.
+    console.warn('[dispatch:signature] could not resolve or load the signature; sending without it', error)
+    signature = null
   }
 
   // ── 2. reserve capacity before the provider is touched ──────────────────
@@ -253,9 +280,20 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   const unsubscribeToken = crypto.randomBytes(32).toString('hex')
   const appUrl = appBaseUrl()
   const unsubscribeUrl = `${appUrl}/api/unsubscribe?token=${unsubscribeToken}`
-  const textBody = `${renderedBody}\n\n---\nTo stop receiving these emails: ${unsubscribeUrl}`
+  // The signature sits between the message and the unsubscribe footer: it is
+  // part of what the sender is saying, while the footer is the legal notice
+  // that closes every message. Both are appended at send time only — the body
+  // stored on EmailLog stays the copy that was actually written.
+  const signatureHtml = signature ? renderSignatureHtml(signature) : ''
+  const signatureText = signature ? renderSignatureText(signature) : ''
+
+  const textBody =
+    renderedBody +
+    (signatureText ? `\n\n${signatureText}` : '') +
+    `\n\n---\nTo stop receiving these emails: ${unsubscribeUrl}`
   const htmlBody =
     `${renderedBody.replace(/\n/g, '<br>')}<br><br>` +
+    signatureHtml +
     '<hr style="border:none;border-top:1px solid #eee;margin:24px 0;">' +
     `<p style="font-size:11px;color:#999;margin:0;">Don't want these emails? ` +
     `<a href="${unsubscribeUrl}" style="color:#999;">Unsubscribe</a></p>`
