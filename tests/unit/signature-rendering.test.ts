@@ -198,9 +198,10 @@ test('a resolved signature reaches the provider but never the stored log', async
   const html = h.provider.calls[0]!.html ?? ''
   assert.ok(html.includes(`/api/signature-banners/${TOKEN}`), 'the banner is in the sent HTML')
   assert.ok(html.includes('>LinkedIn</a>'))
-  // Order matters: the message, then the signature, then the legal footer.
+  // Order matters: the message, then the tracking pixel, then the signature.
   assert.ok(html.indexOf('Message copy') < html.indexOf('signature-banners'))
-  assert.ok(html.indexOf('signature-banners') < html.indexOf('Unsubscribe'))
+  assert.ok(html.indexOf('track/open') < html.indexOf('signature-banners'))
+  assert.doesNotMatch(html, /Unsubscribe/i, 'no footer goes out any more')
 
   const log = h.prisma.emailLog.rows.find((r) => r['id'] === result.emailLogId)!
   assert.equal(log['resolvedSignatureId'], SIGNATURE_ID)
@@ -215,7 +216,7 @@ test('no signature configured means the message is exactly what it was before', 
 
   const html = h.provider.calls[0]!.html ?? ''
   assert.ok(!html.includes('signature-banners'))
-  assert.ok(html.includes('Unsubscribe'), 'the unsubscribe footer is untouched')
+  assert.ok(!html.includes('<hr'), 'with no signature there is no divider either')
   const log = h.prisma.emailLog.rows.find((r) => r['id'] === result.emailLogId)!
   assert.equal(log['resolvedSignatureId'], null)
 })
@@ -252,7 +253,7 @@ test('the plain-text part carries the text footer, never the markup', async () =
   // The company line is the *brand's* name, which seedBasics calls Tetragenuis.
   assert.ok(text.includes('---\nTetragenuis\nhttps://tetramagnet.com'), text)
   assert.doesNotMatch(text, /<table|<img|<a /, 'no markup in the text part')
-  assert.ok(text.includes('To stop receiving these emails:'))
+  assert.doesNotMatch(text, /stop receiving these emails/i, 'the text footer is gone too')
 })
 
 // ── transactional mail ──────────────────────────────────────────────────────

@@ -5,6 +5,7 @@ import {
 import { formatMessageIdHeader } from '@/lib/email/messageId'
 import { parseFromHeader } from '@/lib/email/fromAddress'
 import { isAmbiguousProviderError } from '@/lib/email/providerAmbiguity'
+import { listUnsubscribeHeaders } from '@/lib/email/listUnsubscribe'
 
 export interface ProviderSendOptions {
   to: string
@@ -33,6 +34,14 @@ export interface ProviderSendOptions {
    * message lookup rather than resent. Never assume the two behave alike.
    */
   idempotencyKey?: string
+  /**
+   * The token behind this message's `List-Unsubscribe` headers.
+   *
+   * Header-only: it never appears in the body, which carries no unsubscribe
+   * link of its own. Adapters turn it into headers via `listUnsubscribeHeaders`
+   * and emit nothing when it is absent.
+   */
+  unsubscribeToken?: string
 }
 
 export interface ProviderSendResult {
@@ -68,6 +77,14 @@ export async function sendViaBrevo(opts: ProviderSendOptions): Promise<ProviderS
     // went out as `amir@… <amir@…>`.
     const { name: senderName, email: senderEmail } = parseFromHeader(opts.from)
 
+    // One `headers` object for the message: Brevo takes a single map, so the
+    // Message-Id and the List-Unsubscribe pair have to be merged rather than
+    // set independently. Omitted entirely when there is nothing to put in it.
+    const headers = {
+      ...(messageIdHeader ? { 'Message-Id': messageIdHeader } : {}),
+      ...(listUnsubscribeHeaders(opts.unsubscribeToken) ?? {}),
+    }
+
     const response = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
       headers: {
@@ -86,7 +103,7 @@ export async function sendViaBrevo(opts: ProviderSendOptions): Promise<ProviderS
         // Setting `Message-Id` ourselves means the value a reply carries in
         // `In-Reply-To` is one we chose and stored, rather than whatever the
         // provider happened to generate.
-        ...(messageIdHeader && { headers: { 'Message-Id': messageIdHeader } }),
+        ...(Object.keys(headers).length > 0 && { headers }),
       }),
     })
 

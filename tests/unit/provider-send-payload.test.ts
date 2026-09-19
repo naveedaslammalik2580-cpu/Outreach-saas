@@ -42,9 +42,15 @@ beforeEach(() => {
   env.INBOUND_REPLY_ADDRESS = 'replies@tetramagnet.invalid'
 })
 
+const realAppUrl = env.NEXT_PUBLIC_APP_URL
+
 afterEach(() => {
   globalThis.fetch = realFetch
   delete env.INBOUND_REPLY_ADDRESS
+  // The List-Unsubscribe tests set this; put it back so test order cannot
+  // decide whether a later one sees those headers.
+  if (realAppUrl === undefined) delete env.NEXT_PUBLIC_APP_URL
+  else env.NEXT_PUBLIC_APP_URL = realAppUrl
 })
 
 const message = () => ({
@@ -55,6 +61,58 @@ const message = () => ({
   text: 'Hi',
   replyTo: inboundReplyAddressForToken(TOKEN),
   rfcMessageId: 'ours@app.invalid',
+})
+
+const UNSUB = 'b'.repeat(64)
+
+/**
+ * The List-Unsubscribe pair has to survive the same trip the Reply-To did.
+ *
+ * Both adapters take a single `headers` map, so the risk is not that the
+ * headers are wrong but that adding them drops the Message-ID already there —
+ * which would silently break reply threading. These assert on the whole map.
+ */
+test('both List-Unsubscribe headers reach the Resend request body, beside the Message-ID', async () => {
+  env.NEXT_PUBLIC_APP_URL = 'https://app.tetramagnet.com'
+  const captured = stubFetch({ id: 'resend-email-id' })
+  await sendViaResend({ ...message(), unsubscribeToken: UNSUB })
+
+  const request = captured.find((c) => c.url.includes('/emails'))!
+  assert.deepEqual(request.body['headers'], {
+    'Message-ID': '<ours@app.invalid>',
+    'List-Unsubscribe': `<https://app.tetramagnet.com/api/unsubscribe?token=${UNSUB}>`,
+    'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+  })
+  // Header-only: the body the recipient sees is untouched.
+  assert.equal(request.body['html'], '<p>Hi</p>')
+  assert.equal(request.body['text'], 'Hi')
+})
+
+test('both List-Unsubscribe headers reach the Brevo request body, beside the Message-Id', async () => {
+  env.NEXT_PUBLIC_APP_URL = 'https://app.tetramagnet.com'
+  const captured = stubFetch({ messageId: '<brevo-id@smtp-relay.invalid>' })
+  await sendViaBrevo({ ...message(), unsubscribeToken: UNSUB })
+
+  const request = captured.find((c) => c.url === 'https://api.brevo.com/v3/smtp/email')!
+  assert.deepEqual(request.body['headers'], {
+    'Message-Id': '<ours@app.invalid>',
+    'List-Unsubscribe': `<https://app.tetramagnet.com/api/unsubscribe?token=${UNSUB}>`,
+    'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+  })
+  assert.equal(request.body['htmlContent'], '<p>Hi</p>')
+})
+
+test('with no token the headers are absent and the Message-ID still goes out', async () => {
+  env.NEXT_PUBLIC_APP_URL = 'https://app.tetramagnet.com'
+  const resend = stubFetch({ id: 'resend-email-id' })
+  await sendViaResend(message())
+  assert.deepEqual(resend.find((c) => c.url.includes('/emails'))!.body['headers'],
+    { 'Message-ID': '<ours@app.invalid>' })
+
+  const brevo = stubFetch({ messageId: '<brevo-id@smtp-relay.invalid>' })
+  await sendViaBrevo(message())
+  assert.deepEqual(brevo.find((c) => c.url === 'https://api.brevo.com/v3/smtp/email')!.body['headers'],
+    { 'Message-Id': '<ours@app.invalid>' })
 })
 
 // ── Resend ──────────────────────────────────────────────────────────────────

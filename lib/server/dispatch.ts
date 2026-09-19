@@ -39,6 +39,7 @@ import { checkLeadSendable, checkSenderEligibility } from './senderPolicy'
 import { principalBrandAccessWithin } from './brandAccess'
 import { resolveSignatureForSend } from './signatureResolution'
 import { renderSignatureHtml, renderSignatureText, type SignatureForRender } from '@/lib/email/signatureRenderer'
+import { simplifyEmailHtml, htmlToPlainText } from '@/lib/email/bodyHtml'
 import { evaluateCampaignApproval } from './campaignApproval'
 import {
   commitSenderCapacity,
@@ -277,26 +278,25 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   // bare address rather than an empty quoted name.
   const fromHeader = formatFromHeader(sender.name, sender.email)
 
+  // Still minted and still stored on the log, although no link to it goes out
+  // any more: `/api/unsubscribe` resolves a token to its EmailLog, so every
+  // link already in someone's inbox has to keep working, and a header-based
+  // List-Unsubscribe would need exactly this token if it is ever added.
   const unsubscribeToken = crypto.randomBytes(32).toString('hex')
   const appUrl = appBaseUrl()
-  const unsubscribeUrl = `${appUrl}/api/unsubscribe?token=${unsubscribeToken}`
-  // The signature sits between the message and the unsubscribe footer: it is
-  // part of what the sender is saying, while the footer is the legal notice
-  // that closes every message. Both are appended at send time only — the body
-  // stored on EmailLog stays the copy that was actually written.
+  // The signature is appended at send time only; the body stored on EmailLog
+  // stays the copy that was actually written.
   const signatureHtml = signature ? renderSignatureHtml(signature) : ''
   const signatureText = signature ? renderSignatureText(signature) : ''
 
-  const textBody =
-    renderedBody +
-    (signatureText ? `\n\n${signatureText}` : '') +
-    `\n\n---\nTo stop receiving these emails: ${unsubscribeUrl}`
-  const htmlBody =
-    `${renderedBody.replace(/\n/g, '<br>')}<br><br>` +
-    signatureHtml +
-    '<hr style="border:none;border-top:1px solid #eee;margin:24px 0;">' +
-    `<p style="font-size:11px;color:#999;margin:0;">Don't want these emails? ` +
-    `<a href="${unsubscribeUrl}" style="color:#999;">Unsubscribe</a></p>`
+  // Nothing wraps the message: no container, no background, no font override.
+  // What reaches the provider is the paragraphs themselves, so the classifier
+  // sees mail a person could have typed rather than a newsletter.
+  const htmlBody = simplifyEmailHtml(renderedBody.replace(/\n/g, '<br>'))
+  // Derived from the same HTML rather than from the raw template: a template
+  // written with markup would otherwise put literal `<p>` tags in the part
+  // that is meant to be prose, which is exactly what a filter looks for.
+  const textBody = htmlToPlainText(htmlBody) + (signatureText ? `\n\n${signatureText}` : '')
 
   // Minted here, once, before any provider is chosen. The dispatch layer owns
   // the logical message identity: if Brevo refuses and Resend sends the retry,
@@ -309,7 +309,9 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   const replyToken = generateReplyToken()
   // Our own open-tracking pixel, keyed to this message's Message-ID, so opens
   // are recorded whichever provider delivers it. HTML part only.
-  const trackedHtmlBody = htmlBody + openPixelHtml(appUrl, rfcMessageId)
+  // Pixel first, then the signature. A client that clips a long message clips
+  // from the bottom, and an unloaded pixel records no open at all.
+  const trackedHtmlBody = htmlBody + openPixelHtml(appUrl, rfcMessageId) + signatureHtml
 
   let providerResult: Awaited<ReturnType<typeof dispatchToProvider>>
   let ambiguous = false
@@ -327,6 +329,10 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       // configured one cannot take a sub-address.
       replyTo: inboundReplyAddressForToken(replyToken),
       rfcMessageId,
+      // Becomes the `List-Unsubscribe` pair in the message headers. The body
+      // carries no unsubscribe link — this is the invisible control the mail
+      // client offers instead, and Gmail and Yahoo expect it from bulk senders.
+      unsubscribeToken,
       idempotencyKey: input.idempotencyKey,
     })
   } catch (error) {

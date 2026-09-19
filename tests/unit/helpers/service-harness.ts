@@ -28,6 +28,8 @@ export interface ProviderCall {
   html?: string
   /** The plain-text alternative, recorded so tests can assert on both parts. */
   text?: string
+  /** Header-only; the adapters turn it into the List-Unsubscribe pair. */
+  unsubscribeToken?: string
 }
 
 export interface FakeProvider {
@@ -105,6 +107,7 @@ export function createHarness(): Harness {
           replyTo: input.replyTo,
           html: input.html,
           text: input.text,
+          unsubscribeToken: input.unsubscribeToken,
         })
         if (provider.behaviour === 'timeout') {
           // Models the genuinely ambiguous case: the provider may or may not

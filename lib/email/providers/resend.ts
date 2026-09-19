@@ -7,6 +7,7 @@ import {
 } from '@/lib/safety/controls'
 import { formatMessageIdHeader } from '@/lib/email/messageId'
 import { isAmbiguousProviderError } from '@/lib/email/providerAmbiguity'
+import { listUnsubscribeHeaders } from '@/lib/email/listUnsubscribe'
 
 export type { ProviderSendOptions, ProviderSendResult }
 
@@ -37,6 +38,13 @@ export async function sendViaResend(opts: ProviderSendOptions): Promise<Provider
     // conversation on.
     const messageIdHeader = formatMessageIdHeader(opts.rfcMessageId ?? '')
 
+    // Merged into one map for the same reason as Brevo: the SDK takes a single
+    // `headers` object, so setting them separately would drop one.
+    const headers = {
+      ...(messageIdHeader ? { 'Message-ID': messageIdHeader } : {}),
+      ...(listUnsubscribeHeaders(opts.unsubscribeToken) ?? {}),
+    }
+
     const { data, error } = await getResend().emails.send(
       {
         from: opts.from,
@@ -49,7 +57,7 @@ export async function sendViaResend(opts: ProviderSendOptions): Promise<Provider
         // dropped — and a conditional spread escapes TypeScript's excess-property
         // check, so nothing flags it. See tests/unit/provider-send-payload.test.ts.
         ...(opts.replyTo && { replyTo: opts.replyTo }),
-        ...(messageIdHeader && { headers: { 'Message-ID': messageIdHeader } }),
+        ...(Object.keys(headers).length > 0 && { headers }),
       },
       opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : undefined,
     )
