@@ -84,6 +84,18 @@ test('my performance uses the team table’s own figures', async () => {
   assert.equal(mine.bounced, row.bounced)
 })
 
+test('the admin Performance tab reads only fields the real API returns', async () => {
+  // Regression: the tab read `emailsSent` and `replied`, which the server never
+  // sent, so both columns rendered "undefined" outside mock mode.
+  const h = await seed()
+  const row = await h.load<Perf>('lib/server/performance.js').performanceForUser('ws1', U2, {})
+  const panel = read('components', 'settings', 'PerformancePanel.tsx')
+  const columns = panel.slice(panel.indexOf('const COLUMNS'), panel.indexOf(']', panel.indexOf('const COLUMNS')))
+  const keys = Array.from(columns.matchAll(/key: '([^']+)'/g), (m) => m[1]!)
+  assert.ok(keys.includes('emailsAccepted') && keys.includes('leadsReplied'))
+  for (const key of keys) assert.ok(key in row, `the Performance tab reads "${key}", which the API does not return`)
+})
+
 test('with nothing sent every rate is zero, not NaN', async () => {
   const h = await seed()
   const perf = h.load<Perf>('lib/server/performance.js')

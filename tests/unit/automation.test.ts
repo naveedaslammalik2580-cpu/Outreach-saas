@@ -554,17 +554,15 @@ test('metrics separate emails sent from unique leads contacted', () => {
 
     const row = (data(req('GET', '/api/performance')).rows as Array<{
       userId: string
-      emailsSent: number
+      emailsAccepted: number
       uniqueLeadsContacted: number
-      automatedSent: number
     }>).find((r) => r.userId === IDS.user)!
 
-    assert.ok(row.emailsSent > 0)
+    assert.ok(row.emailsAccepted > 0)
     assert.ok(
-      row.uniqueLeadsContacted <= row.emailsSent,
+      row.uniqueLeadsContacted <= row.emailsAccepted,
       'a multi-step sequence sends more emails than it contacts leads',
     )
-    assert.ok(row.automatedSent > 0)
   } finally {
     restore()
   }

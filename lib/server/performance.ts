@@ -24,7 +24,7 @@
 import { EmailSource, SendOutcome } from '@prisma/client'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
-import type { MyPerformance } from '@/lib/workflow/types'
+import type { MyPerformance, UserPerformance } from '@/lib/workflow/types'
 
 export interface PerformanceFilters {
   brandIds?: string[]
@@ -34,33 +34,11 @@ export interface PerformanceFilters {
   batchId?: string | null
 }
 
-export interface UserPerformanceRow {
-  userId: string
-  name: string
-  email: string
-  role: string
-  leadsOwned: number
-  /** Every send attempt, including ones the provider rejected. */
-  emailsAttempted: number
-  /** Provider-accepted messages. */
-  emailsAccepted: number
-  /** Distinct leads that received at least one accepted message. */
-  uniqueLeadsContacted: number
-  delivered: number
-  opened: number
-  /** Distinct contacted leads that replied. The reply-rate numerator. */
-  leadsReplied: number
-  /** Total provider-confirmed reply messages. Never the numerator. */
-  replyMessages: number
-  /** Replies a person logged by hand. Reported apart from confirmed replies. */
-  manualReplyRecords: number
-  replyRate: number
-  bounced: number
-  failed: number
-  pendingFollowUps: number
-  activeBatches: number
-  activeCampaigns: number
-}
+/**
+ * The shared response row, so the server and the Performance tab cannot drift
+ * apart again. Field documentation lives on `UserPerformance`.
+ */
+export type UserPerformanceRow = UserPerformance
 
 function emailWhere(
   workspaceId: string,

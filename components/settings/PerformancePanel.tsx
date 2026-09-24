@@ -13,6 +13,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Button } from '@/components/ui/Button'
 import { getPerformance } from '@/lib/client/performance'
+import type { UserPerformance } from '@/lib/workflow/types'
 import { getMembers, MEMBERS_KEY } from '@/lib/client/workspace'
 import { listCampaigns } from '@/lib/client/campaigns'
 import { useAuth } from '@/lib/context/auth-context'
@@ -26,14 +27,16 @@ const FIELD_STYLE: React.CSSProperties = {
   fontSize: '12px',
 }
 
-const COLUMNS: Array<{ key: string; label: string; accent?: string }> = [
+// Keys are checked against the API row, so a renamed field fails the typecheck
+// instead of rendering "undefined".
+const COLUMNS: Array<{ key: keyof UserPerformance; label: string; accent?: string }> = [
   { key: 'leadsOwned', label: 'Leads' },
   { key: 'emailsAttempted', label: 'Attempted' },
-  { key: 'emailsSent', label: 'Emails sent', accent: 'rgb(var(--color-success))' },
+  { key: 'emailsAccepted', label: 'Emails sent', accent: 'rgb(var(--color-success))' },
   { key: 'uniqueLeadsContacted', label: 'Leads contacted' },
   { key: 'delivered', label: 'Delivered' },
   { key: 'opened', label: 'Opened' },
-  { key: 'replied', label: 'Replied', accent: 'rgb(var(--color-success))' },
+  { key: 'leadsReplied', label: 'Replied', accent: 'rgb(var(--color-success))' },
   { key: 'replyRate', label: 'Reply %' },
   { key: 'bounced', label: 'Bounced', accent: 'rgb(var(--color-warning))' },
   { key: 'failed', label: 'Failed', accent: 'rgb(var(--color-danger))' },
@@ -163,7 +166,7 @@ export function PerformancePanel() {
                     <span className="block text-[10px] text-muted font-mono">{row.role}</span>
                   </td>
                   {COLUMNS.map((c) => {
-                    const value = row[c.key as keyof typeof row]
+                    const value = row[c.key]
                     return (
                       <td
                         key={c.key}

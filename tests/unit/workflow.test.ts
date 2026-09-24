@@ -590,20 +590,36 @@ test('performance figures reconcile with the underlying rows', () => {
     const mine = db.emails.filter((e) => e.sentById === row.userId)
     const attempted = mine.filter((e) => e.status !== 'SCHEDULED')
     assert.equal(row.emailsAttempted, attempted.length)
-    assert.equal(row.emailsSent, attempted.filter((e) => e.status !== 'FAILED').length)
-    assert.ok(row.emailsSent <= row.emailsAttempted, 'sent never exceeds attempted')
-    assert.ok(row.delivered <= row.emailsSent, 'delivered never exceeds sent')
+    assert.equal(row.emailsAccepted, attempted.filter((e) => e.status !== 'FAILED').length)
+    assert.ok(row.emailsAccepted <= row.emailsAttempted, 'sent never exceeds attempted')
+    assert.ok(row.delivered <= row.emailsAccepted, 'delivered never exceeds sent')
 
+    // The documented rule, as on the server: distinct leads that replied over
+    // distinct leads contacted — not reply messages over emails.
     const expectedRate =
-      row.emailsSent === 0 ? 0 : Math.round((row.replied / row.emailsSent) * 1000) / 10
-    assert.equal(row.replyRate, expectedRate, 'reply rate uses accepted sends as denominator')
+      row.uniqueLeadsContacted === 0 ? 0 : Math.round((row.leadsReplied / row.uniqueLeadsContacted) * 1000) / 10
+    assert.equal(row.replyRate, expectedRate, 'reply rate uses unique leads contacted as denominator')
+  }
+})
+
+/** Every field of `UserPerformance`, which the real API returns and the Performance tab reads. */
+const PERFORMANCE_FIELDS = [
+  'activeBatches', 'activeCampaigns', 'bounced', 'delivered', 'email', 'emailsAccepted', 'emailsAttempted',
+  'failed', 'leadsOwned', 'leadsReplied', 'manualReplyRecords', 'name', 'opened', 'pendingFollowUps',
+  'replyMessages', 'replyRate', 'role', 'uniqueLeadsContacted', 'userId',
+]
+
+test('the mock performance API returns exactly the real API’s fields', () => {
+  reset('admin')
+  for (const row of data(req('GET', '/api/performance')).rows as Array<Record<string, unknown>>) {
+    assert.deepEqual(Object.keys(row).sort(), PERFORMANCE_FIELDS)
   }
 })
 
 test('a zero denominator yields zero, not NaN', () => {
   reset('admin')
   const row = (data(req('GET', '/api/performance')).rows as any[]).find(
-    (r) => r.emailsSent === 0,
+    (r) => r.emailsAccepted === 0,
   )
   if (row) {
     assert.equal(row.replyRate, 0)
@@ -653,6 +669,6 @@ test('performance keeps historical attribution after reassignment', () => {
   req('PATCH', `/api/leads/${lead.id}`, { ownerId: IDS.admin })
 
   const after = (data(req('GET', `/api/performance?userId=${IDS.user}`)).rows as any[])[0]!
-  assert.equal(after.emailsSent, before.emailsSent, 'past sends stay with the original sender')
+  assert.equal(after.emailsAccepted, before.emailsAccepted, 'past sends stay with the original sender')
   assert.equal(after.leadsOwned, before.leadsOwned - 1, 'current ownership moved')
 })

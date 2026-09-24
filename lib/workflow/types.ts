@@ -451,23 +451,36 @@ export interface AppNotification {
 
 // ── Admin per-user performance ──────────────────────────────────────────────
 
+/**
+ * One row of `GET /api/performance`.
+ *
+ * The single definition of the response: the server builds it
+ * (`lib/server/performance.ts` aliases it as `UserPerformanceRow`), the mock
+ * API returns it and the Performance tab reads it. It used to be declared
+ * twice with different field names, and the tab read `emailsSent` and
+ * `replied`, which the real API never sent.
+ */
 export interface UserPerformance {
   userId: string
   name: string
   email: string
   role: string
   leadsOwned: number
+  /** Every send attempt, including ones the provider rejected. */
   emailsAttempted: number
-  /** Individual emails accepted. A 3-step sequence to one lead counts 3. */
-  emailsSent: number
-  /** Distinct leads emailed at least once. Never inflated by extra steps. */
+  /** Provider-accepted messages. A 3-step sequence to one lead counts 3. */
+  emailsAccepted: number
+  /** Distinct leads that received at least one accepted message. */
   uniqueLeadsContacted: number
-  /** Of emailsSent, how many were one-off manual messages. */
-  manualSent: number
-  automatedSent: number
   delivered: number
   opened: number
-  replied: number
+  /** Distinct contacted leads that replied. The reply-rate numerator. */
+  leadsReplied: number
+  /** Total provider-confirmed reply messages. Never the numerator. */
+  replyMessages: number
+  /** Replies a person logged by hand. Reported apart from confirmed replies. */
+  manualReplyRecords: number
+  /** leadsReplied / uniqueLeadsContacted, as a percentage to one decimal. */
   replyRate: number
   bounced: number
   failed: number

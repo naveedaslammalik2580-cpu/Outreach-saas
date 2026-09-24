@@ -53,6 +53,10 @@ function performanceFor(userId: string, filters: Filters): UserPerformance {
   const failed = attempted.filter((e) => e.status === 'FAILED')
 
   const batches = db.batches.filter((b) => b.ownerId === userId && mockBrandRecordVisible(b))
+  const contactedLeads = new Set(sent.map((e) => e.leadId))
+  // Distinct leads, so several replies from one person count once — as on the server.
+  const repliedLeads = new Set(replied.map((e) => e.leadId))
+  const ownLeads = new Set(db.leads.filter((l) => l.ownerId === userId).map((l) => l.id))
 
   return {
     userId,
@@ -63,19 +67,17 @@ function performanceFor(userId: string, filters: Filters): UserPerformance {
     emailsAttempted: attempted.length,
     // A multi-step sequence sends several emails to one lead, so "emails sent"
     // and "leads contacted" are genuinely different numbers.
-    emailsSent: sent.length,
-    uniqueLeadsContacted: new Set(sent.map((e) => e.leadId)).size,
-    manualSent: sent.filter((e) => e.source === 'MANUAL').length,
-    automatedSent: sent.filter((e) => e.source !== 'MANUAL').length,
+    emailsAccepted: sent.length,
+    uniqueLeadsContacted: contactedLeads.size,
     delivered: delivered.length,
     opened: opened.length,
-    replied: replied.length,
+    leadsReplied: repliedLeads.size,
+    replyMessages: replied.length,
+    // Attributed through the lead's owner, as on the server.
+    manualReplyRecords: db.replies.filter((r) => r.source === 'MANUAL' && ownLeads.has(r.leadId)).length,
     // Denominator is unique leads contacted, not emails: following up three
     // times does not make a reply three times less likely to have happened.
-    replyRate: rate(
-      new Set(replied.map((e) => e.leadId)).size,
-      new Set(sent.map((e) => e.leadId)).size,
-    ),
+    replyRate: rate(repliedLeads.size, contactedLeads.size),
     bounced: bounced.length,
     failed: failed.length,
     pendingFollowUps: db.followUps.filter((f) => f.userId === userId && !f.done && mockBrandRecordVisible(f)).length,
@@ -94,14 +96,14 @@ function myPerformanceFor(userId: string): MyPerformance {
   const sent = getDb().emails.filter((e) =>
     e.sentById === userId && mockBrandRecordVisible(e) && e.status !== 'SCHEDULED' && e.status !== 'FAILED')
   return {
-    emailsSent: row.emailsSent,
+    emailsSent: row.emailsAccepted,
     opened: row.opened,
-    openRate: rate(row.opened, row.emailsSent),
-    replied: new Set(sent.filter((e) => Boolean(e.repliedAt)).map((e) => e.leadId)).size,
+    openRate: rate(row.opened, row.emailsAccepted),
+    replied: row.leadsReplied,
     replyRate: row.replyRate,
     followUpsSent: sent.filter((e) => (e.batchStepNumber ?? 1) > 1).length,
     bounced: row.bounced,
-    bounceRate: rate(row.bounced, row.emailsSent),
+    bounceRate: rate(row.bounced, row.emailsAccepted),
   }
 }
 
