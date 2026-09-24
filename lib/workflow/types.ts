@@ -476,6 +476,27 @@ export interface UserPerformance {
   activeCampaigns: number
 }
 
+/**
+ * The signed-in user's own figures, for the dashboard's "My Performance".
+ * Counts follow `UserPerformance`; rates are percentages to one decimal.
+ */
+export interface MyPerformance {
+  /** Provider-accepted emails. */
+  emailsSent: number
+  opened: number
+  /** Opened over emails sent. */
+  openRate: number
+  /** Distinct contacted leads that replied. */
+  replied: number
+  /** Distinct leads replied over distinct leads contacted, as in the team table. */
+  replyRate: number
+  /** Accepted emails from a sequence step after the first. */
+  followUpsSent: number
+  bounced: number
+  /** Bounced over emails sent. */
+  bounceRate: number
+}
+
 /** What an unrecognised notification renders as. */
 const UNKNOWN_NOTIFICATION_META: NotificationTypeMeta = {
   label: 'Notification',

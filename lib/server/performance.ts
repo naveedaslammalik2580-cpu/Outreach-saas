@@ -24,6 +24,7 @@
 import { EmailSource, SendOutcome } from '@prisma/client'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
+import type { MyPerformance } from '@/lib/workflow/types'
 
 export interface PerformanceFilters {
   brandIds?: string[]
@@ -325,4 +326,44 @@ async function performanceGrouped(
       activeCampaigns: activeCampaigns.get(user.id) ?? 0,
     }
   })
+}
+
+/**
+ * The dashboard's "My Performance" figures for one user.
+ *
+ * Built on `performanceForUser`, so every count is defined exactly as in the
+ * team Performance table, plus follow-up sends — accepted emails a sequence
+ * sent after its first step. Rates use the table's conventions: the reply rate
+ * is `replyRate` (distinct leads that replied over distinct leads contacted);
+ * open and bounce rates are over provider-accepted emails, as on the
+ * workspace dashboard.
+ */
+const rateOf = (part: number, whole: number): number =>
+  whole === 0 ? 0 : Math.round((part / whole) * 1000) / 10
+
+export async function myPerformance(
+  workspaceId: string,
+  user: { id: string; name: string; email: string; role: string },
+  filters: PerformanceFilters = {},
+): Promise<MyPerformance> {
+  const [row, followUpsSent] = await Promise.all([
+    performanceForUser(workspaceId, user, filters),
+    prisma.emailLog.count({
+      where: {
+        ...emailWhere(workspaceId, user.id, filters),
+        source: EmailSource.SEQUENCE_FOLLOWUP,
+        outcome: SendOutcome.ACCEPTED,
+      },
+    }),
+  ])
+  return {
+    emailsSent: row.emailsAccepted,
+    opened: row.opened,
+    openRate: rateOf(row.opened, row.emailsAccepted),
+    replied: row.leadsReplied,
+    replyRate: row.replyRate,
+    followUpsSent,
+    bounced: row.bounced,
+    bounceRate: rateOf(row.bounced, row.emailsAccepted),
+  }
 }

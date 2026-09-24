@@ -7,7 +7,7 @@ import { mockBrandRecordVisible, accessibleMockBrands } from '../brandScope'
  * receives their own row — asking for somebody else is refused rather than
  * quietly returning the caller's own figures.
  */
-import type { UserPerformance } from '@/lib/workflow/types'
+import type { MyPerformance, UserPerformance } from '@/lib/workflow/types'
 import type { EmailLog } from '@/lib/client/emails'
 import { getCurrentUser, getDb, isAdmin } from '../store'
 import { forbidden, type MockResult, ok, unauthorized, workspaceMemberIds } from './shared'
@@ -88,11 +88,34 @@ function performanceFor(userId: string, filters: Filters): UserPerformance {
   }
 }
 
+/** Mirrors `myPerformance` on the server: the caller only, over visible brands. */
+function myPerformanceFor(userId: string): MyPerformance {
+  const row = performanceFor(userId, { from: null, to: null, campaignId: null, batchId: null })
+  const sent = getDb().emails.filter((e) =>
+    e.sentById === userId && mockBrandRecordVisible(e) && e.status !== 'SCHEDULED' && e.status !== 'FAILED')
+  return {
+    emailsSent: row.emailsSent,
+    opened: row.opened,
+    openRate: rate(row.opened, row.emailsSent),
+    replied: new Set(sent.filter((e) => Boolean(e.repliedAt)).map((e) => e.leadId)).size,
+    replyRate: row.replyRate,
+    followUpsSent: sent.filter((e) => (e.batchStepNumber ?? 1) > 1).length,
+    bounced: row.bounced,
+    bounceRate: rate(row.bounced, row.emailsSent),
+  }
+}
+
 export function handlePerformance(
   method: string,
   path: string,
   params: URLSearchParams,
 ): MockResult | null {
+  if (path === '/api/performance/me' && method === 'GET') {
+    const me = getCurrentUser()
+    if (!me) return unauthorized()
+    if (!accessibleMockBrands().length) return ok(myPerformanceFor('__nobody__'))
+    return ok(myPerformanceFor(me.id))
+  }
   if (path !== '/api/performance' || method !== 'GET') return null
 
   const db = getDb()

@@ -17,6 +17,8 @@ export interface EmailLog {
   campaignId?: string
   /** Automation batch that produced this email, when it came from one. */
   batchId?: string
+  /** The batch step that sent it; a step after the first is a follow-up. */
+  batchStepNumber?: number
   senderAccountId?: string
   sentById?: string
   /** Owner of the lead this email was sent to. Drives per-user visibility. */

@@ -702,6 +702,7 @@ export function handleBatches(
         status: 'SENT',
         leadId: lead.id,
         batchId: batch.id,
+        batchStepNumber: step.stepNumber,
         senderAccountId: senderId,
         sentById: batch.ownerId,
         ownerId: batch.ownerId,

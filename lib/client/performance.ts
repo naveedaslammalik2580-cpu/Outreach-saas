@@ -1,5 +1,5 @@
 import { apiRequest, type ApiResponse } from './api'
-import type { UserPerformance } from '@/lib/workflow/types'
+import type { MyPerformance, UserPerformance } from '@/lib/workflow/types'
 
 export interface PerformanceFilters {
   /** Admin-only. A member requesting another user receives 403. */
@@ -26,4 +26,9 @@ export function getPerformance(
   }
   const qs = search.toString()
   return apiRequest('GET', `/api/performance${qs ? `?${qs}` : ''}`)
+}
+
+/** The signed-in user's own figures for the selected brand. Never another user's. */
+export function getMyPerformance(): Promise<ApiResponse<MyPerformance>> {
+  return apiRequest('GET', '/api/performance/me')
 }

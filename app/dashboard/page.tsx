@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/ui/PageHeader'
 import { StatCard } from '@/components/ui/StatCard'
 import { StatCardSkeleton } from '@/components/ui/Skeleton'
 import { RecentActivity } from '@/components/activity/RecentActivity'
+import { MyPerformance } from '@/components/dashboard/MyPerformance'
 import { useAuth } from '@/lib/context/auth-context'
 import { getUserMetrics, getAdminMetrics } from '@/lib/client/metrics'
 import type { UserMetrics, AdminMetrics } from '@/lib/db/types'
@@ -152,8 +153,10 @@ export default function DashboardPage() {
           adminMetrics={adminData?.data}
         />
       )}
-      {/* Below the metrics, and independent of them: its own request, so a
-          metrics failure does not hide the feed or the other way round. */}
+      {/* Below the metrics, and independent of them: each has its own request,
+          so one failing does not hide the others. Members get their own
+          figures here; admins have the full team table in Settings. */}
+      {!isAdmin && <MyPerformance />}
       <RecentActivity />
     </DashboardLayout>
   )

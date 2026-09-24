@@ -24,6 +24,7 @@ const POLLED = [
   'app/replies/page.tsx',
   'app/dashboard/page.tsx',
   'components/activity/RecentActivity.tsx',
+  'components/dashboard/MyPerformance.tsx',
   'components/notifications/NotificationBell.tsx',
 ]
 
