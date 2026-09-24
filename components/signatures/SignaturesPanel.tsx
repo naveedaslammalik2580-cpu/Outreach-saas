@@ -3,8 +3,7 @@
 import { useEffect, useState } from 'react'
 import useSWR from 'swr'
 import toast from 'react-hot-toast'
-import { DashboardLayout } from '@/components/layout/DashboardLayout'
-import { PageHeader } from '@/components/ui/PageHeader'
+import { TabPanelHeader } from '@/components/ui/TabLayout'
 import { Table, type Column } from '@/components/ui/Table'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -31,7 +30,8 @@ const socialFields = [
   ['instagramUrl', 'Instagram'], ['xUrl', 'X'],
 ] as const
 
-export default function SignaturesPage() {
+/** The Signatures tab of the Resources page. */
+export function SignaturesPanel() {
   const { brands, selectedId, ready } = useBrands()
   const key = `/api/signatures?brandId=${encodeURIComponent(selectedId)}`
   const { data, error, isLoading, mutate } = useSWR(ready ? key : null, async (url: string) => {
@@ -124,8 +124,8 @@ export default function SignaturesPage() {
     <img src={preview} alt={form.bannerAltText} className="max-w-full max-h-64 object-contain" />
   ) : <p className="text-sm text-muted">Upload your existing banner to preview it here.</p>
 
-  return <DashboardLayout title="Email Signatures">
-    <PageHeader title="Email Signatures" subtitle="Manage reusable signature banners for your brands. Use the brand selector above to filter."
+  return <>
+    <TabPanelHeader subtitle="Manage reusable signature banners for your brands. Use the brand selector above to filter."
       actions={<Button onClick={() => start(null)} disabled={!brands.some(b => b.status === 'ACTIVE')}>Add Signature</Button>} />
     {error ? <div role="alert" className="text-sm text-danger mb-4">Could not load signatures. <Button variant="secondary" size="sm" onClick={() => void mutate()}>Retry</Button></div> :
       <Table columns={columns} data={data ?? []} loading={isLoading} emptyMessage="No signatures yet for this brand selection." />}
@@ -179,5 +179,5 @@ export default function SignaturesPage() {
     <ConfirmDialog isOpen={Boolean(deleting)} onClose={() => { if (!deleteBusy) setDeleting(null) }} onConfirm={() => void remove()}
       title="Delete signature?" loading={deleteBusy}
       message={`Delete “${deleting?.name ?? ''}” and its banner permanently?${deleting?.isBrandDefault ? ' This brand will have no default signature until you choose another.' : ''}`} />
-  </DashboardLayout>
+  </>
 }

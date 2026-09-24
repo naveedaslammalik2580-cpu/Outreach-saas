@@ -1,15 +1,14 @@
 'use client'
 
 /**
- * Admin per-user performance.
+ * Admin per-user performance: the Performance tab of the Settings page.
  *
- * A member reaching this page sees only their own row — the API refuses a
+ * A member reaching this sees only their own row — the API refuses a
  * request for anyone else, so hiding the UI is not the only control.
  */
 import { useState } from 'react'
 import useSWR from 'swr'
-import { DashboardLayout } from '@/components/layout/DashboardLayout'
-import { PageHeader } from '@/components/ui/PageHeader'
+import { TabPanelHeader } from '@/components/ui/TabLayout'
 import { Spinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Button } from '@/components/ui/Button'
@@ -43,7 +42,7 @@ const COLUMNS: Array<{ key: string; label: string; accent?: string }> = [
   { key: 'activeCampaigns', label: 'Campaigns' },
 ]
 
-export default function TeamPerformancePage() {
+export function PerformancePanel() {
   const { isAdmin } = useAuth()
   const [userId, setUserId] = useState('')
   const [from, setFrom] = useState('')
@@ -78,9 +77,8 @@ export default function TeamPerformancePage() {
   }
 
   return (
-    <DashboardLayout title="Team Performance">
-      <PageHeader
-        title={adminView ? 'Team performance' : 'Your performance'}
+    <>
+      <TabPanelHeader
         subtitle={
           adminView
             ? 'Per-user outreach results across this workspace'
@@ -187,6 +185,6 @@ export default function TeamPerformancePage() {
         “Attempted” counts every dispatch; “Sent” counts only messages the
         provider accepted. In mock mode these figures come from simulated sends.
       </p>
-    </DashboardLayout>
+    </>
   )
 }

@@ -136,11 +136,12 @@ test('the wordmark is large, two-tone, and has a tagline under it', () => {
 test('Settings is pinned to the bottom, outside the scrolling list', () => {
   const sidebar = read('components', 'layout', 'Sidebar.tsx')
   const nav = sidebar.slice(sidebar.indexOf('<nav'), sidebar.indexOf('</nav>'))
-  assert.ok(!/SETTINGS_ITEM|'\/settings'/.test(sidebar.slice(sidebar.indexOf('const ADMIN_ITEMS'), sidebar.indexOf('const SETTINGS_ITEM'))),
-    'Settings is still in the scrolling admin list')
+  assert.ok(!/'\/settings'/.test(sidebar.slice(sidebar.indexOf('const NAV_ITEMS'), sidebar.indexOf('const SETTINGS_ITEM'))),
+    'Settings is still in the scrolling list')
   assert.ok(!/SETTINGS_ITEM/.test(nav), 'Settings renders inside the scrolling nav')
   assert.match(sidebar, /flex-1 min-h-0 overflow-y-auto/, 'only the list should scroll')
-  assert.match(sidebar, /<div className="sticky bottom-0 shrink-0 border-t border-border bg-bg2[^"]*"[^>]*>\s*\{renderItem\(SETTINGS_ITEM\)\}/)
+  // The pinned footer is the whole admin section: its heading, then Settings.
+  assert.match(sidebar, /<div className="sticky bottom-0 shrink-0 border-t border-border bg-bg2[^"]*"[^>]*>\s*<p id="sidebar-admin-heading"[^>]*>\s*Admin\s*<\/p>\s*\{renderItem\(SETTINGS_ITEM\)\}/)
   assert.match(sidebar, /fixed inset-y-0 left-0 h-\[100dvh\]/)
 })
 

@@ -5,9 +5,8 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import useSWR from 'swr'
 import { format } from 'date-fns'
-import { DashboardLayout } from '@/components/layout/DashboardLayout'
 import { Pagination } from '@/components/ui/Pagination'
-import { PageHeader } from '@/components/ui/PageHeader'
+import { TabPanelHeader } from '@/components/ui/TabLayout'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Badge } from '@/components/ui/Badge'
@@ -59,7 +58,8 @@ function validateField(name: string, value: string): string {
   return ''
 }
 
-export default function CampaignsPage() {
+/** The Campaigns tab of the Outreach page. Each campaign opens at /campaigns/[id]. */
+export function CampaignsPanel() {
   const { activeBrand, brands } = useBrands()
   const router = useRouter()
   const [page, setPage] = useState(1)
@@ -202,9 +202,8 @@ export default function CampaignsPage() {
   })
 
   return (
-    <DashboardLayout title="Campaigns">
-      <PageHeader
-        title="Campaigns"
+    <>
+      <TabPanelHeader
         subtitle={`${data?.data?.pagination?.total ?? 0} total`}
         actions={
           <Button onClick={openCreate}>
@@ -333,6 +332,6 @@ export default function CampaignsPage() {
         message="This will permanently delete the campaign and all its data including email logs. This cannot be undone."
         confirmLabel="Delete Campaign"
       />
-    </DashboardLayout>
+    </>
   )
 }

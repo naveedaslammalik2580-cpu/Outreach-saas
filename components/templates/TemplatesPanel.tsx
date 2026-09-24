@@ -3,8 +3,7 @@
 import { useState } from 'react'
 import useSWR from 'swr'
 import { format } from 'date-fns'
-import { DashboardLayout } from '@/components/layout/DashboardLayout'
-import { PageHeader } from '@/components/ui/PageHeader'
+import { TabPanelHeader } from '@/components/ui/TabLayout'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Table, type Column } from '@/components/ui/Table'
@@ -47,7 +46,7 @@ const ADMIN_COLUMNS = [
  * sender account's own selection and then the brand default (see
  * `lib/server/signatureResolution.ts`). `EmailTemplate.signatureMode` and
  * `signatureId` still exist and the API still accepts and validates them, so
- * older clients and existing rows keep working — but this page no longer sends
+ * older clients and existing rows keep working — but this tab no longer sends
  * them, which leaves each template on the schema default of `NONE` and leaves
  * an existing template's stored value untouched.
  */
@@ -64,7 +63,8 @@ function validateField(name: string, value: string): string {
   return ''
 }
 
-export default function TemplatesPage() {
+/** The Templates tab of the Resources page. */
+export function TemplatesPanel() {
   const { user, isAdmin } = useAuth()
   const { activeBrand } = useBrands()
   const [page, setPage] = useState(1)
@@ -200,9 +200,8 @@ export default function TemplatesPage() {
   })
 
   return (
-    <DashboardLayout title="Templates">
-      <PageHeader
-        title="Templates"
+    <>
+      <TabPanelHeader
         subtitle={`${data?.data?.pagination?.total ?? 0} templates`}
         actions={<Button onClick={openCreate}>+ New Template</Button>}
       />
@@ -295,7 +294,7 @@ export default function TemplatesPage() {
         message="This will permanently delete the template. Any campaigns using it will be unaffected."
         confirmLabel="Delete Template"
       />
-    </DashboardLayout>
+    </>
   )
 }
 

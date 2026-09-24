@@ -8,28 +8,32 @@ import { useBrands } from '@/lib/context/brand-context'
 import { ReplyCountBadge } from './ReplyCountBadge'
 import type { Route } from 'next'
 
-const NAV_ITEMS = [
+interface NavItem {
+  href: string
+  label: string
+  icon: string
+  /** Other paths that belong to this item, such as its detail pages. */
+  also?: string[]
+}
+
+/**
+ * Former pages now live as tabs: Outreach holds batches, campaigns, follow-ups
+ * and email history; Resources holds templates, senders and signatures; the
+ * activity feed is on the dashboard. Notifications is reached from the bell.
+ */
+const NAV_ITEMS: NavItem[] = [
   { href: '/dashboard', label: 'Dashboard', icon: '⊞' },
   { href: '/leads', label: 'Leads', icon: '👤' },
+  // Batch and campaign detail pages keep their own URLs but belong here.
+  { href: '/outreach', label: 'Outreach', icon: '📨', also: ['/batches', '/campaigns'] },
   { href: '/replies', label: 'Replies', icon: '💬' },
-  { href: '/batches', label: 'Batches', icon: '🗂' },
-  { href: '/campaigns', label: 'Campaigns', icon: '📨' },
-  { href: '/followups', label: 'Follow-ups', icon: '🔔' },
-  { href: '/templates', label: 'Templates', icon: '📝' },
-  { href: '/signatures', label: 'Email Signatures', icon: '✍' },
-  { href: '/sender-accounts', label: 'Sender Accounts', icon: '📧' },
-  { href: '/activity', label: 'Activity', icon: '📋' },
-  { href: '/notifications', label: 'Notifications', icon: '🔔' },
-]
-
-const ADMIN_ITEMS = [
-  { href: '/brands', label: 'Brands', icon: 'B' },
-  { href: '/team-performance', label: 'Team Performance', icon: '📊' },
-  { href: '/emails', label: 'Email Logs', icon: '📬' },
+  { href: '/resources', label: 'Resources', icon: '📝' },
 ]
 
 /** Pinned to the bottom of the sidebar, outside the scrolling list. Admin-only, like the page. */
-const SETTINGS_ITEM = { href: '/settings', label: 'Settings', icon: '⚙' }
+const SETTINGS_ITEM: NavItem = { href: '/settings', label: 'Settings', icon: '⚙' }
+
+const within = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`)
 
 interface SidebarProps {
   isOpen: boolean
@@ -42,10 +46,8 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
   // The reply badge polls a brand-scoped count, so it waits for a brand.
   const { ready: brandsReady } = useBrands()
 
-  const renderItem = (item: { href: string; label: string; icon: string }) => {
-    const active =
-      pathname === item.href ||
-      (item.href !== '/dashboard' && pathname.startsWith(item.href))
+  const renderItem = (item: NavItem) => {
+    const active = [item.href, ...(item.also ?? [])].some((base) => within(pathname, base))
     return (
       <Link
         key={item.href}
@@ -137,29 +139,19 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
           aria-label="Main navigation"
         >
           {NAV_ITEMS.map(renderItem)}
-
-          {isAdmin && (
-            <>
-              <p
-                id="sidebar-admin-heading"
-                className="mt-4 mb-1 px-3 text-xs font-medium uppercase tracking-wide text-muted"
-              >
-                Admin
-              </p>
-              <div role="group" aria-labelledby="sidebar-admin-heading" className="flex flex-col gap-1">
-                {ADMIN_ITEMS.map(renderItem)}
-              </div>
-            </>
-          )}
         </nav>
 
         {/* Settings, pinned. The sidebar is a full-height flex column and only
             the list above scrolls, so this footer stays on screen at any scroll
             position or zoom level; `sticky bottom-0` and a solid background are
-            belt and braces in case the column ever becomes the scroller. The
-            account name, email and sign-out live in the avatar menu. */}
+            belt and braces in case the column ever becomes the scroller. It is
+            the whole admin section: brands, team and performance are its tabs.
+            The account name, email and sign-out live in the avatar menu. */}
         {isAdmin && (
-          <div className="sticky bottom-0 shrink-0 border-t border-border bg-bg2 px-3 py-3" role="group" aria-label="Settings">
+          <div className="sticky bottom-0 shrink-0 border-t border-border bg-bg2 px-3 py-3" role="group" aria-labelledby="sidebar-admin-heading">
+            <p id="sidebar-admin-heading" className="mb-1 px-3 text-xs font-medium uppercase tracking-wide text-muted">
+              Admin
+            </p>
             {renderItem(SETTINGS_ITEM)}
           </div>
         )}

@@ -759,7 +759,7 @@ export function handleBatches(
         type: 'SENDER_THRESHOLD_REACHED',
         title: 'Daily sender limit reached',
         message: `${sender.name} reached ${SENDER_DAILY_SUCCESS_THRESHOLD} successful sends today.`,
-        href: '/sender-accounts',
+        href: '/resources?tab=senders',
         dedupeKey: `threshold:${senderId}:${currentWorkspaceDay()}`,
       })
       notifyOwnerAndAdmins({

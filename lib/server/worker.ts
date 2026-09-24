@@ -521,7 +521,7 @@ async function pauseForThreshold(
     severity: 'WARNING',
     title: 'Daily sender limit reached',
     message: `${senderName} reached ${SENDER_DAILY_SUCCESS_THRESHOLD} successful sends today.`,
-    href: '/sender-accounts',
+    href: '/resources?tab=senders',
     dedupeKey: `threshold:${item.senderAccountId}:${day}`,
   })
   await notifyOwnerAndAdmins({

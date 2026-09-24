@@ -126,7 +126,7 @@ export default function CampaignDetailPage() {
     <DashboardLayout title={campaign.name}>
       <PageHeader
         title={campaign.name}
-        actions={<Button variant="ghost" size="sm" onClick={() => router.push('/campaigns')}>← Back</Button>}
+        actions={<Button variant="ghost" size="sm" onClick={() => router.push('/outreach?tab=campaigns')}>← Back</Button>}
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

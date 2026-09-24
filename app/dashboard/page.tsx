@@ -6,6 +6,7 @@ import { DashboardLayout } from '@/components/layout/DashboardLayout'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { StatCard } from '@/components/ui/StatCard'
 import { StatCardSkeleton } from '@/components/ui/Skeleton'
+import { RecentActivity } from '@/components/activity/RecentActivity'
 import { useAuth } from '@/lib/context/auth-context'
 import { getUserMetrics, getAdminMetrics } from '@/lib/client/metrics'
 import type { UserMetrics, AdminMetrics } from '@/lib/db/types'
@@ -36,15 +37,15 @@ function MetricsContent({ metrics, isAdmin, adminMetrics }: {
         <Link href="/leads" className="block">
           <StatCard label="Total Leads" value={metrics.totalLeads} accentColor="rgb(var(--color-gold))" />
         </Link>
-        <Link href="/campaigns" className="block">
+        <Link href="/outreach?tab=campaigns" className="block">
           <StatCard label="Emails Sent" value={metrics.totalEmailsSent} accentColor="rgb(var(--color-gold))" />
         </Link>
         <StatCard label="Open Rate" value={`${metrics.openRate.toFixed(1)}%`} accentColor="rgb(var(--color-success))" />
         <StatCard label="Reply Rate" value={`${metrics.replyRate.toFixed(1)}%`} accentColor="rgb(var(--color-success))" />
-        <Link href="/followups" className="block">
+        <Link href="/outreach?tab=follow-ups" className="block">
           <StatCard label="Follow-ups Due" value={metrics.followUpsDue ?? 0} accentColor="rgb(var(--color-gold))" />
         </Link>
-        <Link href="/followups" className="block">
+        <Link href="/outreach?tab=follow-ups" className="block">
           <StatCard
             label="Follow-ups Overdue"
             value={metrics.followUpsOverdue ?? 0}
@@ -151,6 +152,9 @@ export default function DashboardPage() {
           adminMetrics={adminData?.data}
         />
       )}
+      {/* Below the metrics, and independent of them: its own request, so a
+          metrics failure does not hide the feed or the other way round. */}
+      <RecentActivity />
     </DashboardLayout>
   )
 }

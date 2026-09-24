@@ -57,7 +57,7 @@ export default function BatchDetailPage() {
 
   return (
     <DashboardLayout title="Batches">
-      <BackLink href="/batches" label="Back to batches" />
+      <BackLink href="/outreach?tab=batches" label="Back to batches" />
       <PageHeader
         title={batch.name}
         subtitle={

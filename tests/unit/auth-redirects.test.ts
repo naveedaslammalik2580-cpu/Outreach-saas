@@ -54,7 +54,7 @@ async function destination(path: string, cookies: Record<string, string> = {}): 
   return location ? new URL(location).pathname : null
 }
 
-const PROTECTED = ['/dashboard', '/leads', '/emails', '/settings', '/replies', '/batches', '/admin']
+const PROTECTED = ['/dashboard', '/leads', '/outreach', '/resources', '/emails', '/settings', '/replies', '/batches', '/admin']
 
 test('the matcher covers the entry pages and every signed-in area', () => {
   for (const path of ['/', '/login', '/register', ...PROTECTED]) {

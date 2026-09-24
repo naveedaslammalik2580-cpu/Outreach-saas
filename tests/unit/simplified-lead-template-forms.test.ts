@@ -183,7 +183,7 @@ test('editing a template: a blank name follows the new subject, or leaves the na
 })
 
 test('the New Template form marks Name optional', () => {
-  const page = fs.readFileSync(path.join(ROOT, 'app', 'templates', 'page.tsx'), 'utf8')
+  const page = fs.readFileSync(path.join(ROOT, 'components', 'templates', 'TemplatesPanel.tsx'), 'utf8')
   assert.match(page, /<Input label="Name" placeholder="Optional — defaults to the subject" \{\.\.\.field\('name'\)\} \/>/)
   assert.match(page, /<Input label="Subject" required \{\.\.\.field\('subject'\)\} \/>/)
   assert.match(page, /\(\['subject', 'body'\] as const\)\.forEach/)

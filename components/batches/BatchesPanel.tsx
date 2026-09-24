@@ -5,8 +5,7 @@ import Link from 'next/link'
 import type { Route } from 'next'
 import useSWR from 'swr'
 import { formatDistanceToNow } from 'date-fns'
-import { DashboardLayout } from '@/components/layout/DashboardLayout'
-import { PageHeader } from '@/components/ui/PageHeader'
+import { TabPanelHeader } from '@/components/ui/TabLayout'
 import { Spinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Pagination } from '@/components/ui/Pagination'
@@ -27,7 +26,8 @@ const SELECT_STYLE: React.CSSProperties = {
   minHeight: '2.25rem',
 }
 
-export default function BatchesPage() {
+/** The Batches tab of the Outreach page. */
+export function BatchesPanel() {
   const { isAdmin } = useAuth()
   const [page, setPage] = useState(1)
   const [state, setState] = useState('')
@@ -43,11 +43,8 @@ export default function BatchesPage() {
   const error = data?.error ?? null
 
   return (
-    <DashboardLayout title="Batches">
-      <PageHeader
-        title="Automation batches"
-        subtitle="Imported leads become a batch you review, approve and schedule"
-      />
+    <>
+      <TabPanelHeader subtitle="Imported leads become a batch you review, approve and schedule" />
 
       <div className="flex flex-wrap gap-2 mb-4">
         <select
@@ -136,6 +133,6 @@ export default function BatchesPage() {
             total={pagination.total} limit={pagination.limit} onChange={setPage} />
         </div>
       )}
-    </DashboardLayout>
+    </>
   )
 }

@@ -3,8 +3,7 @@
 import { useState } from 'react'
 import useSWR from 'swr'
 import { format, isPast } from 'date-fns'
-import { DashboardLayout } from '@/components/layout/DashboardLayout'
-import { PageHeader } from '@/components/ui/PageHeader'
+import { TabPanelHeader } from '@/components/ui/TabLayout'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
 import { Modal } from '@/components/ui/Modal'
@@ -41,7 +40,8 @@ interface CreateForm {
 
 const emptyForm: CreateForm = { leadId: '', leadLabel: '', scheduledAt: '', note: '' }
 
-export default function FollowUpsPage() {
+/** The Follow-ups tab of the Outreach page. */
+export function FollowUpsPanel() {
   const [section, setSection] = useState<Section>('automated')
   const [tab, setTab] = useState<Tab>('pending')
   const [modalOpen, setModalOpen] = useState(false)
@@ -128,9 +128,8 @@ export default function FollowUpsPage() {
   }
 
   return (
-    <DashboardLayout title="Follow-ups">
-      <PageHeader
-        title="Follow-ups"
+    <>
+      <TabPanelHeader
         subtitle={
           section === 'automated'
             ? 'Emails your approved sequences send automatically'
@@ -312,7 +311,7 @@ export default function FollowUpsPage() {
       />
         </>
       )}
-    </DashboardLayout>
+    </>
   )
 }
 

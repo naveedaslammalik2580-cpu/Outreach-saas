@@ -1,5 +1,5 @@
 import { test, expect } from 'playwright/test'
-import { login, navigate } from './helpers'
+import { login, navigate, openTab } from './helpers'
 
 test('mock login and logout', async ({ page }) => {
   await login(page)
@@ -88,7 +88,7 @@ test('a one-off email is composed, reviewed and only then sent', async ({ page }
 })
 
 test('campaign creation uses sender and template', async ({ page }) => {
-  await login(page); await navigate(page, 'Campaigns')
+  await login(page); await openTab(page, 'Outreach', 'Campaigns')
   await page.getByRole('button', { name: /New Campaign/ }).first().click()
   await page.getByLabel('Campaign Name').fill('Browser Campaign')
   await page.getByLabel('Sender Account').selectOption({ index: 1 })
@@ -98,7 +98,7 @@ test('campaign creation uses sender and template', async ({ page }) => {
 })
 
 test('campaign lead assignment and simulated send work', async ({ page }) => {
-  await login(page); await navigate(page, 'Campaigns')
+  await login(page); await openTab(page, 'Outreach', 'Campaigns')
   const campaignRow = page.getByRole('row', { name: /Q3 SaaS founders/ })
   await campaignRow.click()
   await page.getByRole('button', { name: /Add Lead/ }).click()
@@ -111,7 +111,7 @@ test('campaign lead assignment and simulated send work', async ({ page }) => {
 })
 
 test('template CRUD and preview work', async ({ page }) => {
-  await login(page); await navigate(page, 'Templates')
+  await login(page); await openTab(page, 'Resources', 'Templates')
   await page.getByRole('button', { name: /New Template/ }).first().click()
   await page.getByLabel('Name').fill('Browser Template')
   await page.getByLabel('Subject').fill('Hello {{firstName}}')
@@ -128,7 +128,7 @@ test('template CRUD and preview work', async ({ page }) => {
 })
 
 test('sender-account CRUD, status, and simulated verification work', async ({ page }) => {
-  await login(page); await navigate(page, 'Sender Accounts')
+  await login(page); await openTab(page, 'Resources', 'Senders')
   await page.getByRole('button', { name: /Add Account/ }).first().click()
   await page.getByLabel('Display Name').fill('Browser Sender')
   await page.getByLabel('Sender Email').fill('sender@example.test')
@@ -147,7 +147,7 @@ test('sender-account CRUD, status, and simulated verification work', async ({ pa
 })
 
 test('follow-up task editing and completion work', async ({ page }) => {
-  await login(page); await navigate(page, 'Follow-ups')
+  await login(page); await openTab(page, 'Outreach', 'Follow-ups')
   // Manual tasks now live behind their own tab, separate from automated emails.
   await page.getByRole('tab', { name: 'My tasks' }).click()
   const firstCard = page.locator('main').getByText('Mark Done').first().locator('..').locator('..')
@@ -227,12 +227,12 @@ test('public authentication and policy pages render', async ({ page }) => {
 
 test('activity, email history, and provider settings render and update', async ({ page }) => {
   await login(page)
-  await navigate(page, 'Activity')
-  await expect(page.getByRole('heading', { name: 'Activity Log' })).toBeVisible()
-  await navigate(page, 'Email Logs')
-  await expect(page.getByRole('heading', { name: 'Emails' }).first()).toBeVisible()
+  await navigate(page, 'Dashboard')
+  await expect(page.getByRole('heading', { name: 'Recent Activity' })).toBeVisible()
+  await openTab(page, 'Outreach', 'Email History')
+  await expect(page).toHaveURL(/\/outreach\?tab=email-history$/)
   await expect(page.getByLabel('Filter email history by member')).toBeVisible()
-  await navigate(page, 'Settings')
+  await openTab(page, 'Settings', 'Settings')
   await expect(page.getByLabel('Workspace Name')).toHaveValue('Northwind Outreach')
   await page.getByLabel('Email Provider').selectOption('resend')
   await page.getByRole('button', { name: 'Save Changes' }).click()

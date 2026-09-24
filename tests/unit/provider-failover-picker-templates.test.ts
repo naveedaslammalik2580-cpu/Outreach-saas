@@ -186,7 +186,7 @@ test('timeouts and dropped connections are ambiguous; provider answers are not',
 // ── lead picker ─────────────────────────────────────────────────────────────
 
 test('the follow-up form searches leads as you type instead of preloading 100', () => {
-  const page = fs.readFileSync(path.join(ROOT, 'app', 'followups', 'page.tsx'), 'utf8')
+  const page = fs.readFileSync(path.join(ROOT, 'components', 'followups', 'FollowUpsPanel.tsx'), 'utf8')
   assert.match(page, /<LeadSearchPicker\s+id="followup-lead"/)
   assert.ok(!/limit: 100/.test(page) && !/<select\s+id="followup-lead"/.test(page), 'the preloaded dropdown is still there')
 

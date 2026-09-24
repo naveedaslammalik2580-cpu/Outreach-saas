@@ -108,7 +108,7 @@ To repeat the UI smoke test, first build with `NEXT_DIST_DIR=.next-signatures-bu
 
 ## 9. Manual frontend verification
 
-1. Start or restart the normal development app (`npm run dev`) and sign in using an existing authorized account. Open **Email Signatures** in the sidebar, or `/signatures` on your local app.
+1. Start or restart the normal development app (`npm run dev`) and sign in using an existing authorized account. Open **Resources → Signatures** in the sidebar, or `/resources?tab=signatures` on your local app (`/signatures` redirects there).
 2. Use the top-bar brand selector to choose **Pentium Solutions**. Only brands accessible to the signed-in account should appear.
 3. Click **Add Signature**. Choose the brand if necessary, enter a name, and upload your existing PNG/JPG/WebP banner under 2 MiB. Set **Banner Alt Text** to `Pentium Solutions`.
 4. Optionally enter a Whole Banner Link. Enter your chosen URL in each desired website/social field; the same `https://pentiumsolution.com` URL is allowed in every field and is not hard-coded.

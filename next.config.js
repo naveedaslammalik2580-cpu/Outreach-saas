@@ -27,11 +27,28 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
-  // The unmatched-reply queue moved from its own admin page into the Replies
-  // page's "Unmatched" tab. Old links and bookmarks land on the tab.
+  // Pages that became tabs of another page. Old links and bookmarks land on the
+  // tab. Only the list pages moved: `source` matches the exact path, so detail
+  // pages such as /campaigns/[id] and /batches/[id] are untouched. Any query on
+  // the old URL is carried over to the new one.
   async redirects() {
     return [
+      // The unmatched-reply queue is the Replies page's "Unmatched" tab.
       { source: '/admin/unmatched-replies', destination: '/replies?tab=unmatched', permanent: true },
+      // Outreach
+      { source: '/batches', destination: '/outreach?tab=batches', permanent: true },
+      { source: '/campaigns', destination: '/outreach?tab=campaigns', permanent: true },
+      { source: '/followups', destination: '/outreach?tab=follow-ups', permanent: true },
+      { source: '/emails', destination: '/outreach?tab=email-history', permanent: true },
+      // Templates & Senders
+      { source: '/templates', destination: '/resources?tab=templates', permanent: true },
+      { source: '/sender-accounts', destination: '/resources?tab=senders', permanent: true },
+      { source: '/signatures', destination: '/resources?tab=signatures', permanent: true },
+      // Settings (admin)
+      { source: '/brands', destination: '/settings?tab=brands', permanent: true },
+      { source: '/team-performance', destination: '/settings?tab=performance', permanent: true },
+      // The activity feed is a section of the dashboard.
+      { source: '/activity', destination: '/dashboard', permanent: true },
     ]
   },
   webpack(config, { dev }) {

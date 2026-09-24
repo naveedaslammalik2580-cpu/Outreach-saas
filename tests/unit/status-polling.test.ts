@@ -20,18 +20,20 @@ const read = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8')
 /** Screens where a change arrives on its own and matters promptly. */
 const POLLED = [
   'app/leads/[id]/page.tsx',
-  'app/emails/page.tsx',
+  'components/emails/EmailHistoryPanel.tsx',
   'app/replies/page.tsx',
   'app/dashboard/page.tsx',
-  'app/activity/page.tsx',
+  'components/activity/RecentActivity.tsx',
   'components/notifications/NotificationBell.tsx',
 ]
 
 /** Screens that change only when someone in the page changes them. */
 const NOT_POLLED = [
   'app/settings/page.tsx',
-  'app/templates/page.tsx',
-  'app/sender-accounts/page.tsx',
+  'components/settings/TeamPanel.tsx',
+  'components/settings/WorkspaceSettingsPanel.tsx',
+  'components/templates/TemplatesPanel.tsx',
+  'components/sender-accounts/SenderAccountsPanel.tsx',
 ]
 
 test('the refresh interval is 30 seconds', () => {

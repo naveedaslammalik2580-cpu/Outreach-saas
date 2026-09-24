@@ -1,9 +1,9 @@
 import { test, expect, type Page } from 'playwright/test'
-import { login, navigate } from './helpers'
+import { login, navigate, openTab } from './helpers'
 
 /** Opens the seeded batch that is still awaiting review. */
 async function openReviewBatch(page: Page) {
-  await navigate(page, 'Batches')
+  await openTab(page, 'Outreach', 'Batches')
   await page.getByRole('link', { name: /Q3 founders/ }).click()
   await expect(page.getByRole('button', { name: 'Leads', exact: true })).toBeVisible()
 }
@@ -51,7 +51,7 @@ test('batch review wizard runs through to approval', async ({ page }) => {
 
 test('the original template is unchanged after editing batch copy', async ({ page }) => {
   await login(page, 'USER')
-  await navigate(page, 'Templates')
+  await openTab(page, 'Resources', 'Templates')
   const templateRow = page.getByRole('row', { name: /Meeting confirmation/ }).first()
   await expect(templateRow).toBeVisible()
   const before = (await templateRow.textContent()) ?? ''
@@ -63,7 +63,7 @@ test('the original template is unchanged after editing batch copy', async ({ pag
   await page.getByLabel('Subject').fill('Batch-only rewrite')
   await page.getByRole('button', { name: 'Continue' }).click()
 
-  await navigate(page, 'Templates')
+  await openTab(page, 'Resources', 'Templates')
   const after = page.getByRole('row', { name: /Meeting confirmation/ }).first()
   await expect(after).toBeVisible()
   expect(await after.textContent()).toBe(before)
@@ -72,7 +72,7 @@ test('the original template is unchanged after editing batch copy', async ({ pag
 
 test('a paused batch shows the sender-change requirement and its daily usage', async ({ page }) => {
   await login(page, 'USER')
-  await navigate(page, 'Batches')
+  await openTab(page, 'Outreach', 'Batches')
   await page.getByRole('link', { name: /Agency partners/ }).click()
 
   await expect(page.getByText('Manual sender change required')).toBeVisible()
@@ -123,9 +123,10 @@ test('marking all read clears the badge', async ({ page }) => {
 
 test('team performance is admin-only and reports per-user rows', async ({ page }) => {
   await login(page)
-  await navigate(page, 'Team Performance')
+  await openTab(page, 'Settings', 'Performance')
 
-  await expect(page.getByRole('heading', { name: 'Team performance', exact: true })).toBeVisible()
+  await expect(page).toHaveURL(/\/settings\?tab=performance$/)
+  await expect(page.getByText('Per-user outreach results across this workspace')).toBeVisible()
   await expect(page.getByRole('cell', { name: 'Uma User' })).toBeVisible()
   await expect(page.getByRole('cell', { name: 'Ada Admin' })).toBeVisible()
   // The second workspace must not appear.
@@ -135,21 +136,20 @@ test('team performance is admin-only and reports per-user rows', async ({ page }
   await expect(page.getByRole('cell', { name: 'Ada Admin' })).toHaveCount(0)
 })
 
-test('a member sees only their own performance', async ({ page }) => {
+test('a member cannot reach performance, which is now a tab of admin-only Settings', async ({ page }) => {
   await login(page, 'USER')
+  // /team-performance → /settings?tab=performance → the member is sent to the dashboard.
   await page.goto('/team-performance')
-  await expect(page.getByRole('heading', { name: 'Your performance' })).toBeVisible()
+  await expect(page).toHaveURL(/\/dashboard$/)
   await expect(page.getByRole('cell', { name: 'Ada Admin' })).toHaveCount(0)
-  // Admin-only filters are not offered.
-  await expect(page.getByLabel('User', { exact: true })).toHaveCount(0)
 })
 
 test('admins assign a member default sender from settings', async ({ page }) => {
   await login(page)
   await page.goto('/settings')
   // The page renders nothing until the admin check resolves.
-  await expect(page.getByText('Manage your workspace and team')).toBeVisible()
-  await page.locator('button').filter({ hasText: /members/i }).first().click()
+  await expect(page.getByText('Manage brands, your team and workspace settings')).toBeVisible()
+  await page.getByRole('tab', { name: 'Team', exact: true }).click()
 
   // The members list renders a hidden card view alongside the table.
   const select = page.getByRole('table').getByLabel('Default sender for Owen Ops')
@@ -170,7 +170,7 @@ test('switching role does not leave the previous user’s data on screen', async
   await page.goto('/leads')
   // Every visible lead now belongs to the member; the admin's are gone.
   await expect(page.getByText('Priya Raman')).toHaveCount(0)
-  await expect(page.getByRole('link', { name: /Team Performance/ })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Settings/ })).toHaveCount(0)
 })
 
 test('signing out clears cached data for the next visitor', async ({ page }) => {
@@ -188,7 +188,7 @@ test('signing out clears cached data for the next visitor', async ({ page }) => 
 
 test('batch list shows states, and empty/loading states render', async ({ page }) => {
   await login(page)
-  await navigate(page, 'Batches')
+  await openTab(page, 'Outreach', 'Batches')
 
   await expect(page.getByRole('cell', { name: 'Ready for review' })).toBeVisible()
   await expect(page.getByRole('cell', { name: 'Sender change required' })).toBeVisible()
@@ -199,7 +199,7 @@ test('batch list shows states, and empty/loading states render', async ({ page }
 
 test('automated emails and manual tasks are separate tabs', async ({ page }) => {
   await login(page, 'USER')
-  await navigate(page, 'Follow-ups')
+  await openTab(page, 'Outreach', 'Follow-ups')
 
   // Automated emails are not tasks: there is nothing to tick off.
   await expect(page.getByRole('tab', { name: 'Automated emails' })).toBeVisible()
@@ -224,16 +224,16 @@ test('adding a lead to a batch is the primary action', async ({ page }) => {
 
 test('detail pages offer predictable back navigation', async ({ page }) => {
   await login(page, 'USER')
-  await navigate(page, 'Batches')
+  await openTab(page, 'Outreach', 'Batches')
   await page.getByRole('link', { name: /Q3 founders/ }).click()
 
   await page.getByRole('link', { name: 'Back to batches' }).click()
-  await expect(page).toHaveURL(/\/batches$/)
+  await expect(page).toHaveURL(/\/outreach\?tab=batches$/)
 })
 
 test('the review wizard builds a multi-step sequence', async ({ page }) => {
   await login(page, 'USER')
-  await navigate(page, 'Batches')
+  await openTab(page, 'Outreach', 'Batches')
   await page.getByRole('link', { name: /Q3 founders/ }).click()
 
   await page.getByRole('button', { name: 'Continue' }).click()

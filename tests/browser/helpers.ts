@@ -11,3 +11,10 @@ export async function login(page: Page, role: 'ADMIN' | 'USER' = 'ADMIN') {
 export async function navigate(page: Page, name: string) {
   await page.getByLabel('Sidebar').getByRole('link', { name: new RegExp(`^${name}(?: \\d+)?$`) }).click()
 }
+
+/** Opens a sidebar section, then one of its tabs — e.g. `openTab(page, 'Outreach', 'Batches')`. */
+export async function openTab(page: Page, section: string, tab: string) {
+  await navigate(page, section)
+  await page.getByRole('tab', { name: tab, exact: true }).click()
+  await expect(page.getByRole('tab', { name: tab, exact: true })).toHaveAttribute('aria-selected', 'true')
+}

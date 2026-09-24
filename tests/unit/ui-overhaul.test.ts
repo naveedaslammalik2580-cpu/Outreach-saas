@@ -63,12 +63,22 @@ test('the top bar has no Live indicator, no page title and an unlabeled brand dr
 })
 
 test('every dashboard page shows its title exactly once, through PageHeader', () => {
-  const pages = ['dashboard', 'leads', 'replies', 'emails', 'templates', 'sender-accounts', 'batches', 'campaigns',
-    'followups', 'activity', 'notifications', 'brands', 'settings', 'team-performance']
+  const pages = ['dashboard', 'leads', 'replies', 'outreach', 'resources', 'notifications', 'settings']
   for (const p of pages) {
     const source = read('app', p, 'page.tsx')
     assert.equal((source.match(/<PageHeader\b/g) ?? []).length, 1, `${p}: expected one PageHeader`)
     assert.ok(!/<h1\b/.test(source), `${p}: has its own <h1> as well`)
+  }
+  // A tab sits under its page's header, so it must not add a frame or a second title.
+  const panels = [
+    ['batches', 'BatchesPanel.tsx'], ['campaigns', 'CampaignsPanel.tsx'], ['followups', 'FollowUpsPanel.tsx'],
+    ['emails', 'EmailHistoryPanel.tsx'], ['templates', 'TemplatesPanel.tsx'], ['sender-accounts', 'SenderAccountsPanel.tsx'],
+    ['signatures', 'SignaturesPanel.tsx'], ['brands', 'BrandsPanel.tsx'], ['settings', 'TeamPanel.tsx'],
+    ['settings', 'PerformancePanel.tsx'], ['settings', 'WorkspaceSettingsPanel.tsx'], ['activity', 'RecentActivity.tsx'],
+  ]
+  for (const [dir, file] of panels) {
+    const source = read('components', dir, file)
+    assert.ok(!/<PageHeader\b|<h1\b|<DashboardLayout\b/.test(source), `${file}: a tab must not render its own page frame or title`)
   }
 })
 
@@ -159,13 +169,13 @@ test('leads rows put "More" before the batch button', () => {
 })
 
 test('"Verify (simulated)" renders only in mock mode', () => {
-  const page = read('app', 'sender-accounts', 'page.tsx')
+  const page = read('components', 'sender-accounts', 'SenderAccountsPanel.tsx')
   assert.match(page, /const SHOW_SIMULATED_VERIFY = process\.env\.NEXT_PUBLIC_MOCK_MODE === 'true'/)
   assert.match(page, /\{SHOW_SIMULATED_VERIFY && isAdmin && \(\s*<Button[\s\S]*?Verify \(simulated\)/)
 })
 
 test('the brands page has no slug field or slug line, and styled Edit/Archive buttons', () => {
-  const page = read('app', 'brands', 'page.tsx')
+  const page = read('components', 'brands', 'BrandsPanel.tsx')
   assert.ok(!/Slug \(optional\)|label="Slug"|\bslug: /.test(page), 'the slug field is still in the form or payload')
   assert.ok(!/brand\.slug/.test(page), 'the slug is still displayed')
   assert.match(page, /<Badge variant="success" label="Active" \/>/)

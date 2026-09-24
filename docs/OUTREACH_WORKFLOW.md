@@ -414,7 +414,7 @@ rules:
 
 ## 9. Admin per-user performance
 
-`/team-performance` (admin) shows, per user: leads owned, emails attempted,
+The Performance tab of Settings (`/settings?tab=performance`, admin) shows, per user: leads owned, emails attempted,
 emails accepted/sent, delivered, opened, replied, reply rate, bounced, failed,
 pending follow-ups, and active batches/campaigns. Filterable by user, date range
 and campaign.

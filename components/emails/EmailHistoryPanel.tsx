@@ -1,11 +1,9 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useState } from 'react'
 import useSWR from 'swr'
 import { format } from 'date-fns'
-import { DashboardLayout } from '@/components/layout/DashboardLayout'
-import { PageHeader } from '@/components/ui/PageHeader'
+import { TabPanelHeader } from '@/components/ui/TabLayout'
 import { UncertainSends } from '@/components/emails/UncertainSends'
 import { Badge } from '@/components/ui/Badge'
 import { Table, type Column } from '@/components/ui/Table'
@@ -31,20 +29,18 @@ const emailStatusBadge = (status: string) => {
   return <Badge variant={map[status] ?? 'neutral'} label={status} />
 }
 
-export default function EmailsPage() {
-  const router = useRouter()
+/**
+ * The Email History tab of the Outreach page. Admin-only: the page leaves the
+ * tab out for a member, and this renders nothing and requests nothing for one
+ * who reaches it anyway. The API authorises independently.
+ */
+export function EmailHistoryPanel() {
   const { loading, isAdmin } = useAuth()
   const [userFilter, setUserFilter] = useState('')
 
-  useEffect(() => {
-    if (!loading && !isAdmin) {
-      router.replace('/dashboard')
-    }
-  }, [loading, isAdmin, router])
-
   const { data: membersData } = useSWR(isAdmin ? MEMBERS_KEY : null, getMembers)
 
-  // Admin-only data: not requested at all for a member, who is being redirected.
+  // Admin-only data: not requested at all for a member.
   const { data, error, isLoading } = useSWR(
     isAdmin ? ['admin-emails', userFilter] : null,
     () => listEmails(200, undefined, userFilter || undefined),
@@ -66,13 +62,13 @@ export default function EmailsPage() {
   })) as Record<string, unknown>[]
 
   return (
-    <DashboardLayout title="Emails">
-      <PageHeader title="Emails" subtitle="All emails sent across your team" />
+    <>
+      <TabPanelHeader subtitle="All emails sent across your team" />
 
       {/*
-        Attempts whose provider outcome is unknown. Kept on this page rather
+        Attempts whose provider outcome is unknown. Kept on this tab rather
         than hidden in settings, because it is email history that needs a
-        person's judgement. Admin-only, like the rest of this page.
+        person's judgement. Admin-only, like the rest of this tab.
       */}
       <div className="mb-6">
         <UncertainSends />
@@ -108,6 +104,6 @@ export default function EmailsPage() {
           emptyMessage="No emails found."
         />
       )}
-    </DashboardLayout>
+    </>
   )
 }

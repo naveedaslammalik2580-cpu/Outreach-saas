@@ -128,6 +128,12 @@ export const config = {
     '/register',
     '/dashboard/:path*',
     '/leads/:path*',
+    // The tabbed pages that replaced the list pages below.
+    '/outreach/:path*',
+    '/resources/:path*',
+    // Old list URLs are redirected by next.config.js before this runs; they stay
+    // matched so a detail page (/campaigns/[id], /batches/[id]) or any future
+    // page under them is still protected.
     '/campaigns/:path*',
     '/followups/:path*',
     '/templates/:path*',

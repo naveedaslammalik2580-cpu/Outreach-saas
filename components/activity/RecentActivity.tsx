@@ -1,11 +1,10 @@
 'use client'
 
+import { useState } from 'react'
 import Link from 'next/link'
 import type { Route } from 'next'
 import useSWR from 'swr'
 import { format } from 'date-fns'
-import { DashboardLayout } from '@/components/layout/DashboardLayout'
-import { PageHeader } from '@/components/ui/PageHeader'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ActivityRowSkeleton } from '@/components/ui/Skeleton'
 import { apiRequest } from '@/lib/client/api'
@@ -42,8 +41,19 @@ const KIND_STYLE: Record<ActivityKind, { icon: string; tone: string }> = {
 const styleFor = (kind: ActivityKind | undefined) =>
   (kind && Object.prototype.hasOwnProperty.call(KIND_STYLE, kind) ? KIND_STYLE[kind] : KIND_STYLE.event)
 
-export default function ActivityPage() {
+/** Rows shown before "View all". */
+const PREVIEW_COUNT = 10
+
+/**
+ * The dashboard's Recent Activity section (formerly the /activity page).
+ *
+ * The feed is fetched once — the same 50 entries the page used to show — and
+ * the first ten are shown. "View all" expands the rest in place, in a list that
+ * scrolls inside the card so the dashboard itself stays short.
+ */
+export function RecentActivity() {
   const { isAdmin } = useAuth()
+  const [expanded, setExpanded] = useState(false)
   const { data, isLoading, error } = useSWR(
     'activity-feed',
     () => apiRequest<ActivityEntry[]>('GET', `${API_ROUTES.activity}?limit=50`),
@@ -54,21 +64,38 @@ export default function ActivityPage() {
   // for anything else rather than throwing inside render.
   const entries = readItems<ActivityEntry>(data?.data)
   const loadError = error ? 'Failed to load activity.' : data?.error ?? null
+  const visible = expanded ? entries : entries.slice(0, PREVIEW_COUNT)
+  const hasMore = entries.length > PREVIEW_COUNT
 
   return (
-    <DashboardLayout title="Activity">
-      <PageHeader
-        title="Activity Log"
-        subtitle={isAdmin
-          ? 'Emails sent, replies and status changes across your workspace'
-          : 'Your emails sent, replies and status changes'}
-      />
+    <section aria-labelledby="recent-activity-heading" className="mt-8">
+      <div className="flex items-end justify-between gap-3 mb-3">
+        <div>
+          <h2 id="recent-activity-heading" className="text-lg font-semibold tracking-tight text-ink">Recent Activity</h2>
+          <p className="text-xs text-muted mt-0.5">
+            {isAdmin
+              ? 'Emails sent, replies and status changes across your workspace'
+              : 'Your emails sent, replies and status changes'}
+          </p>
+        </div>
+        {hasMore && (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls="recent-activity-list"
+            onClick={() => setExpanded((value) => !value)}
+            className="text-sm text-accent hover:underline shrink-0"
+          >
+            {expanded ? 'Show less' : `View all (${entries.length})`}
+          </button>
+        )}
+      </div>
 
       {loadError && <p role="alert" className="text-danger text-sm mb-4">{loadError}</p>}
 
       {isLoading && (
         <div className="bg-bg2 border border-border rounded-card divide-y divide-border">
-          {Array.from({ length: 6 }).map((_, i) => <ActivityRowSkeleton key={i} />)}
+          {Array.from({ length: 4 }).map((_, i) => <ActivityRowSkeleton key={i} />)}
         </div>
       )}
 
@@ -81,8 +108,11 @@ export default function ActivityPage() {
       )}
 
       {!isLoading && !loadError && entries.length > 0 && (
-        <ul className="bg-bg2 border border-border rounded-card divide-y divide-border">
-          {entries.map((entry) => {
+        <ul
+          id="recent-activity-list"
+          className={`bg-bg2 border border-border rounded-card divide-y divide-border ${expanded ? 'max-h-[36rem] overflow-y-auto' : ''}`}
+        >
+          {visible.map((entry) => {
             const style = styleFor(entry.kind)
             const body = (
               <>
@@ -116,6 +146,6 @@ export default function ActivityPage() {
           })}
         </ul>
       )}
-    </DashboardLayout>
+    </section>
   )
 }

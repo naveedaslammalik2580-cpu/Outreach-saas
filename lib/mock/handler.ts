@@ -1286,7 +1286,7 @@ function handleWorkspace(method: string, path: string, body: unknown): MockResul
       type: 'SENDER_CHANGED',
       title: 'Default sender updated',
       message: `An admin set your default sender to ${sender.name} (${sender.email}).`,
-      href: '/sender-accounts',
+      href: '/resources?tab=senders',
       dedupeKey: `default-sender:${member.id}:${sender.id}:${nowIso()}`,
     })
 

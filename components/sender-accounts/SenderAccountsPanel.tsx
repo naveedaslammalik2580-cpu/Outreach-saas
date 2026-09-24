@@ -2,8 +2,7 @@
 
 import { useState } from 'react'
 import useSWR from 'swr'
-import { DashboardLayout } from '@/components/layout/DashboardLayout'
-import { PageHeader } from '@/components/ui/PageHeader'
+import { TabPanelHeader } from '@/components/ui/TabLayout'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Badge } from '@/components/ui/Badge'
@@ -67,7 +66,8 @@ function validateField(name: string, value: string): string {
 /** Only in mock mode: the simulated verification button is hidden in production. */
 const SHOW_SIMULATED_VERIFY = process.env.NEXT_PUBLIC_MOCK_MODE === 'true'
 
-export default function SenderAccountsPage() {
+/** The Senders tab of the Resources page. */
+export function SenderAccountsPanel() {
   const { user, isAdmin } = useAuth()
   const { activeBrand } = useBrands()
   const [page, setPage] = useState(1)
@@ -237,9 +237,8 @@ export default function SenderAccountsPage() {
   })
 
   return (
-    <DashboardLayout title="Sender Accounts">
-      <PageHeader
-        title="Sender Accounts"
+    <>
+      <TabPanelHeader
         subtitle={`${data?.data?.pagination?.total ?? 0} accounts`}
         actions={<Button onClick={openCreate}>+ Add Sender Account</Button>}
       />
@@ -329,6 +328,6 @@ export default function SenderAccountsPage() {
         message="This will permanently remove the sender account. Any active campaigns using it will stop sending."
         confirmLabel="Remove Account"
       />
-    </DashboardLayout>
+    </>
   )
 }

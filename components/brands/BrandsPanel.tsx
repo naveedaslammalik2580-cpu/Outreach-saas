@@ -3,8 +3,7 @@
 import { useState } from 'react'
 import useSWR from 'swr'
 import toast from 'react-hot-toast'
-import { DashboardLayout } from '@/components/layout/DashboardLayout'
-import { PageHeader } from '@/components/ui/PageHeader'
+import { TabPanelHeader } from '@/components/ui/TabLayout'
 import { Input } from '@/components/ui/Input'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
@@ -22,7 +21,8 @@ import { SignatureSelect } from '@/components/signatures/SignatureSelect'
 const empty = { name: '', websiteUrl: '', logoUrl: '' }
 type BrandForm = typeof empty
 
-export default function BrandsPage() {
+/** The Brands tab of the admin Settings page. */
+export function BrandsPanel() {
   const { isAdmin } = useAuth()
   const { brands, refresh } = useBrands()
   const [form, setForm] = useState<BrandForm>(empty)
@@ -92,9 +92,8 @@ export default function BrandsPage() {
   }
 
   return (
-    <DashboardLayout title="Brands">
-      <PageHeader
-        title="Brands"
+    <>
+      <TabPanelHeader
         subtitle={isAdmin
           ? 'Each brand is a permanent business identity. Campaigns and outreach belong to one brand; archiving preserves its history.'
           : undefined}
@@ -178,6 +177,6 @@ export default function BrandsPage() {
           </div>
         </div>
       )}
-    </DashboardLayout>
+    </>
   )
 }

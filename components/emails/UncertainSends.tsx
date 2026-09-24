@@ -149,7 +149,7 @@ export function UncertainSends() {
                   </td>
                   <td className="px-3 py-2.5">
                     <a
-                      href={`/emails?highlight=${row.id}`}
+                      href={`/outreach?tab=email-history&highlight=${row.id}`}
                       className="text-accent hover:underline"
                     >
                       View attempt
