@@ -133,6 +133,52 @@ test('a signature without a manifest falls back to the legacy path', () => {
   assert.match(html, /signature-banners\//)
 })
 
+test('hotspot mode is dropped when NEXT_PUBLIC_APP_URL is missing or not absolute https', () => {
+  const saved = process.env.NEXT_PUBLIC_APP_URL
+  try {
+    // Missing → drop.
+    delete process.env.NEXT_PUBLIC_APP_URL
+    assert.equal(renderSignatureHtml(base), '', 'no signature markup when the base URL is missing')
+
+    // Not https → drop.
+    process.env.NEXT_PUBLIC_APP_URL = 'http://app.example.com'
+    assert.equal(renderSignatureHtml(base), '', 'http:// is not acceptable for a hotspot signature')
+
+    // Contains credentials → drop.
+    process.env.NEXT_PUBLIC_APP_URL = 'https://user:pass@app.example.com'
+    assert.equal(renderSignatureHtml(base), '', 'credentials in the URL are refused')
+
+    // Valid https → render.
+    process.env.NEXT_PUBLIC_APP_URL = 'https://app.tetramagnet.com'
+    const rendered = renderSignatureHtml(base)
+    assert.ok(rendered.length > 0)
+    assert.match(rendered, /https:\/\/app\.tetramagnet\.com\/api\/signature-assets\//)
+  } finally {
+    if (saved === undefined) delete process.env.NEXT_PUBLIC_APP_URL
+    else process.env.NEXT_PUBLIC_APP_URL = saved
+  }
+})
+
+test('preview data: URIs still render even without a valid base URL', () => {
+  // The modal supplies pieces as data: URIs (assetUrls) which don't need
+  // NEXT_PUBLIC_APP_URL to resolve. Dropping the preview would break the UX
+  // for every self-hosted or local install.
+  const saved = process.env.NEXT_PUBLIC_APP_URL
+  try {
+    delete process.env.NEXT_PUBLIC_APP_URL
+    const preview = renderSignatureHtml({
+      ...base,
+      assetTokens: null,
+      assetUrls: base.assetTokens!.map(() => 'data:image/jpeg;base64,AAAA'),
+    })
+    assert.ok(preview.length > 0, 'preview data-URIs still render')
+    assert.match(preview, /src="data:image\/jpeg;base64,/)
+  } finally {
+    if (saved === undefined) delete process.env.NEXT_PUBLIC_APP_URL
+    else process.env.NEXT_PUBLIC_APP_URL = saved
+  }
+})
+
 test('text signature includes YouTube and every configured URL', () => {
   const text = renderSignatureText({ ...base, youtubeUrl: 'https://youtube.com/@brand', linkedinUrl: 'https://linkedin.com/company/tetramagnet' })
   assert.match(text, /^---\n/)

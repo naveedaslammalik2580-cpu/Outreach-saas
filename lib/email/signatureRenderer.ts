@@ -65,6 +65,7 @@ const SOCIAL_FIELDS = [
 ] as const
 
 let warnedMissingAppUrl = false
+let warnedHotspotDropped = false
 
 function bannerBaseUrl(): string {
   const configured = process.env.NEXT_PUBLIC_APP_URL?.trim()
@@ -79,6 +80,25 @@ function bannerBaseUrl(): string {
     )
   }
   return ''
+}
+
+/** Hotspot mode has no fallback to a whole-banner data URL, so a piece with a
+ * relative `src` would arrive at every mail client as a broken image (the
+ * `<img>` would resolve against `mail.google.com` and so on). Legacy mode
+ * degraded gracefully to a single relative-src banner, which was at least
+ * fetchable from anything reading through this deployment. Here the safe
+ * response is to omit the signature entirely for this send rather than emit
+ * an unresolvable pile of pieces. `renderSignatureHtml` returns '' in that
+ * case; the send goes out without a signature block. Kept exported so tests
+ * can exercise it without depending on the environment.
+ */
+export function hotspotModeUsable(): boolean {
+  const base = bannerBaseUrl()
+  if (!base) return false
+  try {
+    const url = new URL(base)
+    return url.protocol === 'https:' && !url.username && !url.password
+  } catch { return false }
 }
 
 /** The absolute, publicly fetchable URL of one signature's banner image. */
@@ -252,6 +272,22 @@ export function renderSignatureHtml(signature: SignatureForRender): string {
   // `bannerLink` is ignored here (the individual pieces carry their own links)
   // and the text-links row is suppressed because the banner already shows the
   // icons — a second row underneath would be duplicate branding at best.
+  //
+  // Guard: hotspot pieces MUST reach the recipient by absolute https URL.
+  // Without a valid `NEXT_PUBLIC_APP_URL` every `<img src>` would be a bare
+  // path resolved against the mail client's own host, producing a stack of
+  // broken images. Legacy mode degraded to a single relative-src banner the
+  // reading deployment could serve; here we omit the signature outright, log
+  // once, and let the send proceed without a signature block. The `assetUrls`
+  // preview path is exempt — it carries data: URIs and never leaves the modal.
+  const previewOnly = Boolean(previewUrls && previewUrls.length && !tokens)
+  if (!previewOnly && !hotspotModeUsable()) {
+    if (!warnedHotspotDropped) {
+      warnedHotspotDropped = true
+      console.warn('[signatureRenderer] NEXT_PUBLIC_APP_URL is not a valid absolute https URL; hotspot signatures are being dropped from outbound mail.')
+    }
+    return ''
+  }
   const bannerAlt = signature.bannerAltText?.trim() || signature.brandName?.trim() || ''
   const mainVisualIndex = findMainVisualIndex(manifest!.tree)
   return '<hr style="border:none;border-top:1px solid #eee;margin:24px 0" />' +
