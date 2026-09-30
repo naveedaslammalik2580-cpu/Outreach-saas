@@ -209,6 +209,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   // handed to the provider is byte-for-byte what it was before this column
   // existed — and a failure to resolve must never block a send.
   let resolvedSignatureId: string | null = null
+  let resolvedSignatureVersion: number | null = null
   let signature: SignatureForRender | null = null
   try {
     resolvedSignatureId = await resolveSignatureForSend({
@@ -230,12 +231,39 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
           select: {
             bannerToken: true, bannerAltText: true, bannerLink: true, websiteUrl: true,
             linkedinUrl: true, facebookUrl: true, instagramUrl: true, xUrl: true,
-            showSocialLinks: true,
+            youtubeUrl: true, showSocialLinks: true, layoutManifest: true, renderVersion: true,
           },
         }),
         prisma.brand.findUnique({ where: { id: input.brandId }, select: { name: true } }),
       ])
-      signature = row ? { ...row, brandName: brand?.name ?? null } : null
+      if (row) {
+        const { layoutManifest, renderVersion, ...core } = row
+        resolvedSignatureVersion = renderVersion > 0 ? renderVersion : null
+        let assetTokens: string[] | null = null
+        // Phase A: only load piece tokens for the version this signature is
+        // currently on. Freezing `resolvedSignatureVersion` alongside the id on
+        // the log means a later re-render can find the exact pieces this
+        // message went out with, even after the signature is edited.
+        if (layoutManifest && renderVersion > 0) {
+          const assets = await prisma.signatureAsset.findMany({
+            where: { signatureId: resolvedSignatureId, version: renderVersion },
+            select: { pieceIndex: true, token: true },
+            orderBy: { pieceIndex: 'asc' },
+          })
+          if (assets.length) {
+            assetTokens = []
+            for (const asset of assets) assetTokens[asset.pieceIndex] = asset.token
+          }
+        }
+        signature = {
+          ...core,
+          brandName: brand?.name ?? null,
+          // A row missing its assets falls back to the legacy path — the whole
+          // banner is still served by `/api/signature-banners/<token>`.
+          layoutManifest: assetTokens ? (layoutManifest as unknown as import('@/lib/server/signatureSlicer').LayoutManifest) : null,
+          assetTokens,
+        }
+      }
     }
   } catch (error) {
     // A signature is decoration on a message that still has to go out. The id
@@ -369,6 +397,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       // Which provider to check when reconciling, when it is known.
       provider: providerResult.provider ?? null,
       resolvedSignatureId,
+      resolvedSignatureVersion,
     })
     // Reservation deliberately kept: the message may have gone out.
     return {
@@ -399,6 +428,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       replyToken,
       provider: providerResult.provider ?? null,
       resolvedSignatureId,
+      resolvedSignatureVersion,
     })
     await releaseSenderCapacity(quotaKey)
     // A rejected send is rare and actionable, so it is always reported —
@@ -433,6 +463,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     replyToken,
     provider: providerResult.provider ?? null,
     resolvedSignatureId,
+    resolvedSignatureVersion,
   })
 
   await commitSenderCapacity(quotaKey)
@@ -549,6 +580,11 @@ function writeLog(
     /// message. Recorded on failed and uncertain attempts too, because those
     /// may still have reached the recipient.
     resolvedSignatureId: string | null
+    /// The `renderVersion` the signature was on at send. Together with the id
+    /// this pins the message to one exact set of `SignatureAsset` pieces even
+    /// after later slice runs replace them. Null on legacy signatures with no
+    /// hotspots.
+    resolvedSignatureVersion: number | null
   },
 ) {
   return prisma.emailLog.create({
@@ -579,6 +615,7 @@ function writeLog(
       rfcMessageId: fields.rfcMessageId,
       replyToken: fields.replyToken,
       resolvedSignatureId: fields.resolvedSignatureId,
+      resolvedSignatureVersion: fields.resolvedSignatureVersion,
       idempotencyKey: input.idempotencyKey,
     },
     select: { id: true },

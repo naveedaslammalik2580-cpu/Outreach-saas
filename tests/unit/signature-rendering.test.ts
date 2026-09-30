@@ -151,10 +151,26 @@ test('quotes in stored text cannot break out of an attribute', () => {
 })
 
 test('the plain-text footer is the company and its site, not markup', () => {
+  // Legacy path: unchanged from Phase 3. Only the brand and website appear.
   assert.equal(renderSignatureText(full), '---\nTetramagnet\nhttps://tetramagnet.com')
   assert.equal(renderSignatureText({ ...full, websiteUrl: null }), '---\nTetramagnet')
   assert.equal(renderSignatureText({ ...full, brandName: null, websiteUrl: null }), '')
   assert.doesNotMatch(renderSignatureText(full), /[<>]/)
+})
+
+test('a legacy signature with YouTube set adds only the YouTube line', () => {
+  // YouTube is the one field the pre-Phase-A text footer had no place for.
+  // Every OTHER social is deliberately left out of the legacy text so already
+  // sent-configuration is not silently changed.
+  assert.equal(
+    renderSignatureText({ ...full, youtubeUrl: 'https://youtube.com/@tetramagnet' }),
+    '---\nTetramagnet\nhttps://tetramagnet.com\nhttps://youtube.com/@tetramagnet',
+  )
+  // Suppressed when Show Social Links is off.
+  assert.equal(
+    renderSignatureText({ ...full, youtubeUrl: 'https://youtube.com/@tetramagnet', showSocialLinks: false }),
+    '---\nTetramagnet\nhttps://tetramagnet.com',
+  )
 })
 
 // ── dispatch ────────────────────────────────────────────────────────────────
