@@ -38,9 +38,32 @@
   --color-danger: 252 165 165;
 }
 
-/* No up/down arrow buttons on scrollbars; the thumb, wheel and trackpad
-   still scroll normally. */
-::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+/* No arrow buttons on any scrollbar. Styling ::-webkit-scrollbar itself is
+   required: with only the -button rule, Chrome on Windows keeps the native
+   scrollbar (with its up/down arrows) on the page and on overflow
+   containers. The thumb, wheel and trackpad still scroll normally. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--color-border2) / 0.55) transparent;
+}
+*::-webkit-scrollbar { width: 12px; height: 12px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
+  background: rgb(var(--color-border2) / 0.55);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-button,
+*::-webkit-scrollbar-button:vertical:decrement,
+*::-webkit-scrollbar-button:vertical:increment,
+*::-webkit-scrollbar-button:horizontal:decrement,
+*::-webkit-scrollbar-button:horizontal:increment {
+  display: none !important;
+  width: 0;
+  height: 0;
+}
+*::-webkit-scrollbar-corner { background: transparent; }
 
 /* After utilities so legacy outline-none never removes keyboard focus. */
 :focus-visible { outline: 2px solid rgb(var(--color-accent)); outline-offset: 3px; }
