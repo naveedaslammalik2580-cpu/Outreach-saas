@@ -35,24 +35,25 @@ function MetricsContent({ metrics, isAdmin, adminMetrics }: {
     <div className="space-y-8">
       {/* KPI cards. No Click Rate: nothing records clicks (no tracked links and
           no provider click events), so it could only ever read 0.0%. */}
-      <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
-        <Link href="/leads" className="block">
-          <StatCard label="Total Leads" value={metrics.totalLeads} accentColor="rgb(var(--color-gold))" />
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
+        <Link href="/leads" className="block h-full">
+          <StatCard label="Total Leads" value={metrics.totalLeads} accentColor="rgb(var(--color-gold))" compact />
         </Link>
-        <Link href="/outreach?tab=campaigns" className="block">
-          <StatCard label="Emails Sent" value={metrics.totalEmailsSent} accentColor="rgb(var(--color-gold))" />
+        <Link href="/outreach?tab=campaigns" className="block h-full">
+          <StatCard label="Emails Sent" value={metrics.totalEmailsSent} accentColor="rgb(var(--color-gold))" compact />
         </Link>
-        <StatCard label="Open Rate" value={`${metrics.openRate.toFixed(1)}%`} accentColor="rgb(var(--color-success))" />
-        <StatCard label="Reply Rate" value={`${metrics.replyRate.toFixed(1)}%`} accentColor="rgb(var(--color-success))" />
-        <Link href="/outreach?tab=follow-ups" className="block">
-          <StatCard label="Follow-ups Due" value={metrics.followUpsDue ?? 0} accentColor="rgb(var(--color-gold))" />
+        <StatCard label="Open Rate" value={`${metrics.openRate.toFixed(1)}%`} accentColor="rgb(var(--color-success))" compact />
+        <StatCard label="Reply Rate" value={`${metrics.replyRate.toFixed(1)}%`} accentColor="rgb(var(--color-success))" compact />
+        <Link href="/outreach?tab=follow-ups" className="block h-full">
+          <StatCard label="Follow-ups Due" value={metrics.followUpsDue ?? 0} accentColor="rgb(var(--color-gold))" compact />
         </Link>
-        <Link href="/outreach?tab=follow-ups" className="block">
+        <Link href="/outreach?tab=follow-ups" className="block h-full">
           <StatCard
             label="Follow-ups Overdue"
             value={metrics.followUpsOverdue ?? 0}
             accentColor="rgb(var(--color-danger))"
             trend={(metrics.followUpsOverdue ?? 0) > 0 ? 'down' : 'neutral'}
+            compact
           />
         </Link>
       </div>
@@ -135,8 +136,8 @@ export default function DashboardPage() {
     <DashboardLayout title="Dashboard">
       <PageHeader title="Dashboard" subtitle={isAdmin ? 'Your workspace at a glance' : 'Your outreach at a glance'} />
       {isLoading && (
-        <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
-          {Array.from({ length: 7 }).map((_, i) => <StatCardSkeleton key={i} />)}
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
+          {Array.from({ length: 6 }).map((_, i) => <StatCardSkeleton key={i} />)}
         </div>
       )}
       {metricsError && (
