@@ -47,8 +47,6 @@ replies inside it. Neither role can ever reach another workspace, and an
 inaccessible brand answers `404` rather than `403` so the difference cannot be
 used to enumerate a tenant.
 
-Full detail: **[docs/archive/PHASE_6B_BRAND_ARCHITECTURE.md](docs/archive/PHASE_6B_BRAND_ARCHITECTURE.md)**.
-
 ---
 
 ## Features
@@ -91,8 +89,6 @@ Full detail: **[docs/archive/PHASE_6B_BRAND_ARCHITECTURE.md](docs/archive/PHASE_
 | Providers / email | Never contacted. Delivery disabled. |
 | Workers / cron | Never started. |
 | Deployment | Never performed. |
-
-Authoritative detail: **[docs/archive/PHASE_8_RUNTIME_AND_INTEGRATION.md](docs/archive/PHASE_8_RUNTIME_AND_INTEGRATION.md)**.
 
 ---
 
@@ -162,9 +158,7 @@ server.
 
 ### Run against a real database
 
-Only do this once you have read
-[docs/archive/PHASE_8_RUNTIME_AND_INTEGRATION.md](docs/archive/PHASE_8_RUNTIME_AND_INTEGRATION.md);
-the runtime database role is not yet provisioned.
+Note: the runtime database role is not yet provisioned.
 
 Copy `.env.example` to `.env` and fill it in. **Never copy the real `.env`
 anywhere, and never commit it.**
@@ -236,23 +230,9 @@ What each layer does and does not prove:
 
 | Document | Covers |
 | --- | --- |
-| [PHASE_6B_BRAND_ARCHITECTURE.md](docs/archive/PHASE_6B_BRAND_ARCHITECTURE.md) | Brand model, access rules, scoping, suppression decision. **The architecture reference.** |
-| [PHASE_8_RUNTIME_AND_INTEGRATION.md](docs/archive/PHASE_8_RUNTIME_AND_INTEGRATION.md) | Current runtime state, the role blocker, remaining gates. **Read before deploying.** |
-| [PHASE_8_SYSTEM_AUDIT_AND_CLEANUP.md](docs/archive/PHASE_8_SYSTEM_AUDIT_AND_CLEANUP.md) | Full system map, route matrix, dead-code register. |
 | [TESTING.md](docs/TESTING.md) | Test layers and verification gates. |
 | [OUTREACH_WORKFLOW.md](docs/OUTREACH_WORKFLOW.md) | Import → review → approval → send mechanics. |
 | [EMAIL_DELIVERABILITY.md](docs/EMAIL_DELIVERABILITY.md) | SPF, DKIM, DMARC, warm-up. |
-
-**Database operations**
-
-| Document | Covers |
-| --- | --- |
-| [PHASE_6_DATABASE_BASELINE.md](docs/archive/PHASE_6_DATABASE_BASELINE.md) | Schema, constraints, indexes, retention, Supabase access design. |
-| [PHASE_7_DATABASE_APPLICATION.md](docs/archive/PHASE_7_DATABASE_APPLICATION.md) | How the baseline was applied and verified. |
-
-**Historical** — kept as the record of how the system got here, not as current
-guidance: [PHASE_4D_CLEANUP.md](docs/archive/PHASE_4D_CLEANUP.md),
-[PHASE_5_BACKEND.md](docs/archive/PHASE_5_BACKEND.md).
 
 `AGENTS.md` holds the permanent operating rules for anyone — human or agent —
 working in this repository.
@@ -263,7 +243,7 @@ working in this repository.
 
 ```
 app/
-├── api/               REST endpoints (see the route matrix in the audit doc)
+├── api/               REST endpoints
 ├── brands/            Brand management (admin)
 ├── batches/           Approved outreach batches and the review wizard
 ├── campaigns/  leads/  replies/  followups/  templates/
@@ -287,7 +267,6 @@ lib/
 prisma/
 ├── schema.prisma      31 models, 15 enums
 ├── migrations/        2 applied migrations — immutable
-├── sql/phase7/        Inventory, reset, security and verification SQL
 └── seed.ts            Guarded development seed (never executed)
 
 tests/unit/            Unit suite (in-memory fakes)

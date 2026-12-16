@@ -7,10 +7,8 @@
 >
 > **Everything below is now additionally scoped by brand.** Wherever this
 > document says a record is visible workspace-wide, read it as *within the
-> brands the reader may access*. The authoritative access model is
-> [PHASE_6B_BRAND_ARCHITECTURE.md](archive/PHASE_6B_BRAND_ARCHITECTURE.md); the two
-> places where the brand changes a rule outright are corrected inline below
-> (§2 and §8).
+> brands the reader may access*. The two places where the brand changes a
+> rule outright are corrected inline below (§2 and §8).
 
 How leads get from a spreadsheet into a reviewed, approved, scheduled batch —
 and what stops sending along the way.

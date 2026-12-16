@@ -254,8 +254,7 @@ model Brand {
 ///
 /// This is an access grant, not ownership: being assigned to a brand lets a
 /// member work *in* it, and says nothing about which records inside it they may
-/// read. Owner scoping still applies on top — see §2 of
-/// docs/PHASE_6B_BRAND_ARCHITECTURE.md.
+/// read. Owner scoping still applies on top.
 ///
 /// Workspace admins deliberately have **no** rows here. Their access follows
 /// from their role, so an admin cannot be locked out of their own workspace by
@@ -1054,7 +1053,7 @@ model LeadReply {
   // Unique only for provider-matched mail. Manually recorded replies have no
   // provider id, so the column is nullable; Postgres permits many NULLs under
   // a unique index, which is exactly what that needs. The scope of the
-  // guarantee is one inbound provider — see docs/PHASE_6_DATABASE_BASELINE.md.
+  // guarantee is one inbound provider.
   providerMessageId String?     @unique
   // The exact email this answers. Replies are resolved through this, never by
   // matching the recipient address, so two members who both own the same
@@ -1135,8 +1134,7 @@ model RateLimit {
 // ─── Phase 5: approved outreach workflow ──────────────────────────────────────
 //
 // Everything below backs the approval-based sequence workflow the frontend
-// already implements. No SQL migration is created in this phase; Phase 6 must
-// generate one (see docs/PHASE_5_BACKEND.md for the required steps).
+// already implements.
 
 /// Reply assessment, deliberately independent of the pipeline Stage.
 enum LeadQualification {
