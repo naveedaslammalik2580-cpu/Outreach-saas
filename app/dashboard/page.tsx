@@ -8,6 +8,7 @@ import { StatCard } from '@/components/ui/StatCard'
 import { StatCardSkeleton } from '@/components/ui/Skeleton'
 import { RecentActivity } from '@/components/activity/RecentActivity'
 import { MyPerformance } from '@/components/dashboard/MyPerformance'
+import { MyTasksPanel } from '@/components/followups/MyTasksPanel'
 import { useAuth } from '@/lib/context/auth-context'
 import { getUserMetrics, getAdminMetrics } from '@/lib/client/metrics'
 import type { UserMetrics, AdminMetrics } from '@/lib/db/types'
@@ -156,6 +157,7 @@ export default function DashboardPage() {
       {/* Below the metrics, and independent of them: each has its own request,
           so one failing does not hide the others. Members get their own
           figures here; admins have the full team table in Settings. */}
+      <MyTasksPanel />
       {!isAdmin && <MyPerformance />}
       <RecentActivity />
     </DashboardLayout>

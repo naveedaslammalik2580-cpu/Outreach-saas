@@ -147,9 +147,9 @@ test('sender-account CRUD, status, and simulated verification work', async ({ pa
 })
 
 test('follow-up task editing and completion work', async ({ page }) => {
-  await login(page); await openTab(page, 'Outreach', 'Follow-ups')
-  // Manual tasks now live behind their own tab, separate from automated emails.
-  await page.getByRole('tab', { name: 'My tasks' }).click()
+  await login(page); await navigate(page, 'Dashboard')
+  // Manual tasks live on the Dashboard, separate from automated follow-up emails.
+  await expect(page.getByRole('heading', { name: /My tasks/ })).toBeVisible()
   const firstCard = page.locator('main').getByText('Mark Done').first().locator('..').locator('..')
   await firstCard.getByRole('button', { name: 'Edit' }).click()
   await page.getByLabel('Note').fill('Updated in browser')

@@ -197,17 +197,18 @@ test('batch list shows states, and empty/loading states render', async ({ page }
   await expect(page.getByText('No batches yet')).toBeVisible()
 })
 
-test('automated emails and manual tasks are separate tabs', async ({ page }) => {
+test('follow-ups list automated emails only; manual tasks are on the dashboard', async ({ page }) => {
   await login(page, 'USER')
   await openTab(page, 'Outreach', 'Follow-ups')
 
-  // Automated emails are not tasks: there is nothing to tick off.
-  await expect(page.getByRole('tab', { name: 'Automated emails' })).toBeVisible()
-  await expect(page.getByText(/They are not tasks/)).toBeVisible()
+  // One list, filter chips and search — no inner tabs, nothing to tick off.
+  await expect(page.getByRole('button', { name: 'Waiting' })).toBeVisible()
+  await expect(page.getByLabel('Search follow-ups')).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'My tasks' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Mark Done' })).toHaveCount(0)
 
-  await page.getByRole('tab', { name: 'My tasks' }).click()
-  await expect(page.getByText(/never sends an email/)).toBeVisible()
+  await navigate(page, 'Dashboard')
+  await expect(page.getByRole('heading', { name: /My tasks/ })).toBeVisible()
   await expect(page.getByRole('button', { name: '+ New task' })).toBeVisible()
 })
 

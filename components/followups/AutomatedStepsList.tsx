@@ -14,7 +14,6 @@ import { format } from 'date-fns'
 import type { Route } from 'next'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
-import { EmptyState } from '@/components/ui/EmptyState'
 import { FollowUpRowSkeleton } from '@/components/ui/Skeleton'
 import { listAutomatedSteps, type AutomatedStep } from '@/lib/client/followups'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
@@ -52,12 +51,13 @@ function describe(step: AutomatedStep): { label: string; tone: 'neutral' | 'info
     return { label: 'Waiting for approval', tone: 'neutral' }
   }
   if (step.plannedAt && new Date(step.plannedAt).getTime() <= Date.now()) return { label: 'Due now', tone: 'info' }
-  if (step.plannedAt) return { label: 'Scheduled', tone: 'info' }
+  if (step.plannedAt) return { label: 'Waiting', tone: 'warning' }
   return { label: 'Waiting for the previous step', tone: 'neutral' }
 }
 
 export function AutomatedStepsList() {
   const [filter, setFilter] = useState<Filter>('all')
+  const [search, setSearch] = useState('')
   const [busyBatch, setBusyBatch] = useState<string | null>(null)
 
   const { data, isLoading, error, mutate } = useSWR('automated-steps', () =>
@@ -66,8 +66,12 @@ export function AutomatedStepsList() {
 
   const steps = useMemo(() => {
     const rows = data?.data?.items ?? []
-    return filter === 'all' ? rows : rows.filter((s) => s.state === filter)
-  }, [data?.data?.items, filter])
+    const q = search.trim().toLowerCase()
+    return rows.filter((s) =>
+      (filter === 'all' || s.state === filter) &&
+      (!q || [s.leadName, s.leadEmail, s.leadCompany, s.batchName].some((v) => v?.toLowerCase().includes(q))),
+    )
+  }, [data?.data?.items, filter, search])
 
   // Batches that can send right now, with how many steps each has due.
   const dueByBatch = useMemo(() => {
@@ -120,11 +124,6 @@ export function AutomatedStepsList() {
 
   return (
     <div>
-      <p className="text-sm text-muted mb-4">
-        Emails your approved sequences send. They are not tasks — there is nothing to tick off.
-        Due steps go out when you send them; pause the batch to stop them.
-      </p>
-
       {dueTotal > 0 && (
         <div className="flex items-center justify-between gap-3 flex-wrap mb-4 rounded-lg border border-border px-3 py-2.5">
           <p className="text-sm text-ink">
@@ -147,7 +146,7 @@ export function AutomatedStepsList() {
         confirmLabel="Send now"
       />
 
-      <div className="flex gap-2 flex-wrap mb-4" role="group" aria-label="Filter automated emails">
+      <div className="flex gap-2 flex-wrap items-center mb-4" role="group" aria-label="Filter automated emails">
         {FILTERS.map((f) => (
           <button
             key={f.value}
@@ -163,6 +162,14 @@ export function AutomatedStepsList() {
             {f.label}
           </button>
         ))}
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search lead..."
+          aria-label="Search follow-ups"
+          className="ml-auto w-full sm:w-56 px-3 py-1.5 rounded-lg text-sm bg-bg2 border border-border text-ink placeholder-muted outline-none focus:border-accent"
+        />
       </div>
 
       {error && <p className="text-danger text-sm mb-4">Failed to load automated emails.</p>}
@@ -172,11 +179,10 @@ export function AutomatedStepsList() {
           {Array.from({ length: 4 }).map((_, i) => <FollowUpRowSkeleton key={i} />)}
         </div>
       ) : steps.length === 0 ? (
-        <EmptyState
-          icon="🤖"
-          title="No automated emails here"
-          description="Approve a batch and its sequence steps will appear, with the time each one is due."
-        />
+        <div className="rounded-xl border border-border bg-bg2 px-4 py-8 text-center">
+          <p className="text-sm font-semibold text-ink">No follow-up emails here</p>
+          <p className="text-xs text-muted mt-1">Approve a batch and its sequence steps will appear here, with the time each one is due.</p>
+        </div>
       ) : (
         <ul className="flex flex-col gap-2">
           {steps.map((step) => {
@@ -188,18 +194,17 @@ export function AutomatedStepsList() {
             return (
               <li
                 key={step.id}
-                className="rounded-xl border border-border bg-bg2 p-4"
+                className="rounded-xl border border-border bg-bg2 px-4 py-3"
               >
                 <div className="flex flex-col lg:flex-row lg:items-start gap-3">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-ink">{step.leadName}</span>
-                      <Badge variant="neutral" label={`Step ${step.stepNumber} of ${step.totalSteps}`} />
-                      <Badge variant={status.tone} label={status.label} />
+                      <span className="font-semibold text-ink">{step.leadName} — Step {step.stepNumber} of {step.totalSteps}</span>
+                      <span className="ml-auto"><Badge variant={status.tone} label={status.label} /></span>
                     </div>
 
                     <p className="text-xs text-muted mt-1 truncate">
-                      {step.leadCompany} · <span className="font-mono text-accent">{step.leadEmail}</span>
+                      <span className="font-mono">{step.leadEmail}</span>{step.leadCompany ? ` · ${step.leadCompany}` : ''}
                     </p>
 
                     <p className="text-sm text-ink mt-2 truncate">

@@ -70,6 +70,16 @@ test('the signatures tab puts Add Signature in the tabs row with no description 
   assert.ok(!/Manage reusable signature banners/.test(panel), 'the signature description line is still there')
 })
 
+test('follow-ups is one automated list; manual tasks live on the dashboard', () => {
+  const panel = read('components', 'followups', 'FollowUpsPanel.tsx')
+  const list = read('components', 'followups', 'AutomatedStepsList.tsx')
+  assert.ok(!/My tasks|Automated emails/.test(panel), 'inner tabs are still in Follow-ups')
+  assert.ok(!/approved sequences send|They are not tasks/.test(list), 'explanatory lines are still there')
+  assert.match(list, /aria-label="Search follow-ups"/)
+  const dashboard = read('app', 'dashboard', 'page.tsx')
+  assert.match(dashboard, /<MyTasksPanel \/>/)
+})
+
 test('every dashboard page shows its title exactly once, through PageHeader', () => {
   const pages = ['dashboard', 'leads', 'replies', 'outreach', 'resources', 'notifications', 'settings']
   for (const p of pages) {
