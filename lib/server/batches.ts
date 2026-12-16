@@ -373,6 +373,43 @@ export async function approvalBlocker(
   if (!batch.scheduledAt) return 'Choose a sending date and time before approving.'
   if (batch.recipients.length === 0) return 'This batch has no recipients.'
 
+  // Cross-batch overlap: the same person must not be in two active sequences
+  // for this brand at once — that is duplicate outreach from two batches.
+  // Checked at approval (the gate before sending), by lead id and by email
+  // address, so a second lead row for the same person is caught too.
+  const overlap = await prisma.batchRecipient.findFirst({
+    where: {
+      brandId: batch.brandId,
+      batchId: { not: batch.id },
+      batch: {
+        workspaceId: batch.workspaceId,
+        state: {
+          in: [
+            BatchState.APPROVED,
+            BatchState.SCHEDULED,
+            BatchState.SENDING,
+            BatchState.PAUSED_BY_USER,
+            BatchState.PAUSED_SENDER_CHANGE_REQUIRED,
+          ],
+        },
+      },
+      OR: [
+        { leadId: { in: batch.recipients.map((r) => r.leadId) } },
+        {
+          leadEmail: {
+            in: batch.recipients.map((r) => r.leadEmail.trim().toLowerCase()),
+            mode: 'insensitive',
+          },
+        },
+      ],
+      steps: { some: { state: RecipientStepState.PENDING } },
+    },
+    select: { leadEmail: true, batch: { select: { name: true } } },
+  })
+  if (overlap) {
+    return `${overlap.leadEmail} is already in the active batch “${overlap.batch.name}”. Finish or cancel that batch before approving this one, so they do not receive duplicate outreach.`
+  }
+
   const senderId = batch.senderAccountId ?? batch.owner.defaultSenderAccountId
   if (!senderId) {
     return 'No default sender account is assigned to this user. An admin must assign one in Settings before this batch can be approved.'

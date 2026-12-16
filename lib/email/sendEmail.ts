@@ -448,10 +448,33 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
   // is deliberately no fallback: a definite Gmail rejection is reported, and
   // an ambiguous one is uncertain — neither is resent through Brevo/Resend.
   if (senderAccountId) {
-    const connection = await prisma.mailboxConnection.findFirst({
-      where: { senderAccountId, workspaceId },
-      select: { id: true, status: true },
-    }).catch(() => null)
+    let connection: { id: string; status: string } | null
+    try {
+      connection = await prisma.mailboxConnection.findFirst({
+        where: { senderAccountId, workspaceId },
+        select: { id: true, status: true },
+      })
+    } catch (err) {
+      // Fail closed: if we cannot tell whether this sender is Gmail-bound,
+      // sending via Brevo/Resend could silently switch identity.
+      console.error('[sendEmail] mailbox lookup failed; not sending:', err)
+      return {
+        success: false,
+        provider: 'gmail',
+        error: 'gmail_connection_check_failed',
+        reason: 'Gmail connection could not be verified, so the message was not sent.',
+      }
+    }
+    if (connection && connection.status !== 'CONNECTED') {
+      // A mailbox was connected once but is expired/revoked. Never fall back
+      // silently to Brevo/Resend — the sender promised Gmail-only.
+      return {
+        success: false,
+        provider: 'gmail',
+        error: 'gmail_not_connected',
+        reason: `Gmail is ${connection.status.toLowerCase()} for this sender. Reconnect Gmail to send; the message was not sent via another provider.`,
+      }
+    }
     if (connection && connection.status === 'CONNECTED') {
       const result = await tryProvider('gmail', { ...opts, mailboxConnectionId: connection.id })
       if (result.success) {

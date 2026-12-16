@@ -22,12 +22,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       return NextResponse.redirect(new URL('/unsubscribed?error=not-found', appUrl))
     }
 
-    const lead = await unsubscribeLead(emailLog.leadId)
-    if (!lead) {
-      return NextResponse.redirect(new URL('/unsubscribed?error=not-found', appUrl))
-    }
-
-    return NextResponse.redirect(new URL('/unsubscribed', appUrl))
+    // GET never unsubscribes: mail scanners and link prefetchers follow GET
+    // links without human intent. Show a confirmation page instead; only
+    // the person's POST (or the RFC 8058 one-click POST) performs it.
+    return NextResponse.redirect(
+      new URL(`/unsubscribed?confirm=${encodeURIComponent(token)}`, appUrl),
+    )
   } catch {
     return NextResponse.redirect(new URL('/unsubscribed?error=server', appUrl))
   }
@@ -49,21 +49,45 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const token = new URL(request.url).searchParams.get('token')
-  if (!token) return new NextResponse(null, { status: 400 })
+  // Browser confirmation form (confirm=1) gets redirects; the RFC 8058
+  // one-click machine POST gets plain status codes.
+  let browserConfirm = false
+  try {
+    const form = await request.clone().formData()
+    browserConfirm = form.get('confirm') === '1'
+  } catch { /* one-click POSTs may have no form body */ }
+  const appUrl = appBaseUrl()
+  if (!token) {
+    return browserConfirm
+      ? NextResponse.redirect(new URL('/unsubscribed?error=invalid', appUrl))
+      : new NextResponse(null, { status: 400 })
+  }
 
   try {
     const emailLog = await prisma.emailLog.findUnique({
       where: { unsubscribeToken: token },
       select: { leadId: true },
     })
-    if (!emailLog) return new NextResponse(null, { status: 404 })
+    if (!emailLog) {
+      return browserConfirm
+        ? NextResponse.redirect(new URL('/unsubscribed?error=not-found', appUrl))
+        : new NextResponse(null, { status: 404 })
+    }
 
     const lead = await unsubscribeLead(emailLog.leadId)
-    if (!lead) return new NextResponse(null, { status: 404 })
-    return new NextResponse(null, { status: 200 })
+    if (!lead) {
+      return browserConfirm
+        ? NextResponse.redirect(new URL('/unsubscribed?error=not-found', appUrl))
+        : new NextResponse(null, { status: 404 })
+    }
+    return browserConfirm
+      ? NextResponse.redirect(new URL('/unsubscribed', appUrl))
+      : new NextResponse(null, { status: 200 })
   } catch {
     // A 5xx tells the provider to try again, which is right: the reader asked
     // to stop hearing from us and we have not yet recorded it.
-    return new NextResponse(null, { status: 503 })
+    return browserConfirm
+      ? NextResponse.redirect(new URL('/unsubscribed?error=server', appUrl))
+      : new NextResponse(null, { status: 503 })
   }
 }
