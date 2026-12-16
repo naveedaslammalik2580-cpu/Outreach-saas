@@ -7,6 +7,7 @@ import { sendPasswordResetEmail } from '@/lib/email/transactional'
 import { appBaseUrl } from '@/lib/config/appUrl'
 import { getClientIp } from '@/lib/api/request'
 import crypto from 'crypto'
+import { hashAuthToken } from '@/lib/auth/tokenHash'
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
@@ -31,9 +32,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const user = await getUserByEmail(email)
 
     if (!user) {
-      // Same response regardless — do not reveal if email exists
+      // Byte-identical response to the known-email path below — same status,
+      // same body, no resetUrl key. Dummy work keeps the timing shape close.
+      hashAuthToken(crypto.randomBytes(32).toString('hex'))
       return applySecurityHeaders(
-        NextResponse.json({ message: 'Reset token generated', resetUrl: null }),
+        NextResponse.json({ message: 'If that email is registered, a reset link has been sent.' }),
       )
     }
 
@@ -42,7 +45,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     await prisma.user.update({
       where: { id: user.id },
-      data: { resetToken: token, resetTokenExpiry: expiry },
+      data: { resetToken: hashAuthToken(token), resetTokenExpiry: expiry },
     })
 
     // `appBaseUrl` warns when NEXT_PUBLIC_APP_URL is unset, rather than mailing
@@ -52,19 +55,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // The answer to the browser is the same either way — revealing a failure
     // here would reveal that the address exists — so a failure that is only
     // visible in the log must be unmistakable when someone reads it.
-    try {
-      const sent = await sendPasswordResetEmail({ to: user.email, resetUrl: fullResetUrl, name: user.name })
-      if (!sent) {
-        // M-04: never log the reset URL or the address — the URL is a valid
-        // credential. The transactional module has already logged the reason.
-        console.error('[auth:forgot-password] reset email was NOT delivered; see [transactional:send] above')
-      }
-    } catch (emailErr) {
-      console.error('[auth:forgot-password] email delivery failed:', emailErr)
-    }
+    // Not awaited: awaiting delivery made known emails measurably slower
+    // than unknown ones, which enumerates accounts by timing.
+    void sendPasswordResetEmail({ to: user.email, resetUrl: fullResetUrl, name: user.name })
+      .then((sent) => {
+        if (!sent) console.error('[auth:forgot-password] reset email was NOT delivered; see [transactional:send] above')
+      })
+      .catch((emailErr) => console.error('[auth:forgot-password] email delivery failed:', emailErr))
 
     return applySecurityHeaders(
-      NextResponse.json({ message: 'Reset token generated' }),
+      NextResponse.json({ message: 'If that email is registered, a reset link has been sent.' }),
     )
   } catch (error) {
     console.error('[auth:forgot-password]', error)

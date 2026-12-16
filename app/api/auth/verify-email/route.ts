@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/client'
 import { applySecurityHeaders } from '@/lib/security/headers'
+import { hashAuthToken } from '@/lib/auth/tokenHash'
 
 export const dynamic = 'force-dynamic'
 
@@ -13,7 +14,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       )
     }
 
-    const user = await prisma.user.findFirst({ where: { verifyToken: token } })
+    const user = await prisma.user.findFirst({ where: { verifyToken: hashAuthToken(token) } })
 
     if (!user) {
       return applySecurityHeaders(

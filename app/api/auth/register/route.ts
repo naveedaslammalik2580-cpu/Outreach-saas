@@ -18,6 +18,7 @@ import { generateCsrfToken, setCsrfCookie } from '@/lib/security/csrf'
 import { validatePasswordComplexity } from '@/lib/auth/password-policy'
 import { getClientIp } from '@/lib/api/request'
 import crypto from 'crypto'
+import { hashAuthToken } from '@/lib/auth/tokenHash'
 
 /**
  * How a registration failure is reported.
@@ -108,7 +109,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       email,
       passwordHash,
       workspaceName,
-      verifyToken,
+      verifyToken: hashAuthToken(verifyToken),
       verifyTokenExpiry,
       refreshToken,
       refreshTokenExpiry,

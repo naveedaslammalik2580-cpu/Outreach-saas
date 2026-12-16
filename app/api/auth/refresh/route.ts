@@ -5,6 +5,7 @@ import { getUserById } from '@/lib/db/users'
 import { prisma } from '@/lib/db/client'
 import { applySecurityHeaders } from '@/lib/security/headers'
 import { generateCsrfToken, setCsrfCookie } from '@/lib/security/csrf'
+import { hashAuthToken } from '@/lib/auth/tokenHash'
 
 /**
  * Clears the auth pair.
@@ -80,7 +81,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       // Consuming the presented row is the lock: if a reset already deleted it,
       // or another refresh already rotated it, this removes nothing and the
       // rotation aborts instead of minting a replacement.
-      const consumed = await tx.refreshToken.deleteMany({ where: { token: rawToken } })
+      const consumed = await tx.refreshToken.deleteMany({ where: { token: hashAuthToken(rawToken) } })
       if (consumed.count !== 1) return null
 
       // Re-read the generation *inside* the transaction, so a reset landing
@@ -94,7 +95,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       // The new pair carries the generation confirmed in this transaction.
       const rotatedRefresh = generateRefreshToken({ userId: user.id, sv: fresh.sessionVersion })
       await tx.refreshToken.create({
-        data: { token: rotatedRefresh, userId: user.id, expiresAt },
+        data: { token: hashAuthToken(rotatedRefresh), userId: user.id, expiresAt },
       })
       return { refreshToken: rotatedRefresh, sessionVersion: fresh.sessionVersion }
     })

@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db/client'
 import { hashPassword } from '@/lib/auth/password'
 import { applySecurityHeaders } from '@/lib/security/headers'
 import { validatePasswordComplexity } from '@/lib/auth/password-policy'
+import { hashAuthToken } from '@/lib/auth/tokenHash'
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
@@ -33,7 +34,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const applied = await prisma.$transaction(async (tx) => {
       const consumed = await tx.user.updateMany({
         where: {
-          resetToken: token,
+          resetToken: hashAuthToken(token),
           resetTokenExpiry: { gt: revokedAt },
         },
         data: {

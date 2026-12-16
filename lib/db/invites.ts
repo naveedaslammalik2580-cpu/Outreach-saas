@@ -1,4 +1,5 @@
 import crypto from 'crypto'
+import { hashAuthToken } from '@/lib/auth/tokenHash'
 import { prisma } from './client'
 import type { Role } from './types'
 
@@ -406,7 +407,7 @@ export async function acceptInvite(input: {
     }
 
     await tx.refreshToken.create({
-      data: { token: input.refreshToken, userId: user.id, expiresAt: input.refreshTokenExpiry },
+      data: { token: hashAuthToken(input.refreshToken), userId: user.id, expiresAt: input.refreshTokenExpiry },
     })
 
     // Any other pending invite for this address (another workspace, or a

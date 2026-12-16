@@ -1,4 +1,5 @@
 import { Prisma, Role, BrandStatus } from '@prisma/client'
+import { hashAuthToken } from '@/lib/auth/tokenHash'
 
 import { prisma } from './client'
 import { DATABASE_OPERATIONS_DISABLED_MESSAGE } from '@/lib/safety/controls'
@@ -240,7 +241,7 @@ export async function registerWorkspaceOwner(
 
       await tx.refreshToken.create({
         data: {
-          token: input.refreshToken,
+          token: hashAuthToken(input.refreshToken),
           userId: user.id,
           expiresAt: input.refreshTokenExpiry,
         },

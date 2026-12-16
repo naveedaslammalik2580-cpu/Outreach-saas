@@ -1,20 +1,21 @@
 import { prisma } from '@/lib/db/client'
+import { hashAuthToken } from './tokenHash'
 
 const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
 export async function saveRefreshToken(userId: string, token: string): Promise<void> {
   const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_MS)
-  await prisma.refreshToken.create({ data: { token, userId, expiresAt } })
+  await prisma.refreshToken.create({ data: { token: hashAuthToken(token), userId, expiresAt } })
 }
 
 export async function validateRefreshToken(
   token: string,
 ): Promise<{ userId: string; createdAt: Date } | null> {
   try {
-    const record = await prisma.refreshToken.findUnique({ where: { token } })
+    const record = await prisma.refreshToken.findUnique({ where: { token: hashAuthToken(token) } })
     if (!record) return null
     if (record.expiresAt < new Date()) {
-      await prisma.refreshToken.delete({ where: { token } })
+      await prisma.refreshToken.delete({ where: { token: hashAuthToken(token) } })
       return null
     }
     // createdAt is returned for diagnostics only. It is NOT how a revoked
@@ -31,7 +32,7 @@ export async function validateRefreshToken(
 
 export async function deleteRefreshToken(token: string): Promise<void> {
   try {
-    await prisma.refreshToken.delete({ where: { token } })
+    await prisma.refreshToken.delete({ where: { token: hashAuthToken(token) } })
   } catch (error) {
     console.error('[session:deleteRefreshToken]', error)
   }
