@@ -6,18 +6,23 @@ The recurring failure mode on this project has been treating a green unit suite
 as evidence about the real system. It is not. The table below is the honest
 summary; the sections explain each line.
 
+Status as of **2026-12-16**. The app now runs locally against the real
+Supabase (Mumbai) database, and Gmail own-mailbox sending was proven end to
+end locally on 2026-12-16. It is still **not deployed** (Vercel disconnected
+from GitHub), and there is no CI — every gate below is run by hand.
+
 | Layer | Status | Proves | Does **not** prove |
 | --- | --- | --- | --- |
-| Typecheck | ✅ passing | Types line up across 300+ files | Anything about behaviour |
-| Lint | ✅ passing | No flagged patterns | Anything about behaviour |
-| Unit suite | ✅ 257 passing | Logic against in-memory fakes | Any real database behaviour |
-| Production compile | ⚠️ see below | Every route builds | Runtime correctness |
-| Database structure | ✅ verified | Schema, constraints, grants, indexes | That the app can use them |
-| Database integration | ❌ never run | — | — |
-| Concurrency | ❌ never run | — | — |
-| Browser | ❌ never run | — | — |
-| Provider / email | ❌ never run | — | — |
-| Deployment | ❌ never run | — | — |
+| Typecheck | Run by hand | Types line up across the repo | Anything about behaviour |
+| Lint | Run by hand | No flagged patterns | Anything about behaviour |
+| Unit suite | 62 test files | Logic against in-memory fakes | Any real database behaviour |
+| Database tests | 9 files (`tests/db/`) | Behaviour against a real database when run | Concurrency under load |
+| Production compile | See below | Every route builds | Runtime correctness |
+| Database integration | ✅ in local use | App reads/writes the real schema (35 models, 18 enums, 15 migrations) | Production-scale behaviour |
+| Provider / email | ✅ Gmail proven locally 2026-12-16 | A connected sender's mail arrives via their own Gmail | Brevo/Resend deliverability, inbound replies |
+| Browser | Manual local checks | Screens work in a real browser locally | Automated regression coverage |
+| Concurrency | ❌ not proven | — | — |
+| Deployment | ❌ not deployed | — | — |
 
 ---
 
@@ -27,6 +32,7 @@ summary; the sections explain each line.
 npm run typecheck     # tsc --noEmit, whole repo including prisma/seed.ts
 npm run lint          # next lint over app, components, lib, middleware, scripts, tests
 npm run test:unit     # clears .test-build, compiles, runs node:test
+npm run test:db       # database tests (tests/db/) — needs a real database
 git diff --check      # whitespace
 ```
 
@@ -37,12 +43,15 @@ longer exists.
 
 ---
 
-## Unit suite — 257 tests
+## Unit suite
 
-`tests/unit/`, run by `node:test`. Covers brand access and owner privacy,
-tenant isolation, lead uniqueness, import validation and rollback, campaign and
-batch approval, dispatch and quota logic, session revocation, reply attribution,
-retention rules, xlsx parsing, and the database-role startup checks.
+`tests/unit/` (62 files), run by `node:test`. Covers brand access and owner
+privacy, tenant isolation, lead uniqueness, import validation and rollback
+(`.xlsx` and `.csv`), campaign and batch approval, dispatch and quota logic,
+session revocation, reply attribution, retention rules, xlsx parsing, Gmail
+mailbox routing, open/click tracking tokens, and the database-role startup
+checks. Do not quote a passing count you have not just run — counts in old
+docs went stale repeatedly.
 
 **The limitation that matters.** These run against `tests/unit/helpers/fake-prisma.ts`,
 an in-memory fake whose transactions execute **inline**. That means:
@@ -53,25 +62,22 @@ an in-memory fake whose transactions execute **inline**. That means:
 - Quota reservation, work-item leases, import confirmation, webhook
   deduplication and the password-reset race are all in this category.
 
-Real concurrency evidence requires multiple genuine database connections. That
-is a Phase 8B gate and has not been done.
+Real concurrency evidence requires multiple genuine database connections and
+has not been done.
 
 ---
 
-## Database structure — verified
+## Database — in local use
 
-Against the live Supabase project, read-only:
-
-- 31 application tables, 15 enum types, 2 migrations, both healthy.
-- Both ledger checksums match the committed migration files byte for byte.
-- 174 explicitly created indexes, 85 foreign keys, 45 CHECK constraints.
-- `anon` and `authenticated` hold **zero** privileges on any application table.
-- Constraint behaviour was exercised by transactional smoke tests that always
-  rolled back — cross-brand references, the four-part lead key, counter and
-  approval CHECKs.
-
-**Not proven:** that the application can actually use the schema. Prisma Client
-has never issued a query against it.
+- Schema in `prisma/schema.prisma`: **35 models, 18 enums**; **15 migrations**
+  in `prisma/migrations/` (applied migrations are immutable).
+- The app connects and runs locally against Supabase Postgres (Mumbai).
+  `DATABASE_URL` must carry `pgbouncer=true&connection_limit=15&pool_timeout=20`;
+  a tiny pool caused pool-timeout crashes because pages fire many parallel
+  queries.
+- `tests/db/` (9 files) covers real-database behaviour when run against a
+  database you are authorised to use. Never point tests at production data
+  without explicit approval.
 
 ---
 
@@ -93,8 +99,10 @@ during `phase-production-build` for this reason.
 
 ## Browser testing — manual, not automated
 
-`tests/browser/` holds Playwright specs, but they are **not** part of any
-automated gate and have not been run against a real database.
+`tests/browser/` holds 4 Playwright spec files, but they are **not** part of
+any automated gate (no CI). Day-to-day verification is manual local browser
+checks plus the unit/db suites. When you verify a UI change, say exactly what
+you opened and saw — a green unit suite is not browser evidence.
 
 ---
 
@@ -102,24 +110,31 @@ automated gate and have not been run against a real database.
 
 | | Why |
 | --- | --- |
-| Sending real email | No test may contact a provider. Every fixture address uses `.invalid` (RFC 6761), which can never resolve. |
-| Workers and cron | `BACKGROUND_JOBS_ENABLED` stays false; nothing schedules a timer. |
+| Sending real email | No automated test may contact a provider. Fixture addresses use `.invalid` (RFC 6761), which can never resolve. The 2026-12-16 Gmail proof was a manual, user-approved send, not a test. |
+| Workers and cron | Automated tests keep `BACKGROUND_JOBS_ENABLED` false; nothing schedules a timer. |
 | The seed | Needs two separate opt-ins and writes fictional data. |
-| Destructive SQL | The Phase 7 reset refuses non-empty tables and is not part of any suite. |
+| Destructive SQL | Not part of any suite. |
 
 ---
 
 ## Gates before deployment
 
-In order. None of these has been passed.
+The app is not deployed and Vercel is disconnected from GitHub (pushes do not
+deploy). Before any deploy:
 
-1. **Runtime role** — provision `outreach_app` LOGIN and point `DATABASE_URL` at
-   it. Until then the app connects as the schema owner and every RLS policy is
-   inert.
-2. **Seed** — run the guarded seed, then unset the guard.
-3. **Database integration** — brand isolation, owner privacy, lead uniqueness,
-   campaign integrity, reply attribution and suppression against real data.
-4. **Concurrency** — on multiple real connections.
-5. **Browser** — the Phase 8C checklist.
-6. **Provider** — a real send to a controlled address, once delivery is enabled.
-7. **Deployment** — build, migrate, verify.
+1. **Background jobs** — `node-cron` runs in-process and will not work on
+   Vercel serverless as-is. Move scheduling to an external cron / always-on
+   worker first, or sequences and retries silently stop.
+2. **Google app verification** — Gmail connect works, but the Google app is in
+   Testing mode (100 test users, 7-day refresh-token expiry). Publish/verify
+   it, or expect weekly reconnects.
+3. **Password-reset mail** — Resend sandbox sender only delivers to the Resend
+   account owner. Planned fix (decided 2026-12-16, not built): free domain
+   mailbox + SMTP sending. No Resend domain verification.
+4. **Inbound replies** — configure Resend inbound (receiving domain, webhook,
+   `RESEND_INBOUND_*`) or replies stay manual-only.
+5. **Concurrency** — prove quota/lease behaviour on multiple real connections.
+6. **Dependencies / CI** — packages are old (29 npm audit vulnerabilities at
+   last count, 2026-12-16) and there is no CI; add at least
+   typecheck + lint + unit on push.
+7. **Housekeeping** — shut down the old Sydney Supabase project.

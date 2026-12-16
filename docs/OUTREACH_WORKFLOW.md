@@ -1,14 +1,20 @@
 # Outreach workflow
 
-> **Status — updated 2026-09-10.** This document describes the import → review →
-> approval → send mechanics, and those are still accurate. It was written before
-> the Brand layer existed, so it describes scoping in terms of *workspace and
-> owner* only.
+> **Status — updated 2026-12-16.** This describes the live mechanics as built:
+> real database (Supabase, Mumbai), real sending, no mock mode. Gmail
+> own-mailbox sending was proven locally on 2026-12-16; the app is not deployed
+> yet (Vercel disconnected from GitHub, and in-process `node-cron` jobs will
+> not work on serverless as-is).
 >
-> **Everything below is now additionally scoped by brand.** Wherever this
-> document says a record is visible workspace-wide, read it as *within the
-> brands the reader may access*. The two places where the brand changes a
-> rule outright are corrected inline below (§2 and §8).
+> **Everything below is scoped by brand as well as workspace and owner.**
+> Wherever this document says a record is visible workspace-wide, read it as
+> *within the brands the reader may access* (§2 and §8 state the brand rules
+> outright).
+>
+> UI shape: compact, tabbed screens — Outreach (batches/campaigns/follow-ups/
+> email history), Resources (templates/senders), Settings (admin-only:
+> Brands/Team/Performance/Settings). Title in the top bar, one primary button
+> in the tabs row, no explanatory lines.
 
 How leads get from a spreadsheet into a reviewed, approved, scheduled batch —
 and what stops sending along the way.
@@ -129,10 +135,11 @@ never touched.
 
 ## 1. Lead import (XLSX and CSV)
 
-Leads are imported from **Excel Open XML workbooks (`.xlsx`)** or **CSV
-files (`.csv`)** — the formats produced by Microsoft Excel, Google Sheets
-export and LibreOffice Calc. Both go through the same column mapping,
-validation, duplicate rules and server-side preview.
+Leads are imported with the **Import Leads** button from **Excel Open XML
+workbooks (`.xlsx`)** or **CSV files (`.csv`)** — the formats produced by
+Microsoft Excel, Google Sheets export and LibreOffice Calc. Both go through
+the same column mapping, validation, duplicate rules, server-side preview and
+batch flow; there is no separate CSV path to keep in sync.
 
 ### Accepted and rejected files
 
@@ -204,9 +211,10 @@ enormously ("zip bomb") is refused part-way rather than after the fact.
 
 ### Email validation is syntax-only
 
-Phase 4 validates the *shape* of an address. It does **not** check that a
-mailbox exists — domain and MX verification belong to the real backend, so no
-claim about deliverability is made here.
+Import validates the *shape* of an address. It does **not** check that a
+mailbox exists, so no claim about deliverability is made at import time.
+(Format + MX checks run later, at send time — see
+[EMAIL_DELIVERABILITY.md](EMAIL_DELIVERABILITY.md).)
 
 Each row is classified as exactly one of: valid, missing email, invalid format,
 duplicate inside the workbook, or duplicate already owned by the target user.
@@ -278,7 +286,7 @@ batch in the workspace.
 | `READY_FOR_REVIEW` | Waiting for template, sender and schedule |
 | `APPROVED` | Approved, awaiting scheduling |
 | `SCHEDULED` | Approved and queued for its send time |
-| `SENDING` | Simulated sending in progress |
+| `SENDING` | Sending in progress |
 | `PAUSED_SENDER_CHANGE_REQUIRED` | Daily sender limit hit; manual sender change needed |
 | `PAUSED_BY_USER` | Paused by its owner |
 | `COMPLETED` | All eligible recipients processed |
@@ -298,6 +306,25 @@ batch.
   **Settings → Members**. Assigning a sender also transfers it to that member.
 - Changing a default sender **never rewrites historical email attribution** —
   past emails keep the sender they were actually sent from.
+
+## 4b. Sending routes and tracking
+
+Which provider a send uses depends on the sender account:
+
+- **Connected Gmail mailbox → Gmail only.** Each sender's owner can connect
+  their own Gmail via OAuth (send-only `gmail.send` scope; the connected
+  Google email must match the sender account exactly; refresh token stored
+  encrypted). A connected sender's mail goes through that mailbox alone —
+  **no silent Brevo/Resend fallback**. Proven locally 2026-12-16. Caveat: the
+  Google app is in Testing mode (100 test users, 7-day refresh-token expiry),
+  so connections need periodic reconnect until the app is verified.
+- **No connected mailbox → Brevo, then Resend** as fallback.
+
+**Open and click tracking are both built.** Opens use a signed pixel; clicks
+rewrite outbound http(s) links through a signed redirect. Unsubscribe and
+`mailto:` links are never rewritten. The dashboard shows Open Rate and Click
+Rate, and Email History has a **Clicked** filter. Scanner/gateway clicks and
+Apple Mail Privacy opens can inflate both — directional only.
 
 ## 5. Pause after 10 successful emails
 
@@ -325,9 +352,9 @@ On reaching the threshold with recipients still pending:
 - Resuming requires either a valid manual sender change or a sender that is
   back under the threshold.
 
-This is simulated frontend behaviour. No real email is sent, and no timer, cron
-or background job is started — the simulated send advances only when explicitly
-triggered from the batch screen.
+This is enforced server-side on real sends. Due sequence steps are picked up
+by the background scheduler (`node-cron`, in-process — it only runs while a
+server process stays up, and will not work on Vercel serverless as-is).
 
 ## 6. Notifications
 
@@ -397,15 +424,16 @@ rules:
   admin-only endpoints, filtering by another user, or requesting another user's
   performance data.
 
-## 9. Admin per-user performance
+## 9. Performance
 
-The Performance tab of Settings (`/settings?tab=performance`, admin) shows, per user: leads owned, emails attempted,
-emails accepted/sent, delivered, opened, replied, reply rate, bounced, failed,
-pending follow-ups, and active batches/campaigns. Filterable by user, date range
-and campaign.
+**Settings → Performance** (`/settings?tab=performance`) is admin-only and
+shows, per user: leads owned, emails attempted, emails accepted/sent —
+**with a Gmail / Brevo / Resend provider breakdown** — delivered, opened,
+replied, reply rate, bounced, failed, pending follow-ups, and active
+batches/campaigns. Filterable by user, date range and campaign.
 
-A regular user opening the same page sees only their own row, and the API
-refuses a request naming anyone else.
+Regular users do not open Settings; they see their own **My Performance** on
+the dashboard, and the API refuses a request naming anyone else.
 
 ## 10. Stop conditions
 
@@ -422,11 +450,12 @@ provider:
 
 | Command | What it covers |
 | --- | --- |
-| `npm run test:unit` | Service/route handlers and the XLSX pipeline: parsing, limits, duplicates, ownership, batch states, sender threshold, notifications, performance. Uses genuine .xlsx fixtures built in `tests/fixtures/xlsx.ts`. |
-| `npx playwright test` | The real UI in Chromium at 1440×900 and Pixel 5: upload wizard, batch review and approval, notifications, settings and team performance. |
+| `npm run test:unit` | Service/route handlers and the import pipeline: parsing (.xlsx and .csv), limits, duplicates, ownership, batch states, sender threshold, notifications, performance, Gmail routing, tracking tokens. Uses genuine .xlsx fixtures built in `tests/fixtures/xlsx.ts`. |
+| `npm run test:db` | Real-database behaviour (`tests/db/`). |
+| `npx playwright test` | Browser specs (`tests/browser/`) — manual only, no CI. |
 
-The browser suite needs a dev server with all
-five safety controls false; point it at one with `PLAYWRIGHT_BASE_URL`.
+Point the browser suite at a dev server with `PLAYWRIGHT_BASE_URL`. See
+[TESTING.md](TESTING.md) for what each layer does and does not prove.
 
 Fixtures are written as real ZIP archives containing worksheet XML, so the
 importer is exercised against the same bytes Excel would produce. A CSV renamed
@@ -436,154 +465,39 @@ Cross-workspace isolation is covered by a second seeded tenant
 (`ws_demo_0002`), which no user of the primary workspace may ever observe —
 including an admin.
 
-## Deferred to the backend phases
+## Current implementation notes
 
-- Prisma models and migrations for batches, batch recipients, notifications and
-  sender daily counters.
-- Real server routes with the same ownership rules enforced server-side.
-- Server-side XLSX parsing and validation (the browser parser is a convenience,
-  not a trust boundary).
-- Real scheduling and dispatch, and the real per-sender daily counter.
-- Domain/MX validation of imported addresses.
-- Real provider integration, reply ingestion and webhook handling.
+- **Backend is real.** Batches, recipients, notifications, sender daily
+  counters, approval snapshots (stored fingerprint; a material edit after
+  approval stops unsent steps until re-approved), scheduling, dispatch,
+  provider integration, webhooks and reply ingestion are all server-side with
+  the ownership rules above enforced in the API, not the client.
+- **Scheduling** is `node-cron` inside the server process
+  (`lib/jobs/scheduler.ts`: send-campaigns every 5 min, retries every 15 min,
+  warm-up hourly, daily-limit reset at midnight), gated by
+  `BACKGROUND_JOBS_ENABLED`. It only runs while a server stays up and **will
+  not work on Vercel serverless as-is** — fix before deploying.
+- **Retention:** deleting a lead keeps email logs and replies for attribution
+  (§0e). A formal retention/erasure policy is still undefined.
+- **Concurrency** (two workers racing one recipient or the shared daily
+  counter) relies on conditional updates/leases in code; it has not been
+  proven under real parallel database connections.
+- **Manual replies** stay distinguishable (`source: MANUAL`) from
+  provider-confirmed inbound mail. Inbound ingestion needs Resend inbound
+  configured; without it, replies are recorded by hand.
+- **Members:** there is no emailed invite flow and no 2FA — an admin creates
+  the member and sets their initial password in Settings → Team.
+- **Billing:** `Plan` (`FREE`/`PRO`/`ENTERPRISE`) is a label only — no Stripe,
+  no enforced limits. Internal tool vs sellable SaaS is undecided.
 
-### Additional Phase 5 requirements from this pass
+### Overlay and theme conventions
 
-- **Retention and deletion.** The backend must keep email logs and replies when
-  a lead is deleted (for attribution and reporting) while cancelling scheduled
-  work, and define a real retention/erasure policy. The mock simply keeps rows
-  in memory.
-- **Approval snapshots.** The immutable approved-sequence snapshot needs to be a
-  stored, versioned record, so an edit after approval is auditable rather than
-  just detectable.
-- **Scheduling.** Due times, the "wait for the previous accepted send" rule and
-  the per-recipient step state need a real scheduler with durable state and
-  idempotency keys. Nothing here proves that behaviour.
-- **Concurrency.** The mock is single-threaded. Two workers racing on the same
-  recipient, or on the shared daily counter, is unproven and needs database-level
-  locking or unique constraints.
-- **External replies.** Manual reply records must stay clearly distinguishable
-  from provider-confirmed inbound mail in the real inbox pipeline too.
-- **Manual send parity.** The eligibility, attribution and threshold rules
-  enforced here in the mock must be enforced server-side, not by the client.
+Notification and More-actions panels portal to `document.body` through
+`useAnchoredOverlay`; only one transient panel is active at a time. Layers:
+transient menus/notifications 300, modal dialogs 400, a menu inside a modal
+450, confirmation dialogs 500. Escape/outside-click/action selection close
+panels; explicit dismissal restores trigger focus.
 
-
-## Frontend correction before Phase 6
-
-The Replies navigation and plain-text conversation are available to both roles.
-USER can read, reply to, qualify, handle and reopen their own leads' replies.
-ADMIN sees current-workspace replies with the responsible lead owner and can
-filter by owner. Needs attention and Handled views make Reopen reachable.
-Reply content is not an admin-only feature. The API resolves the current actor
-from the user record, applies workspace/owner scope, and returns 404 for
-inaccessible lead details. Queue counts use the same authoritative actor.
-
-Ownership remains the exact original provider message -> EmailLog -> lead ->
-owner/workspace relationship, never recipient address matching. Duplicate
-addresses under different users do not merge conversations. Manual reply records
-remain separately identified. No ingestion, deduplication, notification ownership,
-sending, sender eligibility, suppression or automation behavior changed.
-The Reply composer displays stored conversation content while retaining the
-existing one-off sending path and owner-specific sender eligibility checks;
-this correction does not add provider-level email threading headers.
-
-Mark handled sends nothing, changes no qualification or pipeline stage and never
-restarts automation. Reopen only returns a reply to the attention queue. A new
-reply becomes unhandled and continues to stop applicable automatic outreach.
-
-### Shared overlay hierarchy
-
-Both notification and More-actions panels portal to document.body through
-useAnchoredOverlay. Ordinary content, sticky elements and navigation remain
-below layer 300. Only one transient panel is active, so notifications and menus
-cannot cover each other. Opening another panel dismisses the previous one.
-
-- Transient menus/notifications: 300 (Tailwind z-menu / z-notification).
-- Modal dialogs: 400 (z-modal); opening one dismisses transient panels.
-- A menu opened inside a modal: 450 (--overlay-modal-menu).
-- Confirmation dialogs: 500 (z-confirmation), above the modal and its menu.
-
-Modals also portal to body. Only the top modal handles keyboard dismissal.
-Anchored panels align to the trigger's right edge, clamp to the visual viewport,
-flip above when needed, and update on resize, captured scroll and content resize.
-Offscreen anchors dismiss their panel. Notification header/footer remain outside
-the internally scrolling list. Action menus scroll when necessary.
-Escape, outside click and action selection close panels; explicit dismissal
-restores trigger focus. Tab can leave a nonmodal notification panel naturally.
-Menus support Arrow keys, Home/End and native Enter/Space activation, close on
-route changes, and preserve existing Delete confirmation flows on Leads.
-ActionMenu consumers reviewed: Replies, Leads table and Lead detail.
-
-### Light theme
-
-app/globals.css owns RGB design tokens; tailwind.config.js maps shared utilities
-to them, including opacity modifiers. Legacy hardcoded component colors now use
-these shared values rather than introducing competing per-page palettes.
-
-| Token | Color | Use |
-| --- | --- | --- |
-| bg | #F7F8FC | Application background |
-| bg2 | #FFFFFF | Cards, panels, menus and dialogs |
-| bg3 | #F3F1FF | Secondary surfaces, hover and preview panels |
-| ink | #111827 | Headings, body and stat values |
-| muted | #475569 | Secondary text and placeholders |
-| border | #E2E8F0 | Dividers and panel boundaries |
-| border2 | #94A3B8 | Stronger borders |
-| accent / accent2 | #6D28D9 / #5B21B6 | Primary actions, links and hover |
-| gold | #F4B41E | Decorative highlights; not light-surface body text |
-| success | #047857 | Success |
-| warning | #92400E | Warnings |
-| danger | #B91C1C | Errors/destructive actions |
-
-The sidebar retains #211D4D with readable pale navigation text and a gold active
-indicator, font weight, outline and aria-current. Default surfaces are light;
-there is no new theme toggle. Dashboard, tables, forms, import steps, batches,
-campaigns, replies, follow-ups, senders, templates, activity, notifications,
-performance, settings, onboarding, previews, toasts and public/auth forms use
-the shared palette. Status labels preserve meaning and distinct colors.
-
-Keyboard focus outlines are applied after Tailwind utilities so legacy
-outline-none classes cannot suppress them. Inline outline suppression was
-removed. Selected reply filters also use weight, underline and aria-pressed.
-Main text and the semantic text colors meet 4.5:1 against the three primary
-light surfaces by RGB contrast calculation. The muted token is intentionally
-darker than #64748B, which falls below 4.5:1 on lavender. Gold is restricted to
-highlights; stat values remain navy. This is token-level verification, not a
-claim of complete rendered-interface accessibility conformance.
-
-### Verification and remaining manual checks
-
-Focused local verification: typecheck, lint, 78 selected unit tests (real routes
-with in-memory I/O substitutes and development mock handlers), in-memory
-Tailwind compilation, and git diff --check. The route regression tests cover
-USER ownership, ADMIN workspace scope, forged workspace claims, foreign records,
-owner filtering and handled views. Existing tests cover exact-message ownership,
-notification links/deduplication, non-sending handling and automation stops.
-No full Playwright suite, production build or development server was run.
-
-Manual browser checks remain pending; no rendered interface was visually
-inspected in this pass:
-
-1. On desktop and a narrow mobile viewport, open notifications over cards,
-   charts, tables and sticky content. Scroll/resize and check right alignment,
-   max height, list scrolling, badge, header, Mark all read and footer.
-2. Use keyboard and pointer to open/close notifications, Tab through links,
-   follow a reply deep link and mark all read without accidental dismissal.
-3. Exercise More on Replies, Leads and Lead detail, including a last row near
-   the viewport bottom and a horizontally scrolled table. Test arrows,
-   Home/End, Enter/Space, Escape, outside click, focus return and route changes.
-4. Open another overlay and a Delete confirmation. Check that only one menu is
-   open, dialogs cover page overlays, focus stays in the top dialog, and
-   cancelling Delete preserves the lead.
-5. As USER, read a reply, open its conversation in Reply, qualify it, mark it
-   handled, switch to Handled and reopen. As ADMIN, verify owner labels and
-   filtering, and the correct owner's eligible sender choices.
-6. Inspect all authenticated pages and public/auth forms for text, validation,
-   disabled/loading/error/empty states, badges, charts, previews and keyboard
-   focus. Check mobile sidebar navigation and 200% zoom for overflow.
-
-Safety: no real .env access or modification, no database/provider connection,
-no migrations/seeds, no live email/jobs, no dependency changes, no deployment
-or push. Phase 0 guards remain unchanged; Phase 6 has not begun. Existing unit
-service harnesses substitute database/provider I/O and may enable delivery only
-inside their isolated fake test process; no live capability configuration changed.
+`app/globals.css` owns the RGB design tokens; `tailwind.config.js` maps shared
+utilities to them. Light theme by default, no theme toggle; the sidebar keeps
+its dark navy. Use the shared tokens rather than hardcoding component colours.

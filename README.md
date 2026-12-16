@@ -1,13 +1,18 @@
 # Outreach Dashboard
 
-A multi-tenant email outreach platform: Next.js 14 (App Router), PostgreSQL via
-Supabase, Prisma, and two email providers (Brevo primary, Resend fallback).
+A multi-tenant email outreach platform: Next.js 14 (App Router), TypeScript,
+Tailwind CSS, Prisma, PostgreSQL via Supabase (Mumbai region), JWT auth, and
+three sending paths — a sender's own connected Gmail mailbox, or Brevo
+(primary) with Resend fallback for senders without one.
 
-> **Project status — 2026-09-10.** Under staged repair. The database schema is
-> applied and structurally verified; the application has **never connected to
-> it**, the development seed has never run, and no browser or provider testing
-> has been done. See [Current status](#current-status) before deploying
-> anything. This is not production-ready.
+> **Project status — 2026-12-16.** Working locally against the real Supabase
+> database. Gmail own-mailbox sending was built and proven end to end locally
+> on 2026-12-16 (a connected sender's test email arrived in the recipient's
+> Gmail inbox). It is **not deployed**: Vercel is disconnected from GitHub, so
+> pushes to `main` do not deploy anything. See
+> [Current status](#current-status) and [Known limits](#known-limits) before
+> deploying — background jobs in particular will not work on Vercel serverless
+> as-is. Internal tool vs sellable SaaS is still undecided.
 
 ---
 
@@ -59,8 +64,29 @@ used to enumerate a tenant.
   reviews and approves once; the approved sequence then sends on its own. An
   approval fingerprint binds brand, sender, content, recipients and schedule, so
   a material edit invalidates it. Approval is separate from sending.
-- **Lead management** — `.xlsx` and `.csv` import with server-side validation,
-  pipeline stages, and per-brand-per-owner duplicate rules.
+- **Lead management** — **Import Leads** accepts `.xlsx` **and** `.csv` through
+  the same column-mapping, validation, dedupe and batch flow; pipeline stages;
+  per-brand-per-owner duplicate rules.
+- **Gmail own-mailbox sending** — each sender's owner connects their own Gmail
+  via OAuth (send-only scope `gmail.send`, plus `openid`/`email` to identify
+  the account; no inbox read). The connected Google account's email must match
+  the sender account exactly. The refresh token is stored encrypted. A sender
+  with a connected mailbox sends **through Gmail only** — there is deliberately
+  no silent Brevo/Resend fallback, so a Gmail rejection is reported, not masked.
+  Senders without a connected mailbox use Brevo → Resend.
+- **Open and click tracking** — both built. Opens use a signed tracking pixel;
+  clicks rewrite outbound http(s) links through a signed redirect
+  (`/api/track/click/…`). Unsubscribe and `mailto:` links are never rewritten.
+  Dashboard shows Open Rate and Click Rate; Email History has a **Clicked**
+  filter. Caveat: mail-scanner/security-gateway clicks (and Apple Mail Privacy
+  opens) can inflate both — treat them as directional, not proof a human acted.
+- **Performance** — admins see per-user sent counts with a Gmail/Brevo/Resend
+  provider breakdown in **Settings → Performance**; regular users see their own
+  **My Performance** on the dashboard.
+- **Compact UI** — page title in the top bar, one primary button in the tabs
+  row, no explanatory lines or duplicate empty-state buttons. Keep new screens
+  that way. Mock mode is fully removed (no `lib/mock`, no demo banner) — every
+  screen reads real data.
 - **Shared dispatch service** — one path to a provider, with capacity reserved
   *before* the call, idempotency keys, classified retries, and uncertain
   outcomes recorded rather than blindly resent.
@@ -80,15 +106,15 @@ used to enumerate a tenant.
 
 | Area | State |
 | --- | --- |
-| Frontend | Statically reviewed. **Not browser-tested.** |
-| Backend | Statically reviewed, unit-tested against in-memory fakes. |
-| Database schema | Applied and structurally verified — 31 tables, 15 enums, 2 migrations. |
-| Database integration | **Not tested.** The app has never connected to it. |
-| Seed | Written, guarded, **never executed**. |
-| Runtime DB role | **Not active.** The app would still connect as the schema owner. |
-| Providers / email | Never contacted. Delivery disabled. |
-| Workers / cron | Never started. |
-| Deployment | Never performed. |
+| Frontend / backend | Working locally against the real database; pages consolidated into tabbed screens (Outreach, Resources, Settings). |
+| Database | Supabase Postgres (Mumbai), connected and in local use. Schema: **35 models, 18 enums, 15 migrations** in `prisma/`. |
+| Gmail sending | Built and **proven locally 2026-12-16** (connected sender → Gmail inbox). Google app is in **Testing** mode: max 100 test users, refresh tokens expire after **7 days**, so connections need periodic reconnect until the app is verified/published. |
+| Brevo / Resend sending | Built; used for senders with no connected Gmail. |
+| Tracking | Open pixel + signed click redirect built (clicks added 2026-12-16). |
+| Seed | Guarded development seed in `prisma/seed.ts`; demo logins exist **only if it has been seeded**. |
+| Workers / cron | `node-cron` in-process (`lib/jobs/scheduler.ts`). Runs only while a server process stays up; **will not work on Vercel serverless as-is** — fix before deploying. |
+| Deployment | Not deployed. Vercel is disconnected from GitHub; pushes do not deploy. |
+| Billing | `Plan` enum label only (`FREE`/`PRO`/`ENTERPRISE`). No Stripe, no plan limits enforced. |
 
 ---
 
@@ -158,14 +184,12 @@ server.
 
 ### Run against a real database
 
-Note: the runtime database role is not yet provisioned.
-
 Copy `.env.example` to `.env` and fill it in. **Never copy the real `.env`
 anywhere, and never commit it.**
 
 | Variable | Purpose |
 | --- | --- |
-| `DATABASE_URL` | Runtime connection. Transaction mode (6543), needs `pgbouncer=true`. Authenticates as the restricted `outreach_app` role, **not** the owner. |
+| `DATABASE_URL` | Runtime connection. Transaction mode (6543). Must carry `pgbouncer=true&connection_limit=15&pool_timeout=20` — pages fire many parallel queries, and a tiny pool causes pool-timeout crashes. Authenticates as the restricted `outreach_app` role, **not** the owner. |
 | `MIGRATION_DATABASE_URL` | DDL connection. Session mode (5432), schema owner. Used by every `npm run db:*` script. |
 | `DIRECT_URL` | Session mode (5432). Prisma's own `directUrl`; set it to the same owner string as `MIGRATION_DATABASE_URL`. |
 | `WORKER_DATABASE_URL` | Worker connection, restricted `outreach_worker` role. Only needed once `BACKGROUND_JOBS_ENABLED` is true. **No fallback** — the worker client refuses to start on any other role rather than quietly using `DATABASE_URL`. |
@@ -175,11 +199,18 @@ anywhere, and never commit it.**
 | `BREVO_API_KEY` | Primary outreach provider. |
 | `RESEND_WEBHOOK_SECRET`, `BREVO_WEBHOOK_SECRET`, `RESEND_INBOUND_WEBHOOK_SECRET` | Webhook signature verification. |
 | `INBOUND_EMAIL_ADDRESS` | Reply-To for inbound reply routing. |
-| `NEXT_PUBLIC_APP_URL` | Public URL used in email links. |
+| `NEXT_PUBLIC_APP_URL` | Public URL used in email links and the Gmail OAuth redirect. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Gmail mailbox OAuth (Google Cloud project with Gmail API enabled). Blank = Gmail connect feature off; Brevo/Resend sending is unchanged. |
+| `GOOGLE_REDIRECT_URI` | Optional override. Defaults to `<NEXT_PUBLIC_APP_URL>/api/mailbox/gmail/callback` — that exact URI must be registered on the Google OAuth client. |
+| `ENCRYPTION_KEY` | 64-char hex. **Required for Gmail connect** — it encrypts stored refresh tokens. **Never change it after mailboxes are connected**, or every stored token becomes unreadable and each sender must reconnect. |
 | `NEXT_PUBLIC_SENTRY_DSN` | Optional. Blank disables Sentry. |
 
-`ENCRYPTION_KEY` is optional today: `lib/security/encryption.ts` exists but
-nothing calls it yet. It is validated for shape when present.
+Password-reset / verification mail currently goes through Resend. With no
+verified Resend domain it uses Resend's sandbox sender, which **only delivers
+to the Resend account owner** — so reset mail does not reach real users yet.
+Decision (2026-12-16): do **not** verify a Resend domain; the planned fix is a
+free mailbox on our own domain plus SMTP sending for reset mail. That is
+**planned, not built**.
 
 Generate secrets:
 
@@ -192,7 +223,8 @@ on the owner connection, or any database URL exposed through `NEXT_PUBLIC_*`.
 
 ### Database commands
 
-Migration authority is Prisma, and the two applied migrations are **immutable**.
+Migration authority is Prisma, and applied migrations are **immutable** (15 so
+far, including the 2026-12-16 mailbox-connection migrations).
 
 ```bash
 npm run db:migrate:status   # read-only
@@ -243,12 +275,13 @@ working in this repository.
 
 ```
 app/
-├── api/               REST endpoints
-├── brands/            Brand management (admin)
-├── batches/           Approved outreach batches and the review wizard
-├── campaigns/  leads/  replies/  followups/  templates/
-├── sender-accounts/  notifications/  activity/  emails/
-├── dashboard/  team-performance/  settings/
+├── api/               REST endpoints (incl. mailbox/gmail OAuth, track/open+click)
+├── dashboard/         Stat cards (incl. Click Rate), My Performance, tasks
+├── outreach/          Tabbed: batches, campaigns, follow-ups, email history
+├── resources/         Tabbed: templates, sender accounts
+├── leads/  replies/  notifications/
+├── settings/          Admin-only tabs: Brands, Team, Performance, Settings
+├── batches/[id]/  campaigns/[id]/  leads/[id]/
 └── (public)           login, register, reset, verify, privacy, terms
 
 components/            Shared React components (ui/, brands/, leads/, batches/…)
@@ -260,18 +293,40 @@ lib/
 ├── config/            Environment and database-role validation
 ├── context/           Auth and brand React context
 ├── db/                Prisma client and the data-access layer
-├── email/             Providers, rendering, suppression, transactional
-├── jobs/              Cron definitions and locking (never started)
+├── email/             Providers (gmail/brevo/resend), mailbox OAuth, open/click
+│                      tracking, rendering, suppression, transactional
+├── jobs/              node-cron scheduler (in-process; see Known limits)
 ├── names/  retry/  safety/  security/  server/  templates/  workflow/  xlsx/
 
 prisma/
-├── schema.prisma      31 models, 15 enums
-├── migrations/        2 applied migrations — immutable
-└── seed.ts            Guarded development seed (never executed)
+├── schema.prisma      35 models, 18 enums
+├── migrations/        15 applied migrations — immutable
+└── seed.ts            Guarded development seed (demo logins only if seeded)
 
-tests/unit/            Unit suite (in-memory fakes)
-tests/browser/         Playwright specs — manual, not run in CI
+tests/unit/            Unit suite (62 files, in-memory fakes)
+tests/db/              Database tests (9 files)
+tests/browser/         Playwright specs (4 files) — manual, no CI
 ```
+
+## Known limits
+
+- **Not deployed; cron won't survive serverless.** Background jobs are
+  `node-cron` timers inside the server process. They work only while that
+  process runs and will not work on Vercel serverless as-is — move to an
+  external scheduler / always-on worker before deploying.
+- **Gmail connections expire.** The Google app is in Testing mode (100 test
+  users, 7-day refresh-token expiry). Publishing/verifying the app is the fix.
+- **Password reset mail** only reaches the Resend account owner (sandbox
+  sender). Planned fix: free domain mailbox + SMTP (see env notes). Not built.
+- **No billing.** `Plan` is a label; no Stripe, no enforced limits.
+- **No invite flow, no 2FA.** An admin creates a member and sets their initial
+  password directly (Settings → Team); there is no emailed invite and no
+  two-factor auth.
+- **Replies inbound** needs Resend inbound configured (receiving domain,
+  webhook, `RESEND_INBOUND_*`); without it, replies must be recorded manually.
+- **Housekeeping:** the old Sydney Supabase project still needs shutting down;
+  dependencies are old (29 npm audit vulnerabilities at last count,
+  2026-12-16); there is no CI.
 
 ## License
 

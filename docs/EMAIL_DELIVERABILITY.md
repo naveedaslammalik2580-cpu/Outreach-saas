@@ -1,11 +1,27 @@
 # Email Deliverability Guide
 
-> **Reference material, not a status report.** Nothing in this guide has been
-> exercised: no email has ever been sent from this application, and no provider
-> has been contacted. Delivery remains disabled.
+> **Status — 2026-12-16.** Gmail own-mailbox sending is built and was proven
+> locally on 2026-12-16. The app is not deployed yet, so the DNS/webhook setup
+> below still has to be done for whichever domain and providers production
+> uses.
 
-This project sends outreach emails via **Brevo** (primary) and **Resend** (fallback).
-Both are HTTP-API providers that handle the transport layer — you do not configure SMTP.
+Sending routes, in order:
+
+1. **Connected Gmail mailbox** — if the sender account's owner has connected
+   their Gmail (OAuth, send-only `gmail.send` scope, connected email must match
+   the sender exactly), mail goes through that mailbox **only**. No silent
+   Brevo/Resend fallback: a Gmail rejection is reported as a failure.
+2. **Brevo → Resend** — senders with no connected Gmail use Brevo (primary)
+   with Resend fallback. Both are HTTP-API providers; you do not configure
+   SMTP for outreach. (SMTP is only the *planned* route for password-reset
+   mail — see §9.)
+
+For Gmail-sent mail, Google handles SPF/DKIM/DMARC for the mailbox domain —
+§§2–4 below apply to Brevo/Resend sending from your own domain. Gmail caveats:
+the Google app is in **Testing** mode (100 test users, refresh tokens expire
+after 7 days, so senders must reconnect weekly until the app is verified), and
+Gmail's own per-account sending limits apply on top of the sender's
+`dailyLimit`.
 
 ---
 
@@ -77,7 +93,8 @@ Fresh IP/domain combinations are unknown to inbox providers. Start slow:
 
 The `dailyLimit` field on Sender Account enforces a per-account ceiling. Set it low
 for new accounts and increase it weekly. The `warmupStatus` field (`COLD → WARMING → WARM`)
-tracks progress but is currently manual — update it in the Settings UI.
+is shown on the sender account and adjusted by the warm-up checker job — which
+only runs while the server process (and its in-process cron) is up.
 
 ---
 
@@ -135,4 +152,32 @@ so a network blip never blocks a legitimate send.
 | `invalid_recipient` errors | Recipient email fails MX check | Import only real addresses; clean your list |
 | `suppressed` errors | Prior hard bounce/complaint | Check Lead.emailStatus; clean list |
 | All providers exhausted | Hit daily/monthly limits | Raise `BREVO_DAILY_LIMIT` / `RESEND_MONTHLY_LIMIT` or upgrade plan |
-| Gmail.com FROM address | Free provider in Sender Account | Change to owned domain email |
+| Gmail.com FROM address via Brevo/Resend | Free provider in Sender Account, no mailbox connected | Connect that Gmail mailbox (own-mailbox sending), or change to an owned-domain email |
+| Gmail send fails after ~7 days | Google app in Testing mode; refresh token expired | Reconnect the mailbox; verify/publish the Google app for a permanent fix |
+| Connected sender's mail not falling back | By design | Gmail-connected senders never fall back to Brevo/Resend; fix or disconnect the mailbox |
+
+---
+
+## 9. Tracking and transactional mail
+
+**Open tracking** uses our own signed pixel (`/api/track/open/…`), so opens are
+recorded whichever provider delivered the message. **Click tracking** (added
+2026-12-16) rewrites outbound http(s) links through a signed redirect
+(`/api/track/click/…`); the destination travels inside the signed token, so it
+cannot be abused as an open redirect. Unsubscribe links and `mailto:`/`tel:`
+links are **never** rewritten — opting out must not depend on a tracking hop.
+Dashboard shows Open Rate and Click Rate; Email History has a **Clicked**
+filter. Treat both as directional: Apple Mail Privacy inflates opens, and
+corporate mail scanners click links automatically, inflating clicks.
+
+**Transactional mail** (verify, password reset, welcome) goes through Resend.
+Without a verified Resend domain it uses the sandbox sender
+(`onboarding@resend.dev`), which **only delivers to the Resend account
+owner** — password-reset mail therefore does not reach real users today.
+Decision (2026-12-16): no Resend domain verification; the planned fix is a
+free mailbox on our own domain with SMTP sending for reset mail. **Planned,
+not built.**
+
+**Inbound replies** need Resend inbound configured (receiving domain + webhook
+to `/api/webhooks/inbound` + `RESEND_INBOUND_*` env). Until then, replies are
+recorded manually in the UI.
