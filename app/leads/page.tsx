@@ -275,33 +275,31 @@ export default function LeadsPage() {
       <PageHeader
         title="Leads"
         subtitle={`${data?.data?.pagination?.total ?? 0} total`}
-        actions={
-          <div className="flex gap-2">
-            <Button variant="ghost" onClick={() => activeBrand ? setImportOpen(true) : toast.error('Select an active brand before importing')}>Import Excel</Button>
-            <Button onClick={openCreate}>
-              + New Lead
-            </Button>
-          </div>
-        }
       />
 
-      <div className="flex flex-col sm:flex-row gap-3 mb-5">
+      <div className="flex flex-wrap items-center gap-3 mb-5">
         <input
           placeholder="Search name, email, company…"
           value={search}
           onChange={(e) => { setSearch(e.target.value); setPage(1) }}
           aria-label="Search leads"
-          className="flex-1 px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink placeholder-muted outline-none focus:border-accent min-h-[44px] md:min-h-0"
+          className="flex-1 min-w-[200px] max-w-md px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink placeholder-muted outline-none focus:border-accent min-h-[44px] md:min-h-0"
         />
         <select
           aria-label="Filter leads by stage"
           value={stageFilter}
           onChange={(e) => { setStageFilter(e.target.value); setPage(1) }}
-          className="px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink outline-none focus:border-accent cursor-pointer min-h-[44px] md:min-h-0"
+          className="shrink-0 px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink outline-none focus:border-accent cursor-pointer min-h-[44px] md:min-h-0"
         >
           <option value="">All Stages</option>
           {STAGES.map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
+        <div className="flex gap-2 shrink-0 ml-auto">
+          <Button variant="ghost" onClick={() => activeBrand ? setImportOpen(true) : toast.error('Select an active brand before importing')}>Import Excel</Button>
+          <Button onClick={openCreate}>
+            + New Lead
+          </Button>
+        </div>
       </div>
 
       {error && <p className="text-danger text-sm mb-4">Failed to load leads.</p>}
