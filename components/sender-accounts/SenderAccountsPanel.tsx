@@ -80,11 +80,25 @@ export function SenderAccountsPanel() {
   const [confirmState, setConfirmState] = useState<{ open: boolean; id: string | null; loading: boolean }>({
     open: false, id: null, loading: false,
   })
+  // Set when the create form was opened from the "connect your Gmail" banner:
+  // after the sender is created we go straight into the Gmail consent flow.
+  const [connectAfterCreate, setConnectAfterCreate] = useState(false)
 
   const { data, error, isLoading, mutate } = useSWR(
     ['sender-accounts', page],
     () => listSenderAccounts(page),
   )
+
+  // The connect button only exists on rows the signed-in person owns (nobody
+  // can connect another person's mailbox), so an admin viewing other users'
+  // senders sees no button at all and can think the feature is missing. This
+  // check looks past the current page so we can offer them their own sender.
+  const { data: ownCheck } = useSWR(
+    user ? ['sender-accounts-own-check', user.id] : null,
+    () => listSenderAccounts(1, 100),
+  )
+  const hasOwnSender = (ownCheck?.data?.items ?? []).some((a) => a.ownerId === user?.id)
+  const showConnectBanner = Boolean(user && ownCheck && !hasOwnSender)
 
   const blurField = (name: string, value: string) => {
     const err = validateField(name, value)
@@ -95,10 +109,21 @@ export function SenderAccountsPanel() {
 
   const openCreate = () => {
     setEditingId(null)
+    setConnectAfterCreate(false)
     // Preselect whatever brand the top bar is filtered to, when that is a single
     // active brand. On "All Brands" it stays empty and the person picks one.
     const preset = activeBrand && activeBrand.status === 'ACTIVE' ? activeBrand.id : ''
     setForm({ ...emptyForm, brandId: preset })
+    setFieldErrors({}); setModalOpen(true)
+  }
+
+  // From the banner: prefill the signed-in person's own identity, because the
+  // Gmail account they connect must match the sender email exactly.
+  const openCreateOwn = () => {
+    setEditingId(null)
+    setConnectAfterCreate(true)
+    const preset = activeBrand && activeBrand.status === 'ACTIVE' ? activeBrand.id : ''
+    setForm({ ...emptyForm, brandId: preset, email: user?.email ?? '', name: user?.name ?? '' })
     setFieldErrors({}); setModalOpen(true)
   }
 
@@ -127,12 +152,19 @@ export function SenderAccountsPanel() {
 
     setSaving(true)
     const dailyLimit = form.dailyLimit ? parseInt(form.dailyLimit) : undefined
-    const { error: err } = editingId
+    const { data: saved, error: err } = editingId
       ? await updateSenderAccount(editingId, { name: form.name, dailyLimit, signatureId: form.signatureId })
       : await createSenderAccount({ brandId: form.brandId, email: form.email, name: form.name, dailyLimit, signatureId: form.signatureId })
     setSaving(false)
     if (err) { toast.error(err); return }
     toast.success(editingId ? 'Sender account updated' : `Sender account "${form.name.trim() || form.email}" added`)
+    // Banner flow: the sender now exists and is owned by this person, so go
+    // straight to Google consent instead of making them find the button.
+    if (!editingId && connectAfterCreate && saved?.id) {
+      window.location.href = gmailConnectUrl(saved.id)
+      return
+    }
+    setConnectAfterCreate(false)
     setModalOpen(false)
     setForm(emptyForm)
     setFieldErrors({})
@@ -200,11 +232,18 @@ export function SenderAccountsPanel() {
         </div>
       ),
       status: <Badge variant={a.isActive ? 'success' : 'neutral'} label={a.isActive ? 'Active' : 'Inactive'} />,
-      mailbox: a.mailboxConnection?.status === 'CONNECTED'
-        ? <Badge variant="success" label={`Gmail connected`} />
-        : a.mailboxConnection
-          ? <Badge variant="warning" label="Reconnect needed" />
-          : <Badge variant="neutral" label="Not connected" />,
+      mailbox: (
+        <div className="flex flex-col items-start gap-1">
+          {a.mailboxConnection?.status === 'CONNECTED'
+            ? <Badge variant="success" label={`Gmail connected`} />
+            : a.mailboxConnection
+              ? <Badge variant="warning" label="Reconnect needed" />
+              : <Badge variant="neutral" label="Not connected" />}
+          {a.ownerId !== user?.id && a.mailboxConnection?.status !== 'CONNECTED' && (
+            <span className="text-[11px] text-muted">Owner connects their Gmail</span>
+          )}
+        </div>
+      ),
       actions: isAdmin || a.ownerId === user?.id ? (
         <div className="flex gap-2 justify-end" onClick={(e) => e.stopPropagation()}>
           {a.ownerId === user?.id && a.mailboxConnection?.status !== 'CONNECTED' && (
@@ -250,6 +289,19 @@ export function SenderAccountsPanel() {
         actions={<Button onClick={openCreate}>+ Add Sender Account</Button>}
       />
 
+      {showConnectBanner && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-card border border-border bg-bg2 px-4 py-3">
+          <div>
+            <p className="font-semibold text-ink">Connect your Gmail to send from your own mailbox</p>
+            <p className="text-sm text-muted">
+              You don&apos;t have a sender account of your own yet. Add one with your email
+              ({user?.email}) and connect Gmail — you can send yourself and still monitor everyone in Performance.
+            </p>
+          </div>
+          <Button onClick={openCreateOwn}>Add my sender &amp; connect Gmail</Button>
+        </div>
+      )}
+
       {error && <p className="text-danger text-sm mb-4">Failed to load sender accounts.</p>}
 
       {!isLoading && !error && tableRows.length === 0 ? (
@@ -280,7 +332,7 @@ export function SenderAccountsPanel() {
 
       <Modal
         isOpen={modalOpen}
-        onClose={() => { setModalOpen(false); setFieldErrors({}) }}
+        onClose={() => { setModalOpen(false); setConnectAfterCreate(false); setFieldErrors({}) }}
         title={editingId ? 'Edit Sender Account' : 'Add Sender Account'}
       >
         <div className="space-y-4">
@@ -316,7 +368,7 @@ export function SenderAccountsPanel() {
               : 'The account is added disabled and cold, and sends nothing until you enable it. Adding it contacts no email provider.'}
           </p>
           <div className="flex gap-3 pt-2">
-            <Button variant="ghost" disabled={saving} onClick={() => { setModalOpen(false); setFieldErrors({}) }} className="flex-1">
+            <Button variant="ghost" disabled={saving} onClick={() => { setModalOpen(false); setConnectAfterCreate(false); setFieldErrors({}) }} className="flex-1">
               Cancel
             </Button>
             <Button loading={saving} onClick={() => void handleSave()} className="flex-1">
