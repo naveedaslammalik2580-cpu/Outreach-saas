@@ -42,12 +42,44 @@ export const MAX_WORKBOOK_LABEL = '5 MB'
 export const MAX_IMPORT_ROWS = 500
 
 /**
- * Successful sends from one sender account, by one user, in one workspace day,
- * before the batch pauses and a manual sender change is required.
+ * Warmup ramp: the most sends one sender account may make in a workspace
+ * day while it is still warming up, whatever its configured `dailyLimit`
+ * says. A WARM sender is governed by `dailyLimit` alone.
  *
- * Named so the threshold can be changed in one place later.
+ * The cap is per sender account, shared by every user sending through it —
+ * the mailbox/provider limit it protects does not multiply with the number
+ * of members. COLD keeps the historical 10/day so a brand-new sender's
+ * first day is unchanged; WARMING doubles-plus it; WARM removes the ramp.
  */
-export const SENDER_DAILY_SUCCESS_THRESHOLD = 10
+export const WARMUP_DAILY_CAPS = {
+  COLD: 10,
+  WARMING: 25,
+  WARM: Number.POSITIVE_INFINITY,
+} as const
+
+export type WarmupStatusName = keyof typeof WARMUP_DAILY_CAPS
+
+/** Ramp cap for a warmup status. Unknown/missing status fails safe to COLD. */
+export function warmupDailyCap(status: string | null | undefined): number {
+  return status === 'WARMING' || status === 'WARM'
+    ? WARMUP_DAILY_CAPS[status]
+    : WARMUP_DAILY_CAPS.COLD
+}
+
+/**
+ * The enforced daily limit for one sender account:
+ * `min(configured dailyLimit, warmup ramp)`. A non-positive or non-finite
+ * configured limit means no sends at all, never unlimited.
+ */
+export function effectiveSenderDailyLimit(sender: {
+  dailyLimit: number
+  warmupStatus?: string | null
+}): number {
+  const configured = Number.isFinite(sender.dailyLimit)
+    ? Math.max(0, Math.floor(sender.dailyLimit))
+    : 0
+  return Math.min(configured, warmupDailyCap(sender.warmupStatus))
+}
 
 /** How many personalization previews the review wizard renders at once. */
 export const PERSONALIZATION_PREVIEW_COUNT = 3

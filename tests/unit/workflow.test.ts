@@ -12,10 +12,12 @@ import { NextRequest } from 'next/server'
 
 import { createHarness, seedBasics, type Harness } from './helpers/service-harness'
 import { buildSimpleWorkbook, workbookFile } from '../fixtures/xlsx'
-import { SENDER_DAILY_SUCCESS_THRESHOLD } from '@/lib/workflow/constants'
+import { WARMUP_DAILY_CAPS } from '@/lib/workflow/constants'
 import { BATCH_STATES } from '@/lib/workflow/types'
 
-const THRESHOLD = SENDER_DAILY_SUCCESS_THRESHOLD
+// Fixture senders are COLD with a high configured limit, so the enforced
+// limit is the COLD warmup ramp.
+const THRESHOLD = WARMUP_DAILY_CAPS.COLD
 
 let actorId = 'owner1'
 let actorWorkspaceId = 'ws1'
@@ -519,7 +521,7 @@ test('changing a default sender does not rewrite past attribution', async () => 
   assert.deepEqual(after, before)
 })
 
-// ── the ten-successful-email threshold ──────────────────────────────────────
+// ── the COLD warmup-ramp daily limit ────────────────────────────────────────
 
 test('the first nine accepted sends do not trigger the pause', async () => {
   const h = createHarness()
@@ -690,7 +692,7 @@ test('the daily reset follows the workspace calendar day', async () => {
 
   // Move the usage row to yesterday so today starts with a fresh calendar-day allowance.
   const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
-  for (const row of h.prisma.senderDayUsage.rows) row['day'] = yesterday
+  for (const row of h.prisma.senderAccountDayUsage.rows) row['day'] = yesterday
 
   assert.equal(
     (await callJson(batchItem.GET, 'GET', `/api/batches/${id}`, undefined, { params: { id } })).payload.data.dailySuccessCount,

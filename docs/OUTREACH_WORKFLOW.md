@@ -326,22 +326,28 @@ rewrite outbound http(s) links through a signed redirect. Unsubscribe and
 Rate, and Email History has a **Clicked** filter. Scanner/gateway clicks and
 Apple Mail Privacy opens can inflate both — directional only.
 
-## 5. Pause after 10 successful emails
+## 5. Daily sender and campaign limits
 
-The threshold is `SENDER_DAILY_SUCCESS_THRESHOLD` in
-`lib/workflow/constants.ts` — currently **10** — so it can be changed in one
-place.
+The enforced daily limit for a sender account is
+`min(sender.dailyLimit, warmup ramp)` — ramp in `lib/workflow/constants.ts`:
+**COLD 10/day, WARMING 25/day, WARM governed by `dailyLimit` alone**. A
+campaign send must also fit inside the campaign's own `dailyLimit` for the
+day. Both counters are reserved atomically before the provider is called.
 
 Counted per:
 
 ```
-workspace + user + sender account + workspace calendar day
+workspace + sender account + workspace calendar day   (shared across users)
+workspace + campaign + workspace calendar day         (campaign sends only)
 ```
 
-Only sends the provider **accepted** increment the counter. Failed, bounced,
-suppressed, unsubscribed, invalid, skipped and cancelled recipients do not.
+The sender counter is shared by every user sending through that sender —
+the allowance belongs to the mailbox, not to each member. Capacity is
+released only on a definite provider rejection; accepted and uncertain
+sends keep it. Failed, bounced, suppressed, unsubscribed, invalid, skipped
+and cancelled recipients do not consume it.
 
-On reaching the threshold with recipients still pending:
+On reaching the sender limit with recipients still pending:
 
 - The batch pauses into `PAUSED_SENDER_CHANGE_REQUIRED`.
 - **The sender is never rotated automatically.**
@@ -350,7 +356,7 @@ On reaching the threshold with recipients still pending:
   daily reset.
 - Pausing and cancelling remain available.
 - Resuming requires either a valid manual sender change or a sender that is
-  back under the threshold.
+  back under the limit.
 
 This is enforced server-side on real sends. Due sequence steps are picked up
 by the background scheduler (`node-cron`, in-process — it only runs while a

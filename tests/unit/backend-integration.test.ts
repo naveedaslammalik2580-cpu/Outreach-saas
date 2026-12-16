@@ -408,7 +408,7 @@ test('an uncertain outcome keeps its reservation and is surfaced', async () => {
     idempotencyKey: 'uncertain-1',
   })
 
-  assert.equal(h.prisma.senderDayUsage.rows[0]!['reserved'], 1, 'capacity is not given back')
+  assert.equal(h.prisma.senderAccountDayUsage.rows[0]!['count'], 1, 'capacity is not given back')
   const pending = await dispatch.listUncertainSends('ws1')
   assert.equal(pending.length, 1, 'the operator can see what needs reconciling')
 })

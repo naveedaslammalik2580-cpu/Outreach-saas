@@ -104,6 +104,8 @@ model Workspace {
   notifications    Notification[]
   importPreviews   LeadImportPreview[]
   senderDayUsage   SenderDayUsage[]
+  senderAccountDayUsage SenderAccountDayUsage[]
+  campaignDayUsage CampaignDayUsage[]
   sendWorkItems    SendWorkItem[]
   emailLogs        EmailLog[]
   brands           Brand[]
@@ -292,6 +294,7 @@ model SenderAccount {
   defaultForUsers User[]           @relation("UserDefaultSender")
   batches         OutreachBatch[]
   dayUsage        SenderDayUsage[]
+  accountDayUsage SenderAccountDayUsage[]
   sendWorkItems   SendWorkItem[]
   // H-11: scoped to workspace — two workspaces can share a from-address
   email           String
@@ -638,6 +641,7 @@ model Campaign {
   templateBrand     Brand?             @relation("CampaignTemplateBrand", fields: [templateBrandId], references: [id], onDelete: NoAction)
   emailLogs         EmailLog[]
   campaignLeads     CampaignLead[]
+  dayUsage          CampaignDayUsage[]
   followUpSequences FollowUpSequence[]
   /// Explicit approval, mirroring OutreachBatch. A campaign being ACTIVE is not
   /// consent to send: nothing dispatches until a person approves the content,
@@ -654,6 +658,8 @@ model Campaign {
 
   /// Target of CampaignLead's brand-carrying key.
   @@unique([id, brandId])
+  /// Target of CampaignDayUsage's workspace-carrying key.
+  @@unique([id, workspaceId])
   @@index([ownerId])
   @@index([workspaceId])
   @@index([status])
@@ -1475,7 +1481,9 @@ model SendWorkItem {
   @@index([leadId, brandId])
 }
 
-/// Provider-accepted sends per workspace + user + sender + workspace-local day.
+/// HISTORICAL (superseded by SenderAccountDayUsage, finding 23): provider-
+/// accepted sends per workspace + user + sender + workspace-local day.
+/// No longer written; retained so historical rows are not destroyed.
 ///
 /// reserved is incremented before the provider call and accepted after,
 /// so concurrent workers cannot collectively exceed the threshold.
@@ -1511,6 +1519,60 @@ model SenderDayUsage {
   /// Sender quota lookup for one member on one day.
   @@index([workspaceId, userId, day])
   @@index([senderAccountId, day])
+}
+
+/// Sends per workspace + sender account + workspace-local day, shared by
+/// every user sending through that sender (review finding 23).
+///
+/// This replaces `SenderDayUsage` as the enforced counter: that table was
+/// keyed per user, so members sharing one sender each got their own
+/// allowance and the sender's real daily limit (min of `dailyLimit` and the
+/// warmup ramp) was never the binding constraint. `count` is reserved before
+/// the provider call with a conditional update (`count < limit`), released
+/// only on a definite provider rejection, and kept on accepted/uncertain
+/// outcomes. `SenderDayUsage` above is retained as history and is no longer
+/// written.
+model SenderAccountDayUsage {
+  id              String        @id @default(uuid())
+  workspaceId     String
+  workspace       Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  senderAccountId String
+  /// Composite: the sender must belong to the same workspace as the counter.
+  senderAccount   SenderAccount @relation(fields: [senderAccountId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  /// Workspace-local calendar day, YYYY-MM-DD.
+  day             String
+  /// Reserved + accepted + uncertain sends. Never decremented except to
+  /// release a definite provider rejection.
+  count           Int           @default(0)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  /// One counter per sender per day. Concurrent reservations serialise here.
+  @@unique([workspaceId, senderAccountId, day])
+  @@index([senderAccountId, day])
+}
+
+/// Sends per workspace + campaign + workspace-local day (review finding 23).
+///
+/// Enforces `Campaign.dailyLimit`, which was previously snapshotted into the
+/// approval fingerprint but never actually applied by the dispatcher. Same
+/// reservation semantics as `SenderAccountDayUsage`; a campaign send must
+/// fit inside both counters.
+model CampaignDayUsage {
+  id          String    @id @default(uuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  campaignId  String
+  /// Composite: the campaign must belong to the same workspace as the counter.
+  campaign    Campaign  @relation(fields: [campaignId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  /// Workspace-local calendar day, YYYY-MM-DD.
+  day         String
+  count       Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([workspaceId, campaignId, day])
+  @@index([campaignId, day])
 }
 
 model Notification {

@@ -14,6 +14,12 @@ export type DispatchResult = {
   uncertain: number
   /** Set when the campaign is not cleared to send. Nothing was dispatched. */
   blockedReason?: string
+  /**
+   * Set when dispatch stopped because a daily limit (campaign or sender)
+   * was reached. Remaining recipients stay PENDING for the daily reset —
+   * they were not failed.
+   */
+  limitReached?: 'campaign' | 'sender'
   results: Array<{
     leadId: string
     email: string
@@ -83,6 +89,10 @@ export async function dispatchCampaign(
   // coordinate across processes. Sending is sequential so each reservation is
   // observed by the next attempt.
   for (const cl of campaignLeads) {
+    if (result.limitReached) {
+      result.skipped++
+      continue
+    }
     await (async () => {
       // H-16: guard against a null lead (deleted after campaignLeads was fetched).
       // Without this check, `lead.unsubscribed` crashes the entire batch.
@@ -120,6 +130,20 @@ export async function dispatchCampaign(
         email: lead.email,
         result: sendResult,
       })
+
+      if (
+        sendResult.reason === 'CAMPAIGN_DAILY_LIMIT_REACHED' ||
+        sendResult.reason === 'SENDER_THRESHOLD_REACHED'
+      ) {
+        // A daily cap is pacing, not a failure: this lead and everyone
+        // after them stay PENDING and dispatch stops for today. Marking
+        // them FAILED (the old behaviour for the sender cap) burned the
+        // rest of the campaign permanently.
+        result.limitReached =
+          sendResult.reason === 'CAMPAIGN_DAILY_LIMIT_REACHED' ? 'campaign' : 'sender'
+        result.skipped++
+        return
+      }
 
       if (sendResult.success) {
         result.sent++

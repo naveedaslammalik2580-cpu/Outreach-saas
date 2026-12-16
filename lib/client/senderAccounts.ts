@@ -80,7 +80,9 @@ export function gmailConnectUrl(id: string): string {
   return API_ROUTES.senderAccounts.gmailConnect(id)
 }
 
-export function disconnectGmail(id: string): Promise<ApiResponse<{ disconnected: boolean }>> {
+export function disconnectGmail(
+  id: string,
+): Promise<ApiResponse<{ disconnected: boolean; googleGrantRevoked: boolean; warning?: string }>> {
   return apiRequest('POST', API_ROUTES.senderAccounts.gmailDisconnect, { senderAccountId: id })
 }
 

@@ -172,9 +172,15 @@ export function SenderAccountsPanel() {
 
   // ── Gmail mailbox connect (owner only; admin sees status) ────────────────
   const handleGmailDisconnect = async (id: string) => {
-    const { error: err } = await disconnectGmail(id)
+    const { data, error: err } = await disconnectGmail(id)
     if (err) { toast.error(err); return }
-    toast.success('Gmail disconnected')
+    if (data && !data.googleGrantRevoked) {
+      // Local row is gone but Google may still hold the grant — say so
+      // instead of a clean success the server did not confirm.
+      toast.error(data.warning ?? 'Disconnected locally, but Google did not confirm the permission was revoked.')
+    } else {
+      toast.success('Gmail disconnected')
+    }
     void mutate()
   }
 

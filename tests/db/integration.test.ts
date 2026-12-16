@@ -17,10 +17,10 @@ import type { PrismaClient } from '@prisma/client'
 
 import { campaignSnapshot, evaluateCampaignApproval } from '@/lib/server/campaignApproval'
 import {
-  reserveSenderCapacity,
-  commitSenderCapacity,
+  reserveDispatchCapacity,
+  commitDispatchCapacity,
   readSenderUsage,
-  type QuotaKey,
+  type SenderQuotaKey,
 } from '@/lib/server/quota'
 import { isEmailDeliveryEnabled, isBackgroundJobsEnabled } from '@/lib/safety/controls'
 
@@ -410,20 +410,21 @@ test('an unapproved campaign is never dispatchable', () => {
 // ── Sender quota and the uncertain-send reservation ──────────────────
 
 /**
- * `reserveSenderCapacity` reaches the database through the module-level `prisma`
- * unless it is handed a transaction client, so every call here opens one on the
- * connection under test. That is also what the concurrency suite needs: the
- * transaction, not the client, is the unit of contention.
+ * `reserveDispatchCapacity` reaches the database through the module-level
+ * `prisma` unless it is handed a client, so every call here passes the
+ * connection under test (inside a transaction, as production callers may).
  */
-function reserveOn(client: PrismaClient, key: QuotaKey, limit: number) {
-  return client.$transaction((tx) => reserveSenderCapacity(key, limit, tx), { timeout: 10_000 })
+function reserveOn(client: PrismaClient, key: SenderQuotaKey, limit: number) {
+  return client.$transaction(
+    (tx) => reserveDispatchCapacity({ sender: { ...key, limit } }, tx),
+    { timeout: 10_000 },
+  )
 }
 
 test('sender capacity reserves, commits, and reports usage', async () => {
   const senderId = await createSender(owner, north, 'quota', north.memberId, north.brandAId)
-  const key: QuotaKey = {
+  const key: SenderQuotaKey = {
     workspaceId: north.workspaceId,
-    userId: north.memberId,
     senderAccountId: senderId,
     day: '2026-09-12',
   }
@@ -431,18 +432,16 @@ test('sender capacity reserves, commits, and reports usage', async () => {
   const first = await reserveOn(owner, key, 3)
   assert.equal(first.ok, true, 'the first reservation was refused')
 
-  await commitSenderCapacity(key, owner)
-  const usage = await readSenderUsage(key, owner)
+  await commitDispatchCapacity({ sender: { ...key, limit: 3 } })
+  const usage = await readSenderUsage(key, 3, owner)
+  assert.equal(usage.used, 1, 'a committed send was not counted')
   assert.equal(usage.accepted, 1, 'a committed send was not counted as accepted')
-  // `used` is reserved + accepted, so a committed send leaves nothing reserved.
-  assert.equal(usage.used - usage.accepted, 0, 'a committed send left capacity reserved')
 })
 
 test('capacity is refused once the daily limit is reached', async () => {
   const senderId = await createSender(owner, north, 'quota_limit', north.otherMemberId, north.brandAId)
-  const key: QuotaKey = {
+  const key: SenderQuotaKey = {
     workspaceId: north.workspaceId,
-    userId: north.otherMemberId,
     senderAccountId: senderId,
     day: '2026-09-12',
   }
@@ -457,9 +456,8 @@ test('capacity is refused once the daily limit is reached', async () => {
 
 test('an uncertain send keeps its capacity reserved', async () => {
   const senderId = await createSender(owner, north, 'quota_uncertain', north.adminId, north.brandAId)
-  const key: QuotaKey = {
+  const key: SenderQuotaKey = {
     workspaceId: north.workspaceId,
-    userId: north.adminId,
     senderAccountId: senderId,
     day: '2026-09-12',
   }
@@ -468,9 +466,8 @@ test('an uncertain send keeps its capacity reserved', async () => {
 
   // Neither committed nor released: this is the uncertain case. The reservation
   // must stay held so the same capacity is not handed out twice.
-  const usage = await readSenderUsage(key, owner)
-  assert.equal(usage.used - usage.accepted, 1, 'an uncertain send released its reservation')
-  assert.equal(usage.accepted, 0, 'an uncertain send was counted as accepted')
+  const usage = await readSenderUsage(key, 5, owner)
+  assert.equal(usage.used, 1, 'an uncertain send released its reservation')
 })
 
 // ── Workspace-wide suppression ──────────────────────────────────────────────

@@ -181,7 +181,7 @@ export const CLEANUP_ORDER = [
   'SendWorkItem', 'BatchRecipientStep', 'BatchRecipient', 'BatchStep', 'BatchApproval',
   'EmailDeadLetter', 'EmailRetry', 'EmailLog', 'LeadReply', 'Notification', 'ActivityLog',
   'CampaignLead', 'FollowUp', 'FollowUpSequence', 'Campaign', 'OutreachBatch',
-  'LeadImportPreview', 'Lead', 'EmailSuppression', 'SenderDayUsage', 'SenderAccount',
+  'LeadImportPreview', 'Lead', 'EmailSuppression', 'SenderAccountDayUsage', 'CampaignDayUsage', 'SenderDayUsage', 'SenderAccount',
   'EmailTemplate', 'RefreshToken', 'BrandMembership', 'Brand', 'User', 'Workspace',
   'JobLock', 'RateLimit', 'WebhookLog', 'EmailUsage',
 ] as const

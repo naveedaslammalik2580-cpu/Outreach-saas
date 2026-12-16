@@ -23,7 +23,7 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import type { PrismaClient } from '@prisma/client'
 
-import { reserveSenderCapacity, readSenderUsage, type QuotaKey } from '@/lib/server/quota'
+import { reserveDispatchCapacity, readSenderUsage, type SenderQuotaKey } from '@/lib/server/quota'
 import { generateRefreshToken, verifyRefreshToken } from '@/lib/auth/jwt'
 
 import { connect, disconnect, id, barrier, sqlstate, cleanupRun, RUN_ID } from './helpers'
@@ -81,9 +81,8 @@ function assertDistinctTransactions(ran: Ran[], label: string): void {
 
 test('CONCURRENCY: six reservations race for three units, exactly three win', async () => {
   const senderId = await createSender(owner, tenant, 'conc_quota', tenant.memberId, tenant.brandAId)
-  const key: QuotaKey = {
+  const key: SenderQuotaKey = {
     workspaceId: tenant.workspaceId,
-    userId: tenant.memberId,
     senderAccountId: senderId,
     day: '2026-09-12',
   }
@@ -102,7 +101,7 @@ test('CONCURRENCY: six reservations race for three units, exactly three win', as
           return await client.$transaction(
             async (tx) => {
               ran.push(await whereAmI(tx as unknown as { $queryRawUnsafe: PrismaClient['$queryRawUnsafe'] }))
-              return await reserveSenderCapacity(key, LIMIT, tx)
+              return await reserveDispatchCapacity({ sender: { ...key, limit: LIMIT } }, tx)
             },
             { timeout: 15_000 },
           )
@@ -120,7 +119,7 @@ test('CONCURRENCY: six reservations race for three units, exactly three win', as
     const losers = results.length - winners
 
     // The invariant that matters: the limit is never exceeded.
-    const usage = await readSenderUsage(key, owner)
+    const usage = await readSenderUsage(key, LIMIT, owner)
     assert.ok(
       usage.used <= LIMIT,
       `the limit was exceeded: used=${usage.used} limit=${LIMIT}`,

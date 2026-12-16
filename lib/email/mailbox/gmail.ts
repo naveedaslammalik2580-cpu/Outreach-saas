@@ -12,7 +12,7 @@
  */
 import crypto from 'crypto'
 import { prisma } from '@/lib/db/client'
-import { encrypt } from '@/lib/security/encryption'
+import { decrypt, encrypt } from '@/lib/security/encryption'
 import { appBaseUrl } from '@/lib/config/appUrl'
 
 export const GMAIL_SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send'
@@ -164,6 +164,7 @@ export async function exchangeCodeForTokens(
 ): Promise<GoogleTokens> {
   const response = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
+    signal: AbortSignal.timeout(30_000),
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       code,
@@ -187,17 +188,43 @@ export async function exchangeCodeForTokens(
   return {
     accessToken: data.access_token,
     refreshToken: data.refresh_token ?? null,
-    scope: data.scope ?? GMAIL_SCOPES.join(' '),
+    // The scope Google actually granted, exactly as reported. Defaulting a
+    // missing scope to what we requested would store a connection that looks
+    // healthy while every send fails; the callback validates this instead.
+    scope: data.scope ?? '',
   }
 }
 
-export async function fetchGoogleEmail(accessToken: string): Promise<string> {
+export interface GoogleIdentity {
+  email: string
+  emailVerified: boolean
+}
+
+export async function fetchGoogleIdentity(accessToken: string): Promise<GoogleIdentity> {
   const response = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+    signal: AbortSignal.timeout(30_000),
     headers: { Authorization: `Bearer ${accessToken}` },
   })
-  const data = (await response.json().catch(() => ({}))) as { email?: string }
+  const data = (await response.json().catch(() => ({}))) as {
+    email?: string
+    email_verified?: boolean | string
+  }
   if (!response.ok || !data.email) throw new Error('Could not read the Google account email')
-  return data.email.toLowerCase()
+  return {
+    email: data.email.toLowerCase(),
+    // Google reports a boolean; accept the string form some endpoints use.
+    // Anything else (missing, false) is NOT verified.
+    emailVerified: data.email_verified === true || data.email_verified === 'true',
+  }
+}
+
+/**
+ * The granted scope must actually include gmail.send. A user can untick the
+ * permission on Google's consent screen and still complete the flow; storing
+ * that connection would look healthy while every send fails.
+ */
+export function grantedScopeIncludesGmailSend(scope: string): boolean {
+  return scope.split(/\s+/).filter(Boolean).includes(GMAIL_SEND_SCOPE)
 }
 
 /** The connected Gmail must be the sender identity itself — no impersonation. */
@@ -257,9 +284,89 @@ export async function storeGmailConnection(input: {
   })
 }
 
-export async function disconnectGmail(senderAccountId: string): Promise<boolean> {
-  const result = await prisma.mailboxConnection.deleteMany({ where: { senderAccountId } })
-  return result.count > 0
+export interface RevokeResult {
+  revoked: boolean
+  error?: string
+}
+
+/**
+ * Revokes a Google OAuth grant (refresh token) at Google, so the permission
+ * itself dies — not just our local copy of it. Best-effort with a short
+ * timeout: callers still delete the local row on failure, but must report
+ * the failure honestly rather than claiming the grant is gone.
+ *
+ * A 400 `invalid_token` answer means the token is already invalid/revoked,
+ * which is the state we wanted, so it counts as revoked.
+ */
+export async function revokeGoogleGrant(refreshToken: string): Promise<RevokeResult> {
+  try {
+    const response = await fetch('https://oauth2.googleapis.com/revoke', {
+      method: 'POST',
+      signal: AbortSignal.timeout(10_000),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token: refreshToken }),
+    })
+    if (response.ok) return { revoked: true }
+    const data = (await response.json().catch(() => ({}))) as { error?: string }
+    if (response.status === 400 && data.error === 'invalid_token') {
+      return { revoked: true }
+    }
+    return {
+      revoked: false,
+      error: `Google revoke failed (${response.status}${data.error ? `: ${data.error}` : ''})`,
+    }
+  } catch (err) {
+    return {
+      revoked: false,
+      error: err instanceof Error ? err.message : 'Google revoke request failed',
+    }
+  }
+}
+
+export interface DisconnectResult {
+  /** A local connection row existed and was deleted. */
+  disconnected: boolean
+  /** Google confirmed the grant is revoked (or already invalid). */
+  googleGrantRevoked: boolean
+  /** Why revocation did not complete, when it did not. */
+  revokeError?: string
+}
+
+/**
+ * Disconnects a sender's Gmail: revoke the grant at Google first, then delete
+ * the local row either way. Deleting locally even when revocation fails is
+ * deliberate — the user asked to disconnect and must not be trapped by a
+ * Google outage — but the result says plainly that the grant may still be
+ * live at Google so the UI can tell the user to revoke it manually.
+ */
+export async function disconnectGmail(senderAccountId: string): Promise<DisconnectResult> {
+  const connection = await prisma.mailboxConnection.findFirst({
+    where: { senderAccountId },
+    select: { id: true, encryptedRefreshToken: true },
+  })
+  if (!connection) return { disconnected: false, googleGrantRevoked: false }
+
+  let revoke: RevokeResult
+  try {
+    revoke = await revokeGoogleGrant(decrypt(connection.encryptedRefreshToken))
+  } catch {
+    revoke = {
+      revoked: false,
+      error: 'Stored Gmail token could not be decrypted, so it could not be revoked at Google',
+    }
+  }
+  if (!revoke.revoked) {
+    console.warn(
+      `[mailbox:gmail:disconnect] local row deleted but Google grant may still be live for sender ${senderAccountId}: ${revoke.error}`,
+    )
+  }
+
+  await prisma.mailboxConnection.deleteMany({ where: { senderAccountId } })
+  return {
+    disconnected: true,
+    googleGrantRevoked: revoke.revoked,
+    ...(revoke.error ? { revokeError: revoke.error } : {}),
+  }
 }
 
 /** Safe status for API responses — never includes the token. */

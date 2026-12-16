@@ -150,7 +150,7 @@ test('dispatcher refuses archived and revoked brands without taking quota or cal
   await h.prisma.brand.update({ where: { id: 'brand1' }, data: { status: 'ACTIVE' } })
   await h.prisma.brandMembership.deleteMany({ where: { userId: 'owner1' } })
   assert.equal((await dispatch.dispatchOutreach(input)).ok, false)
-  assert.equal(h.prisma.senderDayUsage.rows.length, 0)
+  assert.equal(h.prisma.senderAccountDayUsage.rows.length, 0)
   assert.equal(h.provider.calls.length, 0)
 })
 

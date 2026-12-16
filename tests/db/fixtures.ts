@@ -147,7 +147,7 @@ export async function createSender(
 export const FIXTURE_TABLES = [
   'SendWorkItem', 'EmailLog', 'LeadReply', 'Notification', 'ActivityLog',
   'CampaignLead', 'Campaign', 'OutreachBatch', 'LeadImportPreview', 'Lead',
-  'EmailSuppression', 'SenderDayUsage', 'SenderAccount', 'EmailTemplate',
+  'EmailSuppression', 'SenderAccountDayUsage', 'CampaignDayUsage', 'SenderDayUsage', 'SenderAccount', 'EmailTemplate',
   'RefreshToken', 'BrandMembership', 'Brand', 'User', 'Workspace',
   'JobLock', 'WebhookLog',
 ] as const

@@ -67,9 +67,8 @@ test('concurrent same-key dispatches send exactly once', async () => {
   assert.equal(log['status'], 'SENT')
   assert.equal(log['outcome'], 'ACCEPTED')
 
-  const usage = h.prisma.senderDayUsage.rows[0]!
-  assert.equal(usage['accepted'], 1)
-  assert.equal(usage['reserved'], 0, 'the loser released its capacity reservation')
+  const usage = h.prisma.senderAccountDayUsage.rows[0]!
+  assert.equal(usage['count'], 1, 'one accepted send; the loser released its reservation')
 })
 
 test('a claimed row left by a crash is returned UNCERTAIN and never resent', async () => {
@@ -107,7 +106,7 @@ test('a claimed row left by a crash is returned UNCERTAIN and never resent', asy
   assert.equal(result.reason, 'PROVIDER_UNCERTAIN')
   assert.equal(result.emailLogId, 'claimed1')
   assert.equal(h.provider.calls.length, 0, 'a retry must not blindly duplicate')
-  assert.equal(h.prisma.senderDayUsage.rows.length, 0, 'no capacity was taken')
+  assert.equal(h.prisma.senderAccountDayUsage.rows.length, 0, 'no capacity was taken')
 })
 
 test('the claim is written before the provider call and finalised conditionally', () => {

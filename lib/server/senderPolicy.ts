@@ -11,7 +11,7 @@
  * created it; it does not restrict who may use it.
  */
 import { prisma } from '@/lib/db/client'
-import { SENDER_DAILY_SUCCESS_THRESHOLD } from '@/lib/workflow/constants'
+import { effectiveSenderDailyLimit, warmupDailyCap } from '@/lib/workflow/constants'
 import { readSenderUsage, workspaceDay } from './quota'
 import { principalBrandAccessWithin } from './brandAccess'
 
@@ -34,13 +34,19 @@ export interface SenderCheck {
     ownerId: string
     workspaceId: string
     brandId: string
+    dailyLimit: number
+    warmupStatus: string
   }
+  /** Enforced limit for this sender today: min(dailyLimit, warmup ramp). */
+  dailyLimit?: number
+  /** Sends already counted against that limit today, across all users. */
+  dailyUsed?: number
 }
 
 /**
  * Confirms a sender may be used for one owner's outreach right now.
  *
- * The threshold is checked here for a fast, friendly refusal; it is enforced
+ * The daily limit is checked here for a fast, friendly refusal; it is enforced
  * authoritatively by the capacity reservation at dispatch time, which is what
  * actually protects against concurrent workers.
  */
@@ -71,6 +77,8 @@ export async function checkSenderEligibility(input: {
       workspaceId: true,
       brandId: true,
       isActive: true,
+      dailyLimit: true,
+      warmupStatus: true,
     },
   })
 
@@ -111,25 +119,35 @@ export async function checkSenderEligibility(input: {
     }
   }
 
-  const usage = await readSenderUsage({
-    workspaceId: input.workspaceId,
-    userId: input.ownerId,
-    senderAccountId: sender.id,
-    day: workspaceDay(input.at ?? new Date(), input.timezone),
-  })
+  // The limit belongs to the sender account, shared by every user sending
+  // through it: min(configured dailyLimit, warmup ramp). Usage is the whole
+  // sender's day, not this owner's slice of it.
+  const dailyLimit = effectiveSenderDailyLimit(sender)
+  const usage = await readSenderUsage(
+    {
+      workspaceId: input.workspaceId,
+      senderAccountId: sender.id,
+      day: workspaceDay(input.at ?? new Date(), input.timezone),
+    },
+    dailyLimit,
+  )
 
-  if (usage.used >= SENDER_DAILY_SUCCESS_THRESHOLD) {
+  if (usage.used >= dailyLimit) {
+    const rampBound = warmupDailyCap(sender.warmupStatus) < sender.dailyLimit
     return {
       ok: false,
       reason: 'SENDER_THRESHOLD_REACHED',
       message:
-        `“${sender.name}” has already reached ${SENDER_DAILY_SUCCESS_THRESHOLD} successful sends today. ` +
-        'Choose another sender assigned to this user, or wait for the daily reset.',
+        `“${sender.name}” has already reached its daily limit of ${dailyLimit} sends today` +
+        (rampBound ? ` (warmup ramp for a ${sender.warmupStatus.toLowerCase()} sender)` : '') +
+        '. Choose another sender assigned to this user, or wait for the daily reset.',
       sender,
+      dailyLimit,
+      dailyUsed: usage.used,
     }
   }
 
-  return { ok: true, sender }
+  return { ok: true, sender, dailyLimit, dailyUsed: usage.used }
 }
 
 export type LeadRejection =

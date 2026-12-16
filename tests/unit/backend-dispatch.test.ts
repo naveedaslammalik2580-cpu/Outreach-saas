@@ -35,9 +35,8 @@ test('capacity is reserved before the provider is called, and committed after', 
   assert.equal(result.ok, true)
   assert.equal(h.provider.calls.length, 1)
 
-  const usage = h.prisma.senderDayUsage.rows[0]!
-  assert.equal(usage['accepted'], 1, 'accepted send is recorded')
-  assert.equal(usage['reserved'], 0, 'the reservation was converted, not left held')
+  const usage = h.prisma.senderAccountDayUsage.rows[0]!
+  assert.equal(usage['count'], 1, 'accepted send is recorded against the sender counter')
 })
 
 test('a provider rejection releases the reservation and consumes no allowance', async () => {
@@ -59,9 +58,8 @@ test('a provider rejection releases the reservation and consumes no allowance', 
 
   assert.equal(result.ok, false)
   assert.equal(result.outcome, 'FAILED')
-  const usage = h.prisma.senderDayUsage.rows[0]!
-  assert.equal(usage['reserved'], 0)
-  assert.equal(usage['accepted'], 0, 'a rejected send never counts against the daily limit')
+  const usage = h.prisma.senderAccountDayUsage.rows[0]!
+  assert.equal(usage['count'], 0, 'a rejected send never counts against the daily limit')
 })
 
 test('an ambiguous provider outcome is recorded UNCERTAIN and keeps its reservation', async () => {
@@ -88,9 +86,9 @@ test('an ambiguous provider outcome is recorded UNCERTAIN and keeps its reservat
   assert.equal(log['outcome'], 'UNCERTAIN')
   assert.ok(log['uncertainAt'], 'the moment of uncertainty is recorded for reconciliation')
 
-  const usage = h.prisma.senderDayUsage.rows[0]!
+  const usage = h.prisma.senderAccountDayUsage.rows[0]!
   assert.equal(
-    usage['reserved'],
+    usage['count'],
     1,
     'the reservation is deliberately held: the message may have gone out',
   )
@@ -206,8 +204,8 @@ test('manual and automated sends draw on the same allowance', async () => {
     })
   }
 
-  const usage = h.prisma.senderDayUsage.rows[0]!
-  assert.equal(usage['accepted'], THRESHOLD, 'one shared counter, not two')
+  const usage = h.prisma.senderAccountDayUsage.rows[0]!
+  assert.equal(usage['count'], THRESHOLD, 'one shared counter, not two')
 
   const next = await dispatch.dispatchOutreach({ brandId: 'brand1',
     workspaceId: 'ws1',
@@ -238,48 +236,38 @@ test('a later bounce does not refund an accepted send', async () => {
     idempotencyKey: 'k1',
   })
 
-  const before = h.prisma.senderDayUsage.rows[0]!['accepted']
+  const before = h.prisma.senderAccountDayUsage.rows[0]!['count']
   // A bounce webhook marks the log, but must never give capacity back.
   await h.prisma.emailLog.updateMany({
     where: { idempotencyKey: 'k1' },
     data: { status: 'BOUNCED', bouncedAt: new Date() },
   })
-  assert.equal(h.prisma.senderDayUsage.rows[0]!['accepted'], before)
+  assert.equal(h.prisma.senderAccountDayUsage.rows[0]!['count'], before)
 })
 
-test('the counter is keyed by workspace, user, sender and workspace day', async () => {
+test('the counter is keyed by workspace, sender and workspace day — shared across users', async () => {
   const h = createHarness()
   await seedBasics(h.prisma)
   const quota = h.load<typeof import('@/lib/server/quota')>('lib/server/quota.js')
+  const reserve = (senderAccountId: string, day: string, limit = 10) =>
+    quota.reserveDispatchCapacity({
+      sender: { workspaceId: 'ws1', senderAccountId, day, limit },
+    })
 
-  await quota.reserveSenderCapacity({
-    workspaceId: 'ws1',
-    userId: 'owner1',
-    senderAccountId: 'snd1',
-    day: '2026-01-01',
-  })
+  await reserve('snd1', '2026-01-01')
   // A different day is a different bucket.
-  await quota.reserveSenderCapacity({
-    workspaceId: 'ws1',
-    userId: 'owner1',
-    senderAccountId: 'snd1',
-    day: '2026-01-02',
-  })
-  // As is a different sender, and a different user.
-  await quota.reserveSenderCapacity({
-    workspaceId: 'ws1',
-    userId: 'owner1',
-    senderAccountId: 'snd2',
-    day: '2026-01-01',
-  })
-  await quota.reserveSenderCapacity({
-    workspaceId: 'ws1',
-    userId: 'admin1',
-    senderAccountId: 'snd1',
-    day: '2026-01-01',
-  })
+  await reserve('snd1', '2026-01-02')
+  // As is a different sender.
+  await reserve('snd2', '2026-01-01')
+  // But there is no per-user bucket any more: whoever sends through snd1
+  // draws on the same counter (finding 23).
+  await reserve('snd1', '2026-01-01')
 
-  assert.equal(h.prisma.senderDayUsage.rows.length, 4, 'four distinct buckets')
+  assert.equal(h.prisma.senderAccountDayUsage.rows.length, 3, 'three distinct buckets')
+  const shared = h.prisma.senderAccountDayUsage.rows.find(
+    (r) => r['senderAccountId'] === 'snd1' && r['day'] === '2026-01-01',
+  )!
+  assert.equal(shared['count'], 2, 'both reservations landed on the one shared counter')
 })
 
 test('the workspace day follows the workspace timezone, not UTC', async () => {
@@ -492,5 +480,5 @@ test('delivery disabled refuses before any provider contact', async () => {
   assert.equal(result.ok, false)
   assert.equal(result.reason, 'DELIVERY_DISABLED')
   assert.equal(h.provider.calls.length, 0)
-  assert.equal(h.prisma.senderDayUsage.rows.length, 0, 'no capacity was taken')
+  assert.equal(h.prisma.senderAccountDayUsage.rows.length, 0, 'no capacity was taken')
 })

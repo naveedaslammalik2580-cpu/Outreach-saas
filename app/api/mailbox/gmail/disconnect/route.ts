@@ -20,7 +20,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       resolved.actor.workspaceId,
     )
     if (!sender) return notFoundResponse('Sender account')
-    await disconnectGmail(sender.id)
-    return successResponse({ disconnected: true })
+    const result = await disconnectGmail(sender.id)
+    // Honest about revocation: the local row is gone either way, but if
+    // Google did not confirm the grant is revoked the user must be told it
+    // may still be live and where to kill it manually.
+    return successResponse({
+      disconnected: result.disconnected,
+      googleGrantRevoked: result.googleGrantRevoked,
+      ...(result.revokeError
+        ? {
+            revokeError: result.revokeError,
+            warning:
+              'Disconnected locally, but Google did not confirm the permission was revoked. ' +
+              'Remove this app at myaccount.google.com/permissions to be sure.',
+          }
+        : {}),
+    })
   })(request)
 }

@@ -104,6 +104,12 @@ const RELATIONS: Record<string, Record<string, { model: string; kind: 'one' | 'm
     steps: { model: 'batchRecipientStep', kind: 'many', local: 'id', foreign: 'recipientId' },
     batch: { model: 'outreachBatch', kind: 'one', local: 'batchId', foreign: 'id' },
   },
+  campaign: {
+    senderAccount: { model: 'senderAccount', kind: 'one', local: 'senderAccountId', foreign: 'id' },
+  },
+  campaignLead: {
+    lead: { model: 'lead', kind: 'one', local: 'leadId', foreign: 'id' },
+  },
 }
 
 /** The models of the fake currently in use, so `include` can reach siblings. */
@@ -377,6 +383,8 @@ export interface FakePrisma {
   emailLog: FakeModel
   emailSuppression: FakeModel
   senderDayUsage: FakeModel
+  senderAccountDayUsage: FakeModel
+  campaignDayUsage: FakeModel
   /** Per-provider send counters (daily / monthly periods). */
   emailUsage: FakeModel
   notification: FakeModel
@@ -420,7 +428,7 @@ export function createFakePrisma(): FakePrisma {
         repliedAt: null,
       },
     }),
-    senderAccount: new FakeModel('senderAccount'),
+    senderAccount: new FakeModel('senderAccount', { defaults: { warmupStatus: 'COLD', dailyLimit: 50, dailySent: 0, isActive: true } }),
     mailboxConnection: new FakeModel('mailboxConnection', { unique: [['senderAccountId', 'workspaceId']], defaults: { provider: 'GMAIL', status: 'CONNECTED', lastError: null } }),
     emailLog: new FakeModel('emailLog', {
       unique: [['idempotencyKey']],
@@ -446,6 +454,16 @@ export function createFakePrisma(): FakePrisma {
     senderDayUsage: new FakeModel('senderDayUsage', {
       unique: [['workspaceId', 'userId', 'senderAccountId', 'day']],
       defaults: { reserved: 0, accepted: 0 },
+    }),
+    // Shared per-sender counter (finding 23): one row per workspace + sender
+    // + day, whoever sent through it.
+    senderAccountDayUsage: new FakeModel('senderAccountDayUsage', {
+      unique: [['workspaceId', 'senderAccountId', 'day']],
+      defaults: { count: 0 },
+    }),
+    campaignDayUsage: new FakeModel('campaignDayUsage', {
+      unique: [['workspaceId', 'campaignId', 'day']],
+      defaults: { count: 0 },
     }),
     emailUsage: new FakeModel('emailUsage', {
       // Per-workspace rows plus the global row (workspaceId null), mirroring

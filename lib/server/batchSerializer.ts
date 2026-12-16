@@ -6,7 +6,7 @@
  * mapping in one place means a schema rename cannot silently change the wire
  * format for some endpoints and not others.
  */
-import { SENDER_DAILY_SUCCESS_THRESHOLD } from '@/lib/workflow/constants'
+import { WARMUP_DAILY_CAPS, effectiveSenderDailyLimit } from '@/lib/workflow/constants'
 import { BATCH_STATE_META, type BatchState } from '@/lib/workflow/types'
 import { prisma } from '@/lib/db/client'
 import { readSenderUsage, workspaceDay } from './quota'
@@ -54,16 +54,23 @@ export async function serializeBatch(
   )
   const senderAccountId = batch.senderAccountId
 
+  // The sender's whole day, shared across users, against its enforced limit
+  // (min of dailyLimit and the warmup ramp) — not this batch owner's slice.
+  const senderLimit = batch.senderAccount
+    ? effectiveSenderDailyLimit(batch.senderAccount)
+    : WARMUP_DAILY_CAPS.COLD
   const usage = senderAccountId
-    ? await ctx.memo(`usage:${batch.workspaceId}:${batch.ownerId}:${senderAccountId}`, () =>
-        readSenderUsage({
-          workspaceId: batch.workspaceId,
-          userId: batch.ownerId,
-          senderAccountId,
-          day: workspaceDay(new Date(), workspace?.timezone ?? 'UTC'),
-        }),
+    ? await ctx.memo(`usage:${batch.workspaceId}:${senderAccountId}`, () =>
+        readSenderUsage(
+          {
+            workspaceId: batch.workspaceId,
+            senderAccountId,
+            day: workspaceDay(new Date(), workspace?.timezone ?? 'UTC'),
+          },
+          senderLimit,
+        ),
       )
-    : { used: 0, accepted: 0, limit: SENDER_DAILY_SUCCESS_THRESHOLD }
+    : { used: 0, accepted: 0, limit: senderLimit }
 
   const state = batch.state as unknown as BatchState
   const meta = BATCH_STATE_META[state]

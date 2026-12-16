@@ -9,8 +9,10 @@ import {
   GMAIL_OAUTH_COOKIE_PATH,
   emailMatchesSender,
   exchangeCodeForTokens,
-  fetchGoogleEmail,
+  fetchGoogleIdentity,
   gmailConfig,
+  grantedScopeIncludesGmailSend,
+  revokeGoogleGrant,
   storeGmailConnection,
   verifyOAuthCookie,
   verifyOAuthState,
@@ -68,8 +70,29 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       if (!sender) return back('sender-not-found')
       const tokens = await exchangeCodeForTokens(config, code, cookie.codeVerifier)
       if (!tokens.refreshToken) return back('no-refresh-token')
-      const connectedEmail = await fetchGoogleEmail(tokens.accessToken)
-      if (!emailMatchesSender(connectedEmail, sender.email)) return back('email-mismatch')
+      // A rejected connection must not leave a live grant behind at Google:
+      // revoke the just-issued refresh token before refusing.
+      const reject = async (status: string) => {
+        const revoke = await revokeGoogleGrant(tokens.refreshToken!)
+        if (!revoke.revoked) {
+          console.warn(`[mailbox:gmail:callback] rejected (${status}) but grant revoke failed: ${revoke.error}`)
+        }
+        return back(status)
+      }
+      // The user can untick the send permission on Google's consent screen
+      // and still complete the flow. Without gmail.send actually granted,
+      // the connection would look healthy while every send fails.
+      if (!grantedScopeIncludesGmailSend(tokens.scope)) return reject('scope-not-granted')
+      let identity
+      try {
+        identity = await fetchGoogleIdentity(tokens.accessToken)
+      } catch (error) {
+        console.error('[mailbox:gmail:callback] userinfo failed', error)
+        return reject('failed')
+      }
+      if (!identity.emailVerified) return reject('email-not-verified')
+      if (!emailMatchesSender(identity.email, sender.email)) return reject('email-mismatch')
+      const connectedEmail = identity.email
       await storeGmailConnection({
         sender,
         connectedEmail,

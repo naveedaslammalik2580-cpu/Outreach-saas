@@ -221,14 +221,12 @@ test('an inactive sender blocks approval', async () => {
 test('a sender already at its daily limit does not block approval', async () => {
   const h = createHarness()
   await seedBasics(h.prisma)
-  await h.prisma.senderDayUsage.create({
+  await h.prisma.senderAccountDayUsage.create({
     data: {
       workspaceId: 'ws1',
-      userId: 'owner1',
       senderAccountId: 'snd1',
       day: new Date().toISOString().slice(0, 10),
-      reserved: 0,
-      accepted: 10,
+      count: 10,
     },
   })
   const batches = h.load<typeof import('@/lib/server/batches')>('lib/server/batches.js')

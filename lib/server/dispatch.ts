@@ -9,7 +9,7 @@
  * Ordering matters and is deliberate:
  *
  *   1. eligibility + suppression   (cheap refusals, no side effects)
- *   2. reserve capacity            (short transaction, before any provider call)
+ *   2. reserve capacity            (atomic counters, before any provider call)
  *   3. claim the send              (EmailLog row, unique idempotency key)
  *   4. call the provider           (no transaction held open)
  *   5. finalise the claim          (ACCEPTED / FAILED / UNCERTAIN) and settle
@@ -56,12 +56,14 @@ import { renderSignatureHtml, renderSignatureText, type SignatureForRender } fro
 import { simplifyEmailHtml, htmlToPlainText } from '@/lib/email/bodyHtml'
 import { evaluateCampaignApproval } from './campaignApproval'
 import {
-  commitSenderCapacity,
-  releaseSenderCapacity,
-  reserveSenderCapacity,
+  commitDispatchCapacity,
+  effectiveSenderDailyLimit,
+  releaseDispatchCapacity,
+  reserveDispatchCapacity,
   workspaceDay,
-  type QuotaKey,
+  type DispatchQuota,
 } from './quota'
+import { isAmbiguousProviderError } from '@/lib/email/providerAmbiguity'
 
 export interface DispatchInput {
   workspaceId: string
@@ -116,6 +118,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     }
   }
 
+  let campaignDailyLimit: number | null = null
   const brandAllowed = await prisma.$transaction(async (tx) => {
     if (!await principalBrandAccessWithin(tx, input.ownerId, input.workspaceId, input.brandId)) return false
     if (input.actingUserId) {
@@ -133,6 +136,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       } })
       if (!campaign || campaign.status !== 'ACTIVE' || !evaluateCampaignApproval(campaign).approved ||
           campaign.senderAccountId !== input.senderAccountId || campaign.subject !== input.subject || campaign.body !== input.body) return false
+      campaignDailyLimit = campaign.dailyLimit
       if (!await tx.campaignLead.findFirst({ where: { campaignId: campaign.id, leadId: input.leadId, brandId: input.brandId } })) return false
     }
     if (input.batchId && !await tx.outreachBatch.findFirst({ where: {
@@ -280,20 +284,46 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   }
 
   // ── 2. reserve capacity before the provider is touched ──────────────────
-  const quotaKey: QuotaKey = {
-    workspaceId: input.workspaceId,
-    userId: input.ownerId,
-    senderAccountId: sender.id,
-    day: workspaceDay(new Date(), workspace.timezone),
+  // Both counters must have room: the sender account's shared daily limit
+  // (min of its configured dailyLimit and the warmup ramp, counted across
+  // every user sending through it) and, for a campaign send, the campaign's
+  // own dailyLimit. The reservation is atomic per counter; see quota.ts.
+  const day = workspaceDay(new Date(), workspace.timezone)
+  const quota: DispatchQuota = {
+    sender: {
+      workspaceId: input.workspaceId,
+      senderAccountId: sender.id,
+      day,
+      limit: effectiveSenderDailyLimit(sender),
+    },
+    campaign:
+      input.campaignId && campaignDailyLimit !== null
+        ? {
+            workspaceId: input.workspaceId,
+            campaignId: input.campaignId,
+            day,
+            limit: Math.max(0, Math.floor(campaignDailyLimit)),
+          }
+        : null,
   }
-  const reservation = await reserveSenderCapacity(quotaKey)
+  const reservation = await reserveDispatchCapacity(quota)
   if (!reservation.ok) {
+    if (reservation.scope === 'campaign') {
+      return {
+        ok: false,
+        outcome: SendOutcome.FAILED,
+        reason: 'CAMPAIGN_DAILY_LIMIT_REACHED',
+        error:
+          `This campaign has reached its daily limit of ${reservation.limit} sends today. ` +
+          'Remaining recipients stay queued for the daily reset.',
+      }
+    }
     return {
       ok: false,
       outcome: SendOutcome.FAILED,
       reason: 'SENDER_THRESHOLD_REACHED',
       error:
-        `“${sender.name}” has reached ${reservation.limit} successful sends today. ` +
+        `“${sender.name}” has reached its daily limit of ${reservation.limit} sends today. ` +
         'Choose another sender assigned to this user, or wait for the daily reset.',
     }
   }
@@ -382,7 +412,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   } catch (error) {
     // Nothing was sent. Give the capacity back either way; a release failure
     // must not mask why the claim failed.
-    await releaseSenderCapacity(quotaKey).catch(() => undefined)
+    await releaseDispatchCapacity(quota).catch(() => undefined)
     if (!isUniqueViolation(error)) throw error
     const winner = await findExistingLog(input)
     if (winner) return existingResult(winner)
@@ -423,7 +453,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   } catch (error) {
     // The call did not complete. The provider may still have accepted it, so
     // this is explicitly *not* a failure we may retry blindly.
-    ambiguous = isAmbiguousError(error)
+    ambiguous = isAmbiguousProviderError(error)
     providerResult = {
       success: false,
       error: error instanceof Error ? error.message : 'Provider call failed',
@@ -479,7 +509,11 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       outcome: SendOutcome.FAILED,
       senderAccountId: sender.id,
       from: fromHeader,
-      unsubscribeToken: null,
+      // Kept even on a definite failure: the headers carried this token, and
+      // if any copy of the message was delivered anyway (provider said no
+      // but sent, a failover copy, a forwarded original) its
+      // List-Unsubscribe link must still resolve to this log.
+      unsubscribeToken,
       providerMessageId: null,
       // Recorded even on a failed or uncertain attempt: the message may still
       // have gone out, and if a reply arrives we must be able to recognise it.
@@ -489,7 +523,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       resolvedSignatureId,
       resolvedSignatureVersion,
     })
-    await releaseSenderCapacity(quotaKey)
+    await releaseDispatchCapacity(quota)
     // A rejected send is rare and actionable, so it is always reported —
     // whatever path produced it. Keyed on the EmailLog so a retry of the same
     // attempt cannot notify twice.
@@ -525,10 +559,10 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     resolvedSignatureVersion,
   })
 
-  await commitSenderCapacity(quotaKey)
+  await commitDispatchCapacity(quota)
 
-  // The per-account counter is separate from the per-user daily threshold and
-  // enforces the provider/account limit independently.
+  // dailySent is the sender panel's display counter; the enforced limit is
+  // the SenderAccountDayUsage reservation above.
   await prisma.senderAccount
     .update({ where: { id: sender.id }, data: { dailySent: { increment: 1 } } })
     .catch(() => undefined)
@@ -771,25 +805,6 @@ function isUniqueViolation(error: unknown): boolean {
     typeof error === 'object' &&
     error !== null &&
     (error as { code?: unknown }).code === 'P2002'
-  )
-}
-
-/**
- * Whether a thrown provider error leaves delivery genuinely unknown.
- *
- * Timeouts and aborted sockets can occur *after* the provider accepted the
- * message, so they must not be treated as a clean failure. A 4xx validation
- * error, by contrast, is unambiguous.
- */
-function isAmbiguousError(error: unknown): boolean {
-  const text = (error instanceof Error ? `${error.name} ${error.message}` : String(error)).toLowerCase()
-  return (
-    text.includes('timeout') ||
-    text.includes('etimedout') ||
-    text.includes('econnreset') ||
-    text.includes('socket hang up') ||
-    text.includes('aborted') ||
-    text.includes('network')
   )
 }
 

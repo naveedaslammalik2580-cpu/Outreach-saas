@@ -14,7 +14,7 @@ import { createHarness, seedBasics, type Harness } from './helpers/service-harne
 import { buildSimpleWorkbook, workbookFile } from '../fixtures/xlsx'
 import { setClockForTesting } from '@/lib/workflow/clock'
 import { isRecipientComplete } from '@/lib/workflow/sequence'
-import { SENDER_DAILY_SUCCESS_THRESHOLD } from '@/lib/workflow/constants'
+import { WARMUP_DAILY_CAPS } from '@/lib/workflow/constants'
 
 let actorId = 'owner1'
 let actorWorkspaceId = 'ws1'
@@ -355,17 +355,16 @@ test('manual send consumes the same daily counter as automated steps', async () 
   await seedAutomationFixture(h)
   const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
 
-  // Seed 9 accepted sends today so the next manual send hits the threshold (10).
+  // Seed 9 sends today on the shared sender counter so the next manual send
+  // hits the COLD warmup ramp (10) — snd1's configured limit is higher.
   const today = new Date().toISOString().slice(0, 10)
-  await h.prisma.senderDayUsage.create({
+  await h.prisma.senderAccountDayUsage.create({
     data: {
       id: 'sdu-1',
       workspaceId: 'ws1',
-      userId: 'owner1',
       senderAccountId: 'snd1',
       day: today,
-      reserved: 0,
-      accepted: SENDER_DAILY_SUCCESS_THRESHOLD - 1,
+      count: WARMUP_DAILY_CAPS.COLD - 1,
     },
   })
 
@@ -419,7 +418,7 @@ test('a rejected manual send does not consume the daily allowance', async () => 
   })
   assert.equal(failed.outcome, 'FAILED')
 
-  const accepted = h.prisma.senderDayUsage.rows.reduce((sum, r) => sum + Number(r['accepted'] ?? 0), 0)
+  const accepted = h.prisma.senderAccountDayUsage.rows.reduce((sum, r) => sum + Number(r['count'] ?? 0), 0)
   assert.equal(accepted, 0)
 })
 

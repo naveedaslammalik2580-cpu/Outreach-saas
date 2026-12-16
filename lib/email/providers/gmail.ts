@@ -12,7 +12,11 @@ import {
 } from '@/lib/safety/controls'
 import { formatMessageIdHeader } from '@/lib/email/messageId'
 import { listUnsubscribeHeaders } from '@/lib/email/listUnsubscribe'
-import { isAmbiguousProviderError } from '@/lib/email/providerAmbiguity'
+import {
+  isAmbiguousProviderError,
+  isAmbiguousProviderStatus,
+  providerTimeoutSignal,
+} from '@/lib/email/providerAmbiguity'
 import { prisma } from '@/lib/db/client'
 import { decrypt } from '@/lib/security/encryption'
 import { gmailConfig } from '@/lib/email/mailbox/gmail'
@@ -94,16 +98,26 @@ export async function refreshGmailAccessToken(
     await markExpired(connectionId, 'Stored Gmail token could not be decrypted')
     return { error: 'Gmail connection needs reconnecting' }
   }
-  const response = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: config.clientId,
-      client_secret: config.clientSecret,
-      refresh_token: refreshToken,
-      grant_type: 'refresh_token',
-    }),
-  })
+  let response: Response
+  try {
+    response = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      signal: providerTimeoutSignal(),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: config.clientId,
+        client_secret: config.clientSecret,
+        refresh_token: refreshToken,
+        grant_type: 'refresh_token',
+      }),
+    })
+  } catch (err) {
+    // The send call was never made, so this is a definite failure — the
+    // message definitely did not go out, whatever the network did.
+    const message = err instanceof Error ? err.message : 'Gmail token refresh failed'
+    console.error('[gmail:refreshGmailAccessToken]', err)
+    return { error: `Gmail connection could not be refreshed. (${message})` }
+  }
   const data = (await response.json().catch(() => ({}))) as {
     access_token?: string
     error?: string
@@ -115,8 +129,10 @@ export async function refreshGmailAccessToken(
     // testing-mode expiry): definite failure, user must reconnect.
     if (data.error === 'invalid_grant' || response.status === 401 || response.status === 400) {
       await markExpired(connectionId, message)
+      return { error: `Gmail connection expired — reconnect Gmail. (${message})` }
     }
-    return { error: `Gmail connection expired — reconnect Gmail. (${message})` }
+    // Transient (5xx etc.): the grant may be fine and nothing was sent.
+    return { error: `Gmail connection could not be refreshed. (${message})` }
   }
   return { accessToken: data.access_token }
 }
@@ -143,6 +159,7 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
       'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',
       {
         method: 'POST',
+        signal: providerTimeoutSignal(),
         headers: {
           Authorization: `Bearer ${refreshed.accessToken}`,
           'Content-Type': 'application/json',
@@ -152,15 +169,31 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
         }),
       },
     )
-    const data = (await response.json().catch(() => ({}))) as {
+    const data = (await response.json().catch(() => null)) as {
       id?: string
       error?: { message?: string; status?: string }
-    }
+    } | null
     if (!response.ok) {
-      const message = data.error?.message ?? `Gmail error ${response.status}`
+      const message = data?.error?.message ?? `Gmail error ${response.status}`
       if (response.status === 401) await markExpired(connection.id, message)
       console.error('[gmail:sendViaGmail]', response.status, message)
-      return { success: false, error: message }
+      // 5xx/408 do not prove Gmail rejected the message. Uncertain; and
+      // Gmail sends never fail over to another provider regardless.
+      return {
+        success: false,
+        error: message,
+        ...(isAmbiguousProviderStatus(response.status) ? { ambiguous: true } : {}),
+      }
+    }
+    if (!data?.id) {
+      // 2xx with a malformed body or no message id: Gmail said success, so
+      // the message was very likely accepted. Uncertain, not a failure.
+      console.error('[gmail:sendViaGmail] success response without a message id', response.status)
+      return {
+        success: false,
+        error: 'Gmail returned a success response that could not be verified',
+        ambiguous: true,
+      }
     }
     return { success: true, providerMessageId: data.id }
   } catch (err) {

@@ -396,7 +396,7 @@ test('an uncertain attempt keeps its reserved capacity and is listed', async () 
   })
 
   assert.equal(
-    h.prisma.senderDayUsage.rows[0]!['reserved'],
+    h.prisma.senderAccountDayUsage.rows[0]!['count'],
     1,
     'capacity stays held while acceptance is unknown',
   )

@@ -4,7 +4,11 @@ import {
 } from '@/lib/safety/controls'
 import { formatMessageIdHeader } from '@/lib/email/messageId'
 import { parseFromHeader } from '@/lib/email/fromAddress'
-import { isAmbiguousProviderError } from '@/lib/email/providerAmbiguity'
+import {
+  isAmbiguousProviderError,
+  isAmbiguousProviderStatus,
+  providerTimeoutSignal,
+} from '@/lib/email/providerAmbiguity'
 import { listUnsubscribeHeaders } from '@/lib/email/listUnsubscribe'
 
 export interface ProviderSendOptions {
@@ -87,6 +91,7 @@ export async function sendViaBrevo(opts: ProviderSendOptions): Promise<ProviderS
 
     const response = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
+      signal: providerTimeoutSignal(),
       headers: {
         'api-key': apiKey,
         'Content-Type': 'application/json',
@@ -111,10 +116,28 @@ export async function sendViaBrevo(opts: ProviderSendOptions): Promise<ProviderS
       const body = (await response.json().catch(() => ({}))) as { message?: string; code?: string }
       const message = body.message ?? `Brevo error ${response.status}`
       console.error('[brevo:sendViaBrevo]', response.status, message)
-      return { success: false, error: message }
+      // 5xx/408 do not prove Brevo rejected the message — it may already be
+      // queued. Uncertain, and never failed over to Resend. A definite 4xx
+      // is a stated rejection and may fail over.
+      return {
+        success: false,
+        error: message,
+        ...(isAmbiguousProviderStatus(response.status) ? { ambiguous: true } : {}),
+      }
     }
 
-    const data = (await response.json()) as { messageId?: string }
+    // A 2xx we cannot parse, or one without a message id, is not a clean
+    // success we can record — but Brevo said success, so the message was
+    // very likely accepted. Uncertain; resending elsewhere could duplicate.
+    const data = (await response.json().catch(() => null)) as { messageId?: string } | null
+    if (!data?.messageId) {
+      console.error('[brevo:sendViaBrevo] success response without a messageId', response.status)
+      return {
+        success: false,
+        error: 'Brevo returned a success response that could not be verified',
+        ambiguous: true,
+      }
+    }
     return { success: true, providerMessageId: data.messageId }
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Brevo send failed'

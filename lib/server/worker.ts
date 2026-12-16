@@ -21,7 +21,6 @@
  */
 import { BatchState, RecipientStepState, SendOutcome, WorkItemState } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
-import { SENDER_DAILY_SUCCESS_THRESHOLD } from '@/lib/workflow/constants'
 import { dispatchOutreach } from './dispatch'
 import { checkLeadSendable, checkSenderEligibility } from './senderPolicy'
 import { batchNeedsReapproval, enqueueDueWork, loadBatch, recordStepSent, settleBatchCompletion } from './batches'
@@ -547,7 +546,7 @@ async function processClaimedItem(
         leaseExpiresAt: null,
       })
       if (deferred) {
-        await pauseForThreshold(item, senderCheck.sender?.name ?? 'This sender')
+        await pauseForThreshold(item, senderCheck.sender?.name ?? 'This sender', senderCheck.dailyLimit)
         result.skipped += 1
       }
       return
@@ -709,6 +708,7 @@ async function markStepFailed(
 async function pauseForThreshold(
   item: { batchId: string | null; workspaceId: string; ownerId: string; senderAccountId: string | null; brandId: string },
   senderName: string,
+  dailyLimit?: number,
 ): Promise<void> {
   if (!item.batchId) return
   const batch = await prisma.outreachBatch.findUnique({
@@ -736,7 +736,7 @@ async function pauseForThreshold(
     type: 'SENDER_THRESHOLD_REACHED',
     severity: 'WARNING',
     title: 'Daily sender limit reached',
-    message: `${senderName} reached ${SENDER_DAILY_SUCCESS_THRESHOLD} successful sends today.`,
+    message: `${senderName} reached its daily limit${dailyLimit !== undefined ? ` of ${dailyLimit} sends` : ''} today.`,
     href: '/resources?tab=senders',
     dedupeKey: `threshold:${item.senderAccountId}:${day}`,
   })
@@ -748,7 +748,7 @@ async function pauseForThreshold(
     severity: 'CRITICAL',
     title: 'Sender change required',
     message:
-      `“${batch.name}” paused after ${SENDER_DAILY_SUCCESS_THRESHOLD} successful sends from ${senderName}. ` +
+      `“${batch.name}” paused: ${senderName} reached its daily limit${dailyLimit !== undefined ? ` of ${dailyLimit} sends` : ''}. ` +
       'Choose another sender assigned to you, or wait for the daily reset.',
     href: `/batches/${batch.id}`,
     dedupeKey: `sender-change:${batch.id}:${day}`,

@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db/client'
+import { effectiveSenderDailyLimit } from '@/lib/workflow/constants'
 import { runJob } from './runner'
 import type { JobContext } from './types'
 
@@ -12,8 +13,12 @@ export async function warmupCheckerJob(ctx: JobContext) {
     })
 
     for (const account of warmingAccounts) {
+      // Utilisation of the limit actually enforced (min of dailyLimit and
+      // the warmup ramp): against the raw dailyLimit a WARMING sender capped
+      // by the ramp could never reach 80% and would never promote.
+      const enforcedLimit = effectiveSenderDailyLimit(account)
       const utilizationRate =
-        account.dailyLimit > 0 ? account.dailySent / account.dailyLimit : 0
+        enforcedLimit > 0 ? account.dailySent / enforcedLimit : 0
 
       if (utilizationRate >= 0.8 && account.dailyLimit >= 50) {
         await prisma.senderAccount.update({
