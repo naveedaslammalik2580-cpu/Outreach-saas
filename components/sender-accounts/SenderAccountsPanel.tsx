@@ -69,7 +69,7 @@ function validateField(name: string, value: string): string {
 /** The Senders tab of the Resources page. */
 export function SenderAccountsPanel() {
   const { user, isAdmin } = useAuth()
-  const { activeBrand } = useBrands()
+  const { activeBrand, selectedId, ready } = useBrands()
   const [page, setPage] = useState(1)
   const [modalOpen, setModalOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -84,8 +84,11 @@ export function SenderAccountsPanel() {
   // created we go straight into the Gmail consent flow.
   const [connectAfterCreate, setConnectAfterCreate] = useState(false)
 
+  // Keyed by the selected brand and gated on brand readiness: without the
+  // brand in the key, an empty list fetched before the brand context settled
+  // (or under another filter) stayed cached and All Brands showed no senders.
   const { data, error, isLoading, mutate } = useSWR(
-    ['sender-accounts', page],
+    ready ? ['sender-accounts', selectedId, page] : null,
     () => listSenderAccounts(page),
   )
 

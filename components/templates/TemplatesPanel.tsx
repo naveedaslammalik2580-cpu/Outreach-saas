@@ -66,7 +66,7 @@ function validateField(name: string, value: string): string {
 /** The Templates tab of the Resources page. */
 export function TemplatesPanel() {
   const { user, isAdmin } = useAuth()
-  const { activeBrand } = useBrands()
+  const { activeBrand, selectedId, ready } = useBrands()
   const [page, setPage] = useState(1)
   const [modalOpen, setModalOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -77,7 +77,7 @@ export function TemplatesPanel() {
     open: false, id: null, loading: false,
   })
 
-  const { data, error, isLoading, mutate } = useSWR(['templates', page], () => listTemplates(page))
+  const { data, error, isLoading, mutate } = useSWR(ready ? ['templates', selectedId, page] : null, () => listTemplates(page))
 
   const blurField = (name: string, value: string) => {
     const err = validateField(name, value)

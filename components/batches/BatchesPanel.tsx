@@ -33,13 +33,13 @@ const SELECT_STYLE: React.CSSProperties = {
 /** The Batches tab of the Outreach page. */
 export function BatchesPanel() {
   const { isAdmin } = useAuth()
-  const { activeBrand } = useBrands()
+  const { activeBrand, selectedId, ready } = useBrands()
   const [importOpen, setImportOpen] = useState(false)
   const [page, setPage] = useState(1)
   const [state, setState] = useState('')
   const [userId, setUserId] = useState('')
 
-  const { data, isLoading, mutate } = useSWR(['batches', page, state, userId], () =>
+  const { data, isLoading, mutate } = useSWR(ready ? ['batches', selectedId, page, state, userId] : null, () =>
     listBatches({ page, limit: 20, state: state || undefined, userId: userId || undefined }),
   )
   const { data: membersRes } = useSWR(isAdmin ? MEMBERS_KEY : null, getMembers)

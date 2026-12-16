@@ -60,7 +60,7 @@ function validateField(name: string, value: string): string {
 
 /** The Campaigns tab of the Outreach page. Each campaign opens at /campaigns/[id]. */
 export function CampaignsPanel() {
-  const { activeBrand, brands } = useBrands()
+  const { activeBrand, brands, selectedId, ready } = useBrands()
   const router = useRouter()
   const [page, setPage] = useState(1)
   const [modalOpen, setModalOpen] = useState(false)
@@ -72,7 +72,7 @@ export function CampaignsPanel() {
     open: false, id: null, loading: false,
   })
 
-  const { data, error, isLoading, mutate } = useSWR(['campaigns', page], () => listCampaigns(page))
+  const { data, error, isLoading, mutate } = useSWR(ready ? ['campaigns', selectedId, page] : null, () => listCampaigns(page))
   const { data: sendersData } = useSWR(modalOpen ? 'campaign-senders' : null, () => listSenderAccounts(1, 100))
   const { data: templatesData } = useSWR(modalOpen ? 'campaign-templates' : null, () => listTemplates(1, 100))
   const formBrandId = editingId ? data?.data?.items.find(c => c.id === editingId)?.brandId : activeBrand?.id

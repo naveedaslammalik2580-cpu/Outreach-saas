@@ -154,3 +154,32 @@ test('dispatcher refuses archived and revoked brands without taking quota or cal
   assert.equal(h.prisma.senderDayUsage.rows.length, 0)
   assert.equal(h.provider.calls.length, 0)
 })
+
+test('brandId=all lists senders from every accessible brand', async () => {
+  const h = await setup()
+  const access = h.load<typeof import('@/lib/server/brandAccess')>('lib/server/brandAccess.js')
+  // "all" is the All Brands filter: it must widen to the whole accessible
+  // set, never narrow to nothing.
+  assert.deepEqual(
+    access.scopedBrandIds(await access.resolveBrandContext(admin, 'http://localhost/api/sender-accounts?brandId=all')),
+    ['brand1', 'brand2'],
+  )
+  assert.deepEqual(
+    access.scopedBrandIds(await access.resolveBrandContext(member, 'http://localhost/api/sender-accounts?brandId=all')),
+    ['brand1'],
+  )
+  // Panels must key their list cache by the selected brand and wait for the
+  // brand context, or an empty list fetched early stays cached under
+  // All Brands and hides existing senders.
+  const fs = await import('node:fs')
+  for (const file of [
+    'components/sender-accounts/SenderAccountsPanel.tsx',
+    'components/templates/TemplatesPanel.tsx',
+    'components/campaigns/CampaignsPanel.tsx',
+    'components/batches/BatchesPanel.tsx',
+    'app/leads/page.tsx',
+  ]) {
+    const source = fs.readFileSync(path.resolve(__dirname, '../..', file), 'utf8')
+    assert.match(source, /ready \? \['(sender-accounts|templates|campaigns|batches|leads)', selectedId/, file)
+  }
+})

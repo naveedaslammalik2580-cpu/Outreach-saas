@@ -72,7 +72,7 @@ function validateField(name: string, value: string): string {
 
 export default function LeadsPage() {
   const { user } = useAuth()
-  const { activeBrand } = useBrands()
+  const { activeBrand, selectedId, ready } = useBrands()
   const router = useRouter()
   const [search, setSearch] = useState('')
   const [stageFilter, setStageFilter] = useState('')
@@ -114,7 +114,7 @@ export default function LeadsPage() {
   }
 
   const { data, error, isLoading, mutate } = useSWR(
-    ['leads', debouncedSearch, stageFilter, page],
+    ready ? ['leads', selectedId, debouncedSearch, stageFilter, page] : null,
     () => listLeads({ search: debouncedSearch || undefined, stage: stageFilter || undefined, page }),
   )
 
