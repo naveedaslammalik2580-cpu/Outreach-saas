@@ -20,7 +20,7 @@ CREATE TABLE "MailboxConnection" (
     CONSTRAINT "MailboxConnection_pkey" PRIMARY KEY ("id")
 );
 
-CREATE UNIQUE INDEX "MailboxConnection_senderAccountId_key" ON "MailboxConnection"("senderAccountId");
+CREATE UNIQUE INDEX "MailboxConnection_senderAccountId_workspaceId_key" ON "MailboxConnection"("senderAccountId", "workspaceId");
 CREATE INDEX "MailboxConnection_workspaceId_idx" ON "MailboxConnection"("workspaceId");
 CREATE INDEX "MailboxConnection_ownerId_idx" ON "MailboxConnection"("ownerId");
 CREATE INDEX "MailboxConnection_workspaceId_status_idx" ON "MailboxConnection"("workspaceId", "status");

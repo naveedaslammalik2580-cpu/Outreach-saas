@@ -401,7 +401,7 @@ export function createFakePrisma(): FakePrisma {
       },
     }),
     senderAccount: new FakeModel('senderAccount'),
-    mailboxConnection: new FakeModel('mailboxConnection', { unique: [['senderAccountId']], defaults: { provider: 'GMAIL', status: 'CONNECTED', lastError: null } }),
+    mailboxConnection: new FakeModel('mailboxConnection', { unique: [['senderAccountId', 'workspaceId']], defaults: { provider: 'GMAIL', status: 'CONNECTED', lastError: null } }),
     emailLog: new FakeModel('emailLog', {
       unique: [['idempotencyKey']],
       defaults: {

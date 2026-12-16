@@ -199,7 +199,7 @@ export async function storeGmailConnection(input: {
     workspaceId: input.sender.workspaceId,
   }
   return prisma.mailboxConnection.upsert({
-    where: { senderAccountId: input.sender.id },
+    where: { senderAccountId_workspaceId: { senderAccountId: input.sender.id, workspaceId: input.sender.workspaceId } },
     create: { senderAccountId: input.sender.id, ...data },
     update: data,
     select: { id: true, provider: true, status: true, email: true, connectedAt: true },

@@ -24,7 +24,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     )
     if (!sender) return notFoundResponse('Sender account')
     const connection = await prisma.mailboxConnection.findUnique({
-      where: { senderAccountId: sender.id },
+      where: { senderAccountId_workspaceId: { senderAccountId: sender.id, workspaceId: sender.workspaceId } },
       select: { id: true, status: true },
     })
     if (!connection || connection.status !== 'CONNECTED') {

@@ -191,8 +191,8 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
   // is deliberately no fallback: a definite Gmail rejection is reported, and
   // an ambiguous one is uncertain — neither is resent through Brevo/Resend.
   if (senderAccountId) {
-    const connection = await prisma.mailboxConnection.findUnique({
-      where: { senderAccountId },
+    const connection = await prisma.mailboxConnection.findFirst({
+      where: { senderAccountId, ...(workspaceId ? { workspaceId } : {}) },
       select: { id: true, status: true },
     }).catch(() => null)
     if (connection && connection.status === 'CONNECTED') {

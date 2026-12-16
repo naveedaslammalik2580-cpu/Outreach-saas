@@ -352,7 +352,7 @@ model MailboxConnection {
   scopes                  String
   connectedAt             DateTime                @default(now())
   lastError               String?
-  senderAccountId         String                  @unique
+  senderAccountId         String
   senderAccount           SenderAccount           @relation(fields: [senderAccountId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   ownerId                 String
   owner                   User                    @relation(fields: [ownerId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
@@ -361,6 +361,8 @@ model MailboxConnection {
   createdAt               DateTime                @default(now())
   updatedAt               DateTime                @updatedAt
 
+  /// One connected mailbox per sender; composite because the FK is composite.
+  @@unique([senderAccountId, workspaceId])
   @@index([workspaceId])
   @@index([ownerId])
   @@index([workspaceId, status])
