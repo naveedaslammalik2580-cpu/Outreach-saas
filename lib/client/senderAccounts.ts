@@ -19,6 +19,8 @@ export interface SenderAccount {
    * follows `BrandSummary.defaultSignatureId`.
    */
   signatureId?: string | null
+  /** Connected mailbox status (never a token), or null when not connected. */
+  mailboxConnection?: { provider: string; status: string; email: string } | null
   createdAt: string
   updatedAt: string
 }
@@ -72,4 +74,16 @@ export function deleteSenderAccount(id: string): Promise<ApiResponse<null>> {
 
 export function verifySenderAccount(id: string): Promise<ApiResponse<{ ok: boolean; message: string }>> {
   return apiRequest('POST', API_ROUTES.senderAccounts.verify(id))
+}
+
+export function gmailConnectUrl(id: string): string {
+  return API_ROUTES.senderAccounts.gmailConnect(id)
+}
+
+export function disconnectGmail(id: string): Promise<ApiResponse<{ disconnected: boolean }>> {
+  return apiRequest('POST', API_ROUTES.senderAccounts.gmailDisconnect, { senderAccountId: id })
+}
+
+export function testGmail(id: string): Promise<ApiResponse<{ ok: boolean; message: string }>> {
+  return apiRequest('POST', API_ROUTES.senderAccounts.gmailTest, { senderAccountId: id })
 }

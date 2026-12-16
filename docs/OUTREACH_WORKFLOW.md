@@ -8,7 +8,7 @@
 > **Everything below is now additionally scoped by brand.** Wherever this
 > document says a record is visible workspace-wide, read it as *within the
 > brands the reader may access*. The authoritative access model is
-> [PHASE_6B_BRAND_ARCHITECTURE.md](PHASE_6B_BRAND_ARCHITECTURE.md); the two
+> [PHASE_6B_BRAND_ARCHITECTURE.md](archive/PHASE_6B_BRAND_ARCHITECTURE.md); the two
 > places where the brand changes a rule outright are corrected inline below
 > (§2 and §8).
 

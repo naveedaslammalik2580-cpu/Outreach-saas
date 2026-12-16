@@ -9,7 +9,6 @@ const globalForCron = globalThis as unknown as { cronRegistered: boolean }
 
 const JOB_SCHEDULE = [
   { name: 'send-campaigns',     schedule: '*/5 * * * *'  },
-  { name: 'process-webhooks',   schedule: '*/2 * * * *'  },
   { name: 'warmup-checker',     schedule: '0 * * * *'    },
   { name: 'reset-daily-limits', schedule: '0 0 * * *'    },
   { name: 'retry-emails',       schedule: '*/15 * * * *' },

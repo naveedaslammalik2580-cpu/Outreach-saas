@@ -53,6 +53,16 @@ enum EmailStatus {
   FAILED
 }
 
+enum MailboxProvider {
+  GMAIL
+}
+
+enum MailboxConnectionStatus {
+  CONNECTED
+  EXPIRED
+  REVOKED
+}
+
 enum WarmupStatus {
   COLD
   WARMING
@@ -100,6 +110,7 @@ model Workspace {
   brandMemberships BrandMembership[]
   emailSignatures  EmailSignature[]
   signatureAssets  SignatureAsset[]
+  mailboxConnections MailboxConnection[]
 }
 
 model User {
@@ -143,6 +154,7 @@ model User {
   /// Which brands this member may work in. Admins do not need rows here —
   /// see `listAccessibleBrandIds` in lib/server/brandAccess.ts.
   brandMemberships           BrandMembership[]
+  mailboxConnections         MailboxConnection[]
   resetToken                 String?
   resetTokenExpiry           DateTime?
   /// Monotonic session generation.
@@ -308,6 +320,7 @@ model SenderAccount {
   signature       EmailSignature?  @relation("SenderSignature", fields: [signatureId, brandId, workspaceId], references: [id, brandId, workspaceId], onDelete: NoAction, onUpdate: NoAction)
   campaigns       Campaign[]
   emailLogs       EmailLog[]
+  mailboxConnection MailboxConnection?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
 
@@ -325,6 +338,33 @@ model SenderAccount {
   @@index([brandId, isActive])
   @@index([brandId, ownerId])
   @@index([signatureId, brandId, workspaceId])
+}
+
+
+/// One sender account's connected external mailbox (Gmail, send-only).
+/// The refresh token is stored AES-256-GCM encrypted (lib/security/encryption.ts)
+/// and must never be selected into an API response.
+model MailboxConnection {
+  id                      String                  @id @default(uuid())
+  provider                MailboxProvider         @default(GMAIL)
+  status                  MailboxConnectionStatus @default(CONNECTED)
+  email                   String
+  encryptedRefreshToken   String
+  scopes                  String
+  connectedAt             DateTime                @default(now())
+  lastError               String?
+  senderAccountId         String                  @unique
+  senderAccount           SenderAccount           @relation(fields: [senderAccountId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  ownerId                 String
+  owner                   User                    @relation(fields: [ownerId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  workspaceId             String
+  workspace               Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdAt               DateTime                @default(now())
+  updatedAt               DateTime                @updatedAt
+
+  @@index([workspaceId])
+  @@index([ownerId])
+  @@index([workspaceId, status])
 }
 
 /// Brand-shared, provider-independent signatures. Banner bytes are retained

@@ -356,6 +356,7 @@ export interface FakePrisma {
   user: FakeModel
   lead: FakeModel
   senderAccount: FakeModel
+  mailboxConnection: FakeModel
   emailLog: FakeModel
   emailSuppression: FakeModel
   senderDayUsage: FakeModel
@@ -400,6 +401,7 @@ export function createFakePrisma(): FakePrisma {
       },
     }),
     senderAccount: new FakeModel('senderAccount'),
+    mailboxConnection: new FakeModel('mailboxConnection', { unique: [['senderAccountId']], defaults: { provider: 'GMAIL', status: 'CONNECTED', lastError: null } }),
     emailLog: new FakeModel('emailLog', {
       unique: [['idempotencyKey']],
       defaults: {

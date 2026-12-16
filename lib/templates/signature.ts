@@ -20,6 +20,3 @@ export function validTemplateSignature(config: { signatureMode?: string; signatu
 }
 
 export const templateSignatureError = 'Choose a specific signature, or leave signatureId empty for No Signature / Brand Default.'
-
-/** Brand changes always discard the prior selection, including its id. */
-export const brandDefaultSignature: TemplateSignatureConfig = { signatureMode: 'BRAND_DEFAULT', signatureId: null }

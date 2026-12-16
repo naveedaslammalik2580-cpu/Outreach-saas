@@ -33,6 +33,10 @@ const COLUMNS: Array<{ key: keyof UserPerformance; label: string; accent?: strin
   { key: 'leadsOwned', label: 'Leads' },
   { key: 'emailsAttempted', label: 'Attempted' },
   { key: 'emailsAccepted', label: 'Emails sent', accent: 'rgb(var(--color-success))' },
+  { key: 'gmailSent', label: 'via Gmail' },
+  { key: 'brevoSent', label: 'via Brevo' },
+  { key: 'resendSent', label: 'via Resend' },
+  { key: 'mailboxStatus', label: 'Gmail mailbox' },
   { key: 'uniqueLeadsContacted', label: 'Leads contacted' },
   { key: 'delivered', label: 'Delivered' },
   { key: 'opened', label: 'Opened' },
@@ -173,7 +177,7 @@ export function PerformancePanel() {
                         className="px-3 py-3 text-right whitespace-nowrap"
                         style={{ color: c.accent ?? 'rgb(var(--color-ink))' }}
                       >
-                        {c.key === 'replyRate' ? `${String(value)}%` : String(value)}
+                        {c.key === 'replyRate' ? `${String(value)}%` : String(value ?? (c.key === 'mailboxStatus' ? '—' : 0))}
                       </td>
                     )
                   })}

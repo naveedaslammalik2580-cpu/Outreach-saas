@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db/client'
 import { sendViaBrevo } from './providers/brevo'
 import { sendViaResend } from './providers/resend'
+import { sendViaGmail } from './providers/gmail'
 import { validateEmail } from './validateEmail'
 import type { ProviderSendOptions, ProviderSendResult } from './providers/brevo'
 import {
@@ -8,13 +9,19 @@ import {
   isEmailDeliveryEnabled,
 } from '@/lib/safety/controls'
 
-export type Provider = 'brevo' | 'resend'
+export type Provider = 'brevo' | 'resend' | 'gmail'
 
 export interface SendEmailInput extends ProviderSendOptions {
   /** Override automatic provider selection for this send only */
   forceProvider?: Provider | 'auto'
   /** workspaceId is required for suppression checks (added in Phase 2) */
   workspaceId?: string
+  /**
+   * The sender identity for this send. When it has a CONNECTED Gmail mailbox,
+   * the message goes through that mailbox alone — no Brevo/Resend fallback,
+   * so an uncertain Gmail outcome can never become a duplicate.
+   */
+  senderAccountId?: string
 }
 
 export interface SendEmailOutput {
@@ -73,6 +80,7 @@ async function incrementPeriod(provider: Provider, periodKey: string): Promise<v
  */
 export async function recordProviderUsage(provider: Provider, at = new Date()): Promise<void> {
   try {
+    if (provider === 'gmail') return
     if (provider === 'brevo') {
       await incrementPeriod('brevo', dayKey(at))
     } else {
@@ -96,6 +104,7 @@ export const resendMonthlyLimit = () => limitFromEnv('RESEND_MONTHLY_LIMIT', 300
 
 /** Why a provider cannot take a send right now, or null when it can. */
 export async function providerUnavailable(provider: Provider, at = new Date()): Promise<string | null> {
+  if (provider === 'gmail') return null // per-mailbox limits live on the sender account
   if (provider === 'brevo') {
     if (!process.env.BREVO_API_KEY) return 'Brevo is not configured'
     const used = await getUsageCount('brevo', dayKey(at))
@@ -115,8 +124,9 @@ export async function providerUnavailable(provider: Provider, at = new Date()): 
 
 async function tryProvider(
   provider: Provider,
-  opts: ProviderSendOptions,
+  opts: ProviderSendOptions & { mailboxConnectionId?: string },
 ): Promise<ProviderSendResult> {
+  if (provider === 'gmail') return sendViaGmail(opts)
   return provider === 'brevo' ? sendViaBrevo(opts) : sendViaResend(opts)
 }
 
@@ -145,7 +155,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
     return { success: false, error: EMAIL_DELIVERY_DISABLED_MESSAGE }
   }
 
-  const { forceProvider = 'auto', workspaceId, ...opts } = input
+  const { forceProvider = 'auto', workspaceId, senderAccountId, ...opts } = input
 
   // ── 1. Pre-send validation (does not count against usage) ────────────────
   const validation = await validateEmail(opts.to)
@@ -176,8 +186,32 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
     }
   }
 
+  // ── 2b. Connected Gmail mailbox wins, alone ─────────────────────────────
+  // A sender who connected their Gmail sends from their own mailbox. There
+  // is deliberately no fallback: a definite Gmail rejection is reported, and
+  // an ambiguous one is uncertain — neither is resent through Brevo/Resend.
+  if (senderAccountId) {
+    const connection = await prisma.mailboxConnection.findUnique({
+      where: { senderAccountId },
+      select: { id: true, status: true },
+    }).catch(() => null)
+    if (connection && connection.status === 'CONNECTED') {
+      const result = await tryProvider('gmail', { ...opts, mailboxConnectionId: connection.id })
+      if (result.success) {
+        return { success: true, provider: 'gmail', providerMessageId: result.providerMessageId }
+      }
+      return {
+        success: false,
+        provider: 'gmail',
+        error: result.error ?? 'Gmail send failed',
+        ...(result.ambiguous ? { ambiguous: true } : {}),
+      }
+    }
+  }
+
   // ── 3. Candidates in order, skipping any provider at its limit ───────────
-  const order: Provider[] = forceProvider === 'auto' ? ['brevo', 'resend'] : [forceProvider]
+  const order: Provider[] =
+    forceProvider === 'auto' || forceProvider === 'gmail' ? ['brevo', 'resend'] : [forceProvider]
   const skipped: string[] = []
   const candidates: Provider[] = []
   for (const provider of order) {
@@ -208,7 +242,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
       console.warn(`[sendEmail] ${provider} outcome unknown (${result.error}); not failing over`)
       return { success: false, provider, error: result.error, ambiguous: true }
     }
-    errors.push(`${provider === 'brevo' ? 'Brevo' : 'Resend'}: ${result.error ?? 'send failed'}`)
+    errors.push(`${provider === 'brevo' ? 'Brevo' : provider === 'gmail' ? 'Gmail' : 'Resend'}: ${result.error ?? 'send failed'}`)
     const next = candidates[candidates.indexOf(provider) + 1]
     if (next) console.warn(`[sendEmail] ${provider} failed (${result.error}); trying ${next}`)
   }

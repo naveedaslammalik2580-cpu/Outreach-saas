@@ -15,6 +15,8 @@ const SENDER_SAFE_SELECT = {
   workspaceId: true,
   brandId: true,
   signatureId: true,
+  // Mailbox status only — the encrypted token is never selected.
+  mailboxConnection: { select: { provider: true, status: true, email: true } },
   createdAt: true,
   updatedAt: true,
 } as const

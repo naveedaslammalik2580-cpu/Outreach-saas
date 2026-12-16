@@ -351,6 +351,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       html: trackedHtmlBody,
       text: textBody,
       forceProvider: (workspace.emailProvider ?? 'auto') as 'auto' | Provider,
+      senderAccountId: sender.id,
       workspaceId: input.workspaceId,
       // `replies+<token>@domain`: the reply comes back to the address that
       // names this exact message. Falls back to the plain address when the

@@ -487,6 +487,12 @@ export interface UserPerformance {
   pendingFollowUps: number
   activeBatches: number
   activeCampaigns: number
+  /** Accepted sends by provider. Gmail sends count in emailsAccepted too. */
+  gmailSent?: number
+  brevoSent?: number
+  resendSent?: number
+  /** CONNECTED | EXPIRED | NOT_CONNECTED across the user's sender mailboxes. */
+  mailboxStatus?: string
 }
 
 /**

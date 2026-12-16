@@ -57,6 +57,17 @@ export function validateEnv(): void {
     missing.push('ENCRYPTION_KEY (set, but must be a 64-character hex string — 32 bytes)')
   }
 
+  // Gmail mailbox connect is optional-until-enabled: with none of these set
+  // the feature fails closed and Brevo/Resend sending is unchanged. A partial
+  // set is a misconfiguration worth naming at startup.
+  const gmailVars = ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'ENCRYPTION_KEY']
+  const gmailSet = gmailVars.filter((v) => process.env[v]?.trim())
+  if (gmailSet.length > 0 && gmailSet.length < gmailVars.length) {
+    missing.push(
+      `Gmail mailbox connect is partly configured — set all of ${gmailVars.join(', ')} or none`,
+    )
+  }
+
   // Conditional: if Brevo is configured as a campaign provider its webhook secret is also required
   // (verifyBrevoSignature() rejects all webhook events in prod without it)
   if (process.env.BREVO_API_KEY && !process.env.BREVO_WEBHOOK_SECRET) {

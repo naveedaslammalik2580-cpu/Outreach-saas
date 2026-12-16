@@ -16,6 +16,9 @@ import {
   createSenderAccount,
   updateSenderAccount,
   deleteSenderAccount,
+  gmailConnectUrl,
+  disconnectGmail,
+  testGmail,
   type SenderAccount,
 } from '@/lib/client/senderAccounts'
 import { useAuth } from '@/lib/context/auth-context'
@@ -37,6 +40,7 @@ const COLUMNS: Column<Record<string, unknown>>[] = [
   { key: 'warmup', header: 'Warmup' },
   { key: 'progress', header: 'Daily Usage' },
   { key: 'status', header: 'Status' },
+  { key: 'mailbox', header: 'Gmail Mailbox' },
   { key: 'actions', header: '' },
 ]
 
@@ -144,6 +148,20 @@ export function SenderAccountsPanel() {
     void mutate()
   }
 
+  // ── Gmail mailbox connect (owner only; admin sees status) ────────────────
+  const handleGmailDisconnect = async (id: string) => {
+    const { error: err } = await disconnectGmail(id)
+    if (err) { toast.error(err); return }
+    toast.success('Gmail disconnected')
+    void mutate()
+  }
+
+  const handleGmailTest = async (id: string) => {
+    const { data: result, error: err } = await testGmail(id)
+    if (err) { toast.error(err); return }
+    toast.success(result?.message ?? 'Test email sent')
+  }
+
   const handleConfirmDelete = async () => {
     if (!confirmState.id) return
     setConfirmState((s) => ({ ...s, loading: true }))
@@ -182,8 +200,24 @@ export function SenderAccountsPanel() {
         </div>
       ),
       status: <Badge variant={a.isActive ? 'success' : 'neutral'} label={a.isActive ? 'Active' : 'Inactive'} />,
+      mailbox: a.mailboxConnection?.status === 'CONNECTED'
+        ? <Badge variant="success" label={`Gmail connected`} />
+        : a.mailboxConnection
+          ? <Badge variant="warning" label="Reconnect needed" />
+          : <Badge variant="neutral" label="Not connected" />,
       actions: isAdmin || a.ownerId === user?.id ? (
         <div className="flex gap-2 justify-end" onClick={(e) => e.stopPropagation()}>
+          {a.ownerId === user?.id && a.mailboxConnection?.status !== 'CONNECTED' && (
+            <Button variant="secondary" size="sm" onClick={() => { window.location.href = gmailConnectUrl(a.id) }}>
+              {a.mailboxConnection ? 'Reconnect Gmail' : 'Connect Gmail'}
+            </Button>
+          )}
+          {a.ownerId === user?.id && a.mailboxConnection?.status === 'CONNECTED' && (
+            <>
+              <Button variant="ghost" size="sm" onClick={() => void handleGmailTest(a.id)}>Send test</Button>
+              <Button variant="ghost" size="sm" onClick={() => void handleGmailDisconnect(a.id)}>Disconnect</Button>
+            </>
+          )}
           <Button variant="ghost" size="sm" onClick={() => openEdit(a)}>Edit</Button>
           <Button variant="secondary" size="sm" loading={updating === a.id} onClick={() => void handleToggleActive(a)}>
             {a.isActive ? 'Disable' : 'Enable'}
@@ -222,7 +256,7 @@ export function SenderAccountsPanel() {
         <EmptyState
           icon="📧"
           title="No sender accounts"
-          description="Add a sender identity to start sending outreach emails via Brevo and Resend."
+          description="Add a sender identity, then connect its Gmail mailbox to send from your own account."
           action={{ label: 'Add Sender Account', onClick: openCreate }}
         />
       ) : (

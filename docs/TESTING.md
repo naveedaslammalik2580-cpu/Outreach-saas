@@ -96,7 +96,7 @@ during `phase-production-build` for this reason.
 `tests/browser/` holds Playwright specs, but they are **not** part of any
 automated gate and have not been run against a real database. Phase 8C is a
 manual checklist; it is in
-[PHASE_8_RUNTIME_AND_INTEGRATION.md](PHASE_8_RUNTIME_AND_INTEGRATION.md) §11.
+[PHASE_8_RUNTIME_AND_INTEGRATION.md](archive/PHASE_8_RUNTIME_AND_INTEGRATION.md) §11.
 
 ---
 

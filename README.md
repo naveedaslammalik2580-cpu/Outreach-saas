@@ -47,7 +47,7 @@ replies inside it. Neither role can ever reach another workspace, and an
 inaccessible brand answers `404` rather than `403` so the difference cannot be
 used to enumerate a tenant.
 
-Full detail: **[docs/PHASE_6B_BRAND_ARCHITECTURE.md](docs/PHASE_6B_BRAND_ARCHITECTURE.md)**.
+Full detail: **[docs/archive/PHASE_6B_BRAND_ARCHITECTURE.md](docs/archive/PHASE_6B_BRAND_ARCHITECTURE.md)**.
 
 ---
 
@@ -92,7 +92,7 @@ Full detail: **[docs/PHASE_6B_BRAND_ARCHITECTURE.md](docs/PHASE_6B_BRAND_ARCHITE
 | Workers / cron | Never started. |
 | Deployment | Never performed. |
 
-Authoritative detail: **[docs/PHASE_8_RUNTIME_AND_INTEGRATION.md](docs/PHASE_8_RUNTIME_AND_INTEGRATION.md)**.
+Authoritative detail: **[docs/archive/PHASE_8_RUNTIME_AND_INTEGRATION.md](docs/archive/PHASE_8_RUNTIME_AND_INTEGRATION.md)**.
 
 ---
 
@@ -163,7 +163,7 @@ server.
 ### Run against a real database
 
 Only do this once you have read
-[docs/PHASE_8_RUNTIME_AND_INTEGRATION.md](docs/PHASE_8_RUNTIME_AND_INTEGRATION.md);
+[docs/archive/PHASE_8_RUNTIME_AND_INTEGRATION.md](docs/archive/PHASE_8_RUNTIME_AND_INTEGRATION.md);
 the runtime database role is not yet provisioned.
 
 Copy `.env.example` to `.env` and fill it in. **Never copy the real `.env`
@@ -236,9 +236,9 @@ What each layer does and does not prove:
 
 | Document | Covers |
 | --- | --- |
-| [PHASE_6B_BRAND_ARCHITECTURE.md](docs/PHASE_6B_BRAND_ARCHITECTURE.md) | Brand model, access rules, scoping, suppression decision. **The architecture reference.** |
-| [PHASE_8_RUNTIME_AND_INTEGRATION.md](docs/PHASE_8_RUNTIME_AND_INTEGRATION.md) | Current runtime state, the role blocker, remaining gates. **Read before deploying.** |
-| [PHASE_8_SYSTEM_AUDIT_AND_CLEANUP.md](docs/PHASE_8_SYSTEM_AUDIT_AND_CLEANUP.md) | Full system map, route matrix, dead-code register. |
+| [PHASE_6B_BRAND_ARCHITECTURE.md](docs/archive/PHASE_6B_BRAND_ARCHITECTURE.md) | Brand model, access rules, scoping, suppression decision. **The architecture reference.** |
+| [PHASE_8_RUNTIME_AND_INTEGRATION.md](docs/archive/PHASE_8_RUNTIME_AND_INTEGRATION.md) | Current runtime state, the role blocker, remaining gates. **Read before deploying.** |
+| [PHASE_8_SYSTEM_AUDIT_AND_CLEANUP.md](docs/archive/PHASE_8_SYSTEM_AUDIT_AND_CLEANUP.md) | Full system map, route matrix, dead-code register. |
 | [TESTING.md](docs/TESTING.md) | Test layers and verification gates. |
 | [OUTREACH_WORKFLOW.md](docs/OUTREACH_WORKFLOW.md) | Import → review → approval → send mechanics. |
 | [EMAIL_DELIVERABILITY.md](docs/EMAIL_DELIVERABILITY.md) | SPF, DKIM, DMARC, warm-up. |
@@ -247,12 +247,12 @@ What each layer does and does not prove:
 
 | Document | Covers |
 | --- | --- |
-| [PHASE_6_DATABASE_BASELINE.md](docs/PHASE_6_DATABASE_BASELINE.md) | Schema, constraints, indexes, retention, Supabase access design. |
-| [PHASE_7_DATABASE_APPLICATION.md](docs/PHASE_7_DATABASE_APPLICATION.md) | How the baseline was applied and verified. |
+| [PHASE_6_DATABASE_BASELINE.md](docs/archive/PHASE_6_DATABASE_BASELINE.md) | Schema, constraints, indexes, retention, Supabase access design. |
+| [PHASE_7_DATABASE_APPLICATION.md](docs/archive/PHASE_7_DATABASE_APPLICATION.md) | How the baseline was applied and verified. |
 
 **Historical** — kept as the record of how the system got here, not as current
-guidance: [PHASE_4D_CLEANUP.md](docs/PHASE_4D_CLEANUP.md),
-[PHASE_5_BACKEND.md](docs/PHASE_5_BACKEND.md).
+guidance: [PHASE_4D_CLEANUP.md](docs/archive/PHASE_4D_CLEANUP.md),
+[PHASE_5_BACKEND.md](docs/archive/PHASE_5_BACKEND.md).
 
 `AGENTS.md` holds the permanent operating rules for anyone — human or agent —
 working in this repository.
