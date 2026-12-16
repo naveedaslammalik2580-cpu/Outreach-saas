@@ -75,8 +75,6 @@ Full detail: **[docs/PHASE_6B_BRAND_ARCHITECTURE.md](docs/PHASE_6B_BRAND_ARCHITE
 - **Auth** — JWT access + refresh with a server-controlled session version, so a
   password reset revokes every earlier credential immediately.
 - **Safety controls** — five fail-closed capability flags (below).
-- **Mock mode** — the whole UI runs on in-memory fixtures with no database or
-  network. This is the safe way to look at the app today.
 
 ---
 
@@ -120,7 +118,7 @@ Do not flip one to get past a guard.
 
 ### Prerequisites
 
-Node.js ≥ 20. Nothing else is needed for mock mode.
+Node.js ≥ 20 and a configured `.env` (see `.env.example`).
 
 ### Install
 
@@ -128,21 +126,14 @@ Node.js ≥ 20. Nothing else is needed for mock mode.
 npm install
 ```
 
-### Run in mock mode — the safe default
-
-Mock mode serves the entire UI from in-memory fixtures: no database, no
-provider, no network. It includes three brands, an admin, and two members with
-different brand assignments, so the access rules are visible immediately.
+### Run the development server
 
 ```bash
-cp .env.example .env        # then set NEXT_PUBLIC_MOCK_MODE=true
+cp .env.example .env
 npm run dev
 ```
 
 Then open **<http://127.0.0.1:3100>**.
-
-Mock mode is **ignored entirely in production builds** — `next.config.js`
-replaces the mock modules with stubs that throw.
 
 ### The development port is fixed at 3100
 
@@ -291,7 +282,6 @@ lib/
 ├── db/                Prisma client and the data-access layer
 ├── email/             Providers, rendering, suppression, transactional
 ├── jobs/              Cron definitions and locking (never started)
-├── mock/              Development-only in-memory API + production stubs
 ├── retry/  safety/  security/  server/  utils/  webhooks/  workflow/  xlsx/
 middleware/            Authentication wrapper
 

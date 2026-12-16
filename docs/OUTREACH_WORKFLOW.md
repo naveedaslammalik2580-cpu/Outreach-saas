@@ -15,12 +15,6 @@
 How leads get from a spreadsheet into a reviewed, approved, scheduled batch —
 and what stops sending along the way.
 
-> **Mock-only for now.** Everything below is implemented in the frontend and the
-> development mock API (`NEXT_PUBLIC_MOCK_MODE=true`). No database table, server
-> route, background job or provider integration exists for it yet. The section
-> [Deferred to the backend phases](#deferred-to-the-backend-phases) lists what
-> still has to be built for real.
-
 ## 0. Automation first, manual actions optional
 
 The product's main workflow is automated: import leads, review a batch, approve
@@ -114,11 +108,11 @@ of the sequence, sender and start time. If any of those change afterwards, the
 snapshot no longer matches and **unsent steps stop** until the batch is approved
 again. Sent steps are unaffected.
 
-### Scheduling rules (mock)
+### Scheduling rules
 
 - A follow-up's clock starts at the **previous accepted send**, not at import.
 - A later step never runs while an earlier one is unresolved.
-- Repeated simulation calls cannot send a step twice — each step leaves
+- Repeated send-due calls cannot send a step twice — each step leaves
   `PENDING` exactly once.
 - A reply, unsubscribe, complaint or bounce stops **all** the lead's remaining
   cold-outreach steps.
@@ -126,12 +120,6 @@ again. Sent steps are unaffected.
   respected.
 - A batch is `COMPLETED` only when every recipient's whole sequence is terminal
   — not when the initial emails have gone out.
-
-Sending is only ever simulated, on an explicit request. There is no timer, cron
-or provider call. Because a real follow-up waits days, mock mode offers a
-clearly labelled development-only control in the mock banner to advance the
-simulated clock to the next due step. Those routes (`/api/dev/clock*`) refuse
-unless mock mode is active, so they cannot exist in a production build.
 
 ## 0e. Deletion and history
 
@@ -367,7 +355,7 @@ Visibility:
 
 ## 7. Email and reply ownership
 
-Every mock email retains `workspaceId`, `sentByUserId`, `ownerId`,
+Every email retains `workspaceId`, `sentByUserId`, `ownerId`,
 `senderAccountId`, `leadId`, `campaignId` or `batchId` where applicable, and a
 `providerMessageId`.
 
@@ -403,7 +391,7 @@ a brand never reveals another member's records inside it.
 
 A member with **no** brand assignments sees no operational data at all.
 
-Access is not enforced by hidden UI alone. The mock API handlers apply the same
+Access is not enforced by hidden UI alone. The API handlers apply the same
 rules:
 
 - A record that exists but belongs to another user returns **404**, so a member
@@ -437,10 +425,10 @@ provider:
 
 | Command | What it covers |
 | --- | --- |
-| `npm run test:unit` | Mock API handlers and the XLSX pipeline: parsing, limits, duplicates, ownership, batch states, sender threshold, notifications, performance. Uses genuine .xlsx fixtures built in `tests/fixtures/xlsx.ts`. |
+| `npm run test:unit` | Service/route handlers and the XLSX pipeline: parsing, limits, duplicates, ownership, batch states, sender threshold, notifications, performance. Uses genuine .xlsx fixtures built in `tests/fixtures/xlsx.ts`. |
 | `npx playwright test` | The real UI in Chromium at 1440×900 and Pixel 5: upload wizard, batch review and approval, notifications, settings and team performance. |
 
-The browser suite needs a dev server with `NEXT_PUBLIC_MOCK_MODE=true` and all
+The browser suite needs a dev server with all
 five safety controls false; point it at one with `PLAYWRIGHT_BASE_URL`.
 
 Fixtures are written as real ZIP archives containing worksheet XML, so the
@@ -577,7 +565,7 @@ notification links/deduplication, non-sending handling and automation stops.
 No full Playwright suite, production build or development server was run.
 
 Manual browser checks remain pending; no rendered interface was visually
-inspected in this pass. Use development mock mode only:
+inspected in this pass:
 
 1. On desktop and a narrow mobile viewport, open notifications over cards,
    charts, tables and sticky content. Scroll/resize and check right alignment,

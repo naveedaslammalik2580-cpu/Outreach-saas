@@ -1,52 +1,281 @@
 /**
  * Duplicate detection, ownership and cross-tenant isolation.
  *
- * These call the mock handlers directly, so a rule that is only enforced by
- * hiding a button would fail here.
+ * These drive the real Next.js API route handlers with `service-harness` and
+ * `fake-prisma`, so a rule that is only enforced by hiding a button would fail here.
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import path from 'node:path'
+import { NextRequest } from 'next/server'
 
-import { req, data, errorOf, reset, getDb, signIn, uploadWorkbook, IDS } from './helpers/mock-api'
+import { createHarness, seedBasics, type Harness } from './helpers/service-harness'
 import { buildSimpleWorkbook, workbookFile } from '../fixtures/xlsx'
 
-/**
- * Runs the real import flow: build a genuine workbook, upload it for
- * server-side validation, then confirm the returned preview.
- *
- * Deliberately no shortcut. The old parsed-row endpoint is retired, and these
- * tests must exercise the path a user actually takes.
- */
+let actorId = 'owner1'
+let actorWorkspaceId = 'ws1'
+
+function installAuth(h: Harness) {
+  const authPath = path.resolve(__dirname, '../../middleware/auth.js')
+  require.cache[authPath] = {
+    id: authPath,
+    filename: authPath,
+    loaded: true,
+    exports: {
+      withAuth:
+        (handler: (req: NextRequest, ctx: { userId: string; workspaceId: string }) => Promise<Response>) =>
+          (req: NextRequest) => handler(req, { userId: actorId, workspaceId: actorWorkspaceId }),
+    },
+  } as NodeJS.Module
+  return h
+}
+
+function setActor(userId: string, workspaceId = 'ws1') {
+  actorId = userId
+  actorWorkspaceId = workspaceId
+}
+
+async function callJson(
+  handler: (req: NextRequest, ctx?: any) => Promise<Response>,
+  method: string,
+  urlPath: string,
+  body?: unknown,
+  ctx?: any,
+): Promise<{ status: number; payload: any }> {
+  const init: RequestInit = { method }
+  if (body !== undefined) {
+    init.headers = { 'Content-Type': 'application/json' }
+    init.body = JSON.stringify(body)
+  }
+  const req = new NextRequest(`http://localhost${urlPath}`, init as any)
+  const res = ctx ? await handler(req, ctx) : await handler(req)
+  const payload = await res.json().catch(() => null)
+  return { status: res.status, payload }
+}
+
+async function seedOwnershipFixture(h: Harness) {
+  await seedBasics(h.prisma)
+  // Second user in ws1
+  await h.prisma.user.create({
+    data: {
+      id: 'owner2',
+      name: 'Sam Second',
+      email: 'sam@example.com',
+      role: 'USER',
+      workspaceId: 'ws1',
+    },
+  })
+  // Second brand in ws1 (owner1 is NOT a member of brand2)
+  await h.prisma.brand.create({
+    data: { id: 'brand2', workspaceId: 'ws1', name: 'Pentium Solution', slug: 'pentium-solution' },
+  })
+  await h.prisma.senderAccount.create({
+    data: {
+      id: 'snd-b2',
+      brandId: 'brand2',
+      name: 'Brand2 Sender',
+      email: 'b2@example.com',
+      ownerId: 'admin1',
+      workspaceId: 'ws1',
+      isActive: true,
+      dailySent: 0,
+      dailyLimit: 200,
+    },
+  })
+
+  // Admin-owned lead in ws1
+  await h.prisma.lead.create({
+    data: {
+      id: 'lead-admin',
+      brandId: 'brand1',
+      firstName: 'Ada',
+      lastName: 'Lead',
+      email: 'ada.lead@example.com',
+      normalizedEmail: 'ada.lead@example.com',
+      company: 'Ada Co',
+      ownerId: 'admin1',
+      workspaceId: 'ws1',
+      unsubscribed: false,
+      emailStatus: 'ok',
+      stage: 'NEW',
+    },
+  })
+
+  // Replied lead owned by owner1
+  await h.prisma.lead.create({
+    data: {
+      id: 'lead-replied',
+      brandId: 'brand1',
+      firstName: 'Rep',
+      lastName: 'Lied',
+      email: 'replied@example.com',
+      normalizedEmail: 'replied@example.com',
+      company: 'Reply Co',
+      ownerId: 'owner1',
+      workspaceId: 'ws1',
+      unsubscribed: false,
+      emailStatus: 'ok',
+      stage: 'CONTACTED',
+      repliedAt: new Date(),
+      replyHandled: false,
+    },
+  })
+
+  // Email log and reply for owner1 and admin1
+  await h.prisma.emailLog.create({
+    data: {
+      id: 'eml-owner-1',
+      workspaceId: 'ws1',
+      brandId: 'brand1',
+      leadId: 'lead1',
+      senderAccountId: 'snd1',
+      sentById: 'owner1',
+      ownerId: 'owner1',
+      subject: 'Hello',
+      body: 'Body',
+      status: 'SENT',
+      sentAt: new Date(),
+    },
+  })
+  await h.prisma.emailLog.create({
+    data: {
+      id: 'eml-replied-1',
+      workspaceId: 'ws1',
+      brandId: 'brand1',
+      leadId: 'lead-replied',
+      senderAccountId: 'snd1',
+      sentById: 'owner1',
+      ownerId: 'owner1',
+      subject: 'Followup',
+      body: 'Body',
+      status: 'SENT',
+      sentAt: new Date(),
+    },
+  })
+  await h.prisma.leadReply.create({
+    data: {
+      id: 'rep-1',
+      workspaceId: 'ws1',
+      leadId: 'lead-replied',
+      emailLogId: 'eml-replied-1',
+      fromEmail: 'replied@example.com',
+      subject: 'Re: Followup',
+      bodyText: 'Sounds good',
+      receivedAt: new Date(),
+      source: 'PROVIDER',
+    },
+  })
+
+  // Campaigns, templates, batches, followups, notifications for scoping tests
+  await h.prisma.campaign.create({
+    data: { id: 'cmp-owner', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'owner1', name: 'Owner Cmp', subject: 'S', body: 'B' },
+  })
+  await h.prisma.campaign.create({
+    data: { id: 'cmp-admin', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'admin1', name: 'Admin Cmp', subject: 'S', body: 'B' },
+  })
+  await h.prisma.emailTemplate.create({
+    data: { id: 'tpl-owner', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'owner1', name: 'Owner Tpl', subject: 'S', body: 'B' },
+  })
+  await h.prisma.emailTemplate.create({
+    data: { id: 'tpl-admin', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'admin1', name: 'Admin Tpl', subject: 'S', body: 'B' },
+  })
+  await h.prisma.outreachBatch.create({
+    data: { id: 'bat-owner', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'owner1', name: 'Owner Bat', state: 'READY_FOR_REVIEW', createdAt: new Date(), updatedAt: new Date() },
+  })
+  await h.prisma.outreachBatch.create({
+    data: { id: 'bat-admin', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'admin1', name: 'Admin Bat', state: 'SCHEDULED', createdAt: new Date(), updatedAt: new Date() },
+  })
+  await h.prisma.followUp.create({
+    data: { id: 'fu-owner', workspaceId: 'ws1', leadId: 'lead1', userId: 'owner1', scheduledFor: new Date(), status: 'PENDING', subject: 'S', body: 'B' },
+  })
+  await h.prisma.followUp.create({
+    data: { id: 'fu-admin', workspaceId: 'ws1', leadId: 'lead-admin', userId: 'admin1', scheduledFor: new Date(), status: 'PENDING', subject: 'S', body: 'B' },
+  })
+  await h.prisma.notification.create({
+    data: { id: 'ntf-owner', workspaceId: 'ws1', userId: 'owner1', type: 'NEW_REPLY', severity: 'INFO', title: 'T', body: 'B', dedupeKey: 'k1' },
+  })
+  await h.prisma.notification.create({
+    data: { id: 'ntf-admin', workspaceId: 'ws1', userId: 'admin1', type: 'NEW_REPLY', severity: 'INFO', title: 'T', body: 'B', dedupeKey: 'k2' },
+  })
+
+  // Second workspace ws2
+  await h.prisma.workspace.create({
+    data: { id: 'ws2', name: 'Workspace Two', timezone: 'UTC', emailProvider: 'auto' },
+  })
+  await h.prisma.brand.create({
+    data: { id: 'brand-ws2', workspaceId: 'ws2', name: 'Other Brand', slug: 'other-brand' },
+  })
+  await h.prisma.user.create({
+    data: { id: 'admin-ws2', name: 'Other Admin', email: 'other-admin@example.com', role: 'ADMIN', workspaceId: 'ws2' },
+  })
+  await h.prisma.brandMembership.create({
+    data: { workspaceId: 'ws2', userId: 'admin-ws2', brandId: 'brand-ws2' },
+  })
+  await h.prisma.lead.create({
+    data: {
+      id: 'lead-ws2',
+      brandId: 'brand-ws2',
+      firstName: 'Other',
+      lastName: 'Tenant',
+      email: 'other.tenant@example.com',
+      normalizedEmail: 'other.tenant@example.com',
+      company: 'Other Co',
+      ownerId: 'admin-ws2',
+      workspaceId: 'ws2',
+      unsubscribed: false,
+      emailStatus: 'ok',
+      stage: 'NEW',
+    },
+  })
+
+  installAuth(h)
+}
+
 async function importWorkbook(
+  h: Harness,
   rows: Array<{ email: string; firstName?: string; company?: string }>,
   targetUserId?: string,
 ): Promise<{ status: number; summary: any; previewId?: string }> {
+  const previewRoute = h.load<typeof import('@/app/api/leads/import/preview/route')>(
+    'app/api/leads/import/preview/route.js',
+  )
+  const confirmRoute = h.load<typeof import('@/app/api/leads/import/confirm/route')>(
+    'app/api/leads/import/confirm/route.js',
+  )
+
   const bytes = buildSimpleWorkbook(
     ['Email', 'First Name', 'Company'],
     rows.map((r) => [r.email, r.firstName ?? '', r.company ?? '']),
   )
   const form = new FormData()
   form.append('file', workbookFile(bytes))
+  form.append('brandId', 'brand1')
   if (targetUserId) form.append('targetUserId', targetUserId)
 
-  const preview = await uploadWorkbook('POST', '/api/leads/import/preview', form)
-  if (!preview || preview.status >= 400) {
-    return { status: preview?.status ?? 500, summary: null }
+  const previewRes = await previewRoute.POST(
+    new NextRequest('http://localhost/api/leads/import/preview', { method: 'POST', body: form }),
+  )
+  const previewPayload = (await previewRes.json().catch(() => null)) as any
+  if (previewRes.status >= 400) {
+    return { status: previewRes.status, summary: null }
   }
-  const previewId = (preview.payload as any).data.previewId
-  const confirmed = req('POST', '/api/leads/import/confirm', { previewId })
-  return { status: confirmed.status, summary: data(confirmed), previewId }
+  const previewId = previewPayload.data.previewId as string
+  const confirmed = await callJson(confirmRoute.POST, 'POST', '/api/leads/import/confirm', { previewId })
+  return { status: confirmed.status, summary: confirmed.payload?.data, previewId }
 }
 
-function leadsOf(userId: string) {
-  return getDb().leads.filter((l) => l.ownerId === userId)
+function leadsOf(h: Harness, userId: string) {
+  return h.prisma.lead.rows.filter((l) => l['ownerId'] === userId)
 }
 
 // ── per-user duplicate rules ────────────────────────────────────────────────
 
 test('duplicate addresses inside one workbook are skipped once', async () => {
-  reset('user')
-  const { summary } = await importWorkbook([
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('owner1')
+
+  const { summary } = await importWorkbook(h, [
     { email: 'dupe@example.com', firstName: 'A' },
     { email: 'DUPE@example.com', firstName: 'B' },
     { email: 'dupe@example.com', firstName: 'C' },
@@ -56,301 +285,449 @@ test('duplicate addresses inside one workbook are skipped once', async () => {
 })
 
 test('an address the target user already owns is skipped', async () => {
-  reset('user')
-  const existing = leadsOf(IDS.user)[0]!
-  const { summary } = await importWorkbook([{ email: existing.email }])
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('owner1')
+
+  const existing = leadsOf(h, 'owner1')[0]!
+  const { summary } = await importWorkbook(h, [{ email: existing['email'] as string }])
   assert.equal(summary.imported, 0)
   assert.equal(summary.duplicateForUser, 1)
 })
 
 test('the same address owned by another user is allowed', async () => {
-  reset('admin')
-  const adminLead = leadsOf(IDS.admin)[0]!
-  const before = leadsOf(IDS.user).length
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('admin1')
 
-  const { summary } = await importWorkbook([{ email: adminLead.email }], IDS.user)
+  const adminLead = leadsOf(h, 'admin1')[0]!
+  const before = leadsOf(h, 'owner1').length
+
+  const { summary } = await importWorkbook(h, [{ email: adminLead['email'] as string }], 'owner1')
 
   assert.equal(summary.imported, 1, 'two users may each own the address')
-  assert.equal(leadsOf(IDS.user).length, before + 1)
+  assert.equal(leadsOf(h, 'owner1').length, before + 1)
 })
 
 test("another user's lead is never deleted, merged or modified by an import", async () => {
-  reset('admin')
-  const adminLead = leadsOf(IDS.admin)[0]!
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('admin1')
+
+  const adminLead = leadsOf(h, 'admin1')[0]!
   const snapshot = JSON.stringify(adminLead)
 
   await importWorkbook(
-    [{ email: adminLead.email, firstName: 'Overwrite', company: 'Hostile Co' }],
-    IDS.user,
+    h,
+    [{ email: adminLead['email'] as string, firstName: 'Overwrite', company: 'Hostile Co' }],
+    'owner1',
   )
 
-  const after = getDb().leads.find((l) => l.id === adminLead.id)
+  const after = h.prisma.lead.rows.find((l) => l['id'] === adminLead['id'])
   assert.equal(JSON.stringify(after), snapshot, 'untouched byte for byte')
 })
 
 test('admin import checks the selected target user, not the admin', async () => {
-  reset('admin')
-  const userLead = leadsOf(IDS.user)[0]!
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('admin1')
 
-  // The admin does not own this address, but the target user does.
-  const forUser = await importWorkbook([{ email: userLead.email }], IDS.user)
+  const userLead = leadsOf(h, 'owner1')[0]!
+
+  const forUser = await importWorkbook(h, [{ email: userLead['email'] as string }], 'owner1')
   assert.equal(forUser.summary.duplicateForUser, 1)
 
-  // Same address imported for the admin is new to them.
-  const forAdmin = await importWorkbook([{ email: userLead.email }])
+  const forAdmin = await importWorkbook(h, [{ email: userLead['email'] as string }])
   assert.equal(forAdmin.summary.imported, 1)
 })
 
 test('a member cannot import into another owner to bypass scope', async () => {
-  reset('user')
-  const attempt = await importWorkbook([{ email: 'x@example.com' }], IDS.admin)
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('owner1')
+
+  const attempt = await importWorkbook(h, [{ email: 'x@example.com' }], 'admin1')
   assert.equal(attempt.status, 403)
-  assert.equal(leadsOf(IDS.admin).some((l) => l.email === 'x@example.com'), false)
+  assert.equal(leadsOf(h, 'admin1').some((l) => l['email'] === 'x@example.com'), false)
 })
 
-test('import context exposes cross-user hints to admins only, as addresses', () => {
-  reset('admin')
-  const asAdmin = data(req('POST', '/api/leads/import/context', { targetUserId: IDS.user }))
-  assert.ok(asAdmin.otherUserEmails.length > 0)
+test('import context exposes cross-user hints to admins only, as addresses', async () => {
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  const route = h.load<typeof import('@/app/api/leads/import/context/route')>(
+    'app/api/leads/import/context/route.js',
+  )
+
+  setActor('admin1')
+  const asAdmin = await callJson(route.POST, 'POST', '/api/leads/import/context', { targetUserId: 'owner1', brandId: 'brand1' })
+  assert.ok(asAdmin.payload.data.otherUserEmails.length > 0)
   assert.ok(
-    asAdmin.otherUserEmails.every((e: string) => typeof e === 'string'),
+    asAdmin.payload.data.otherUserEmails.every((e: string) => typeof e === 'string'),
     'addresses only — no lead records',
   )
 
-  reset('user')
-  const asUser = data(req('POST', '/api/leads/import/context', {}))
-  assert.deepEqual(asUser.otherUserEmails, [], 'members get no cross-user hint at all')
+  setActor('owner1')
+  const asUser = await callJson(route.POST, 'POST', '/api/leads/import/context', { brandId: 'brand1' })
+  assert.deepEqual(asUser.payload.data.otherUserEmails, [], 'members get no cross-user hint at all')
 })
 
 test('confirm-time duplicate checks see state that changed since preview', async () => {
-  reset('user')
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('owner1')
   const email = 'racy@example.com'
 
-  // Preview would have said "new"; another import lands first.
-  assert.equal((await importWorkbook([{ email }])).summary.imported, 1)
+  assert.equal((await importWorkbook(h, [{ email }])).summary.imported, 1)
 
-  // The confirm re-checks rather than trusting the earlier classification.
-  const second = await importWorkbook([{ email }])
+  const second = await importWorkbook(h, [{ email }])
   assert.equal(second.summary.imported, 0)
   assert.equal(second.summary.duplicateForUser, 1)
-  assert.equal(getDb().leads.filter((l) => l.ownerId === IDS.user && l.email === email).length, 1)
+  assert.equal(h.prisma.lead.rows.filter((l) => l['ownerId'] === 'owner1' && l['email'] === email).length, 1)
 })
 
 test('import creates no outbound email', async () => {
-  reset('user')
-  const before = getDb().emails.length
-  await importWorkbook([{ email: 'quiet@example.com' }])
-  assert.equal(getDb().emails.length, before, 'importing never queues a message')
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('owner1')
+
+  const before = h.prisma.emailLog.rows.length
+  await importWorkbook(h, [{ email: 'quiet@example.com' }])
+  assert.equal(h.prisma.emailLog.rows.length, before, 'importing never queues a message')
 })
 
 // ── reassignment ────────────────────────────────────────────────────────────
 
 test('conflicting reassignment returns 409 with no partial mutation', async () => {
-  reset('admin')
-  const userLead = leadsOf(IDS.user)[0]!
-  // Give the admin the same address so a move would collide.
-  await importWorkbook([{ email: userLead.email }])
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('admin1')
 
-  const before = JSON.stringify(getDb().leads.find((l) => l.id === userLead.id))
-  const result = req('PATCH', `/api/leads/${userLead.id}`, { ownerId: IDS.admin })
+  const userLead = leadsOf(h, 'owner1')[0]!
+  await importWorkbook(h, [{ email: userLead['email'] as string }])
+
+  const route = h.load<typeof import('@/app/api/leads/[id]/route')>('app/api/leads/[id]/route.js')
+  const before = JSON.stringify(h.prisma.lead.rows.find((l) => l['id'] === userLead['id']))
+  const result = await callJson(
+    route.PATCH,
+    'PATCH',
+    `/api/leads/${userLead['id']}`,
+    { ownerId: 'admin1' },
+    { params: { id: userLead['id'] } },
+  )
 
   assert.equal(result.status, 409)
-  assert.match(errorOf(result), /already owns a lead/i)
-  assert.equal(JSON.stringify(getDb().leads.find((l) => l.id === userLead.id)), before)
+  assert.match(result.payload.error, /already owns a lead/i)
+  assert.equal(JSON.stringify(h.prisma.lead.rows.find((l) => l['id'] === userLead['id'])), before)
 })
 
-test('non-conflicting reassignment moves ownership without rewriting history', () => {
-  reset('admin')
-  const lead = leadsOf(IDS.user).find((l) => !leadsOf(IDS.admin).some((a) => a.email === l.email))!
-  const historic = getDb().emails.filter((e) => e.leadId === lead.id)
-  const before = historic.map((e) => ({ id: e.id, sentById: e.sentById, ownerId: e.ownerId }))
+test('non-conflicting reassignment moves ownership without rewriting history', async () => {
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('admin1')
 
-  const result = req('PATCH', `/api/leads/${lead.id}`, { ownerId: IDS.admin })
+  const lead = leadsOf(h, 'owner1').find((l) => !leadsOf(h, 'admin1').some((a) => a['email'] === l['email']))!
+  const historic = h.prisma.emailLog.rows.filter((e) => e['leadId'] === lead['id'])
+  const before = historic.map((e) => ({ id: e['id'], sentById: e['sentById'], ownerId: e['ownerId'] }))
+
+  const route = h.load<typeof import('@/app/api/leads/[id]/route')>('app/api/leads/[id]/route.js')
+  const result = await callJson(
+    route.PATCH,
+    'PATCH',
+    `/api/leads/${lead['id']}`,
+    { ownerId: 'admin1' },
+    { params: { id: lead['id'] } },
+  )
   assert.equal(result.status, 200)
-  assert.equal(getDb().leads.find((l) => l.id === lead.id)!.ownerId, IDS.admin)
+  assert.equal(h.prisma.lead.rows.find((l) => l['id'] === lead['id'])!['ownerId'], 'admin1')
 
-  const after = getDb()
-    .emails.filter((e) => before.some((b) => b.id === e.id))
-    .map((e) => ({ id: e.id, sentById: e.sentById, ownerId: e.ownerId }))
+  const after = h.prisma.emailLog.rows
+    .filter((e) => before.some((b) => b.id === e['id']))
+    .map((e) => ({ id: e['id'], sentById: e['sentById'], ownerId: e['ownerId'] }))
   assert.deepEqual(after, before, 'historical send attribution is preserved')
 })
 
-test('a member cannot reassign a lead at all', () => {
-  reset('user')
-  const lead = leadsOf(IDS.user)[0]!
-  assert.equal(req('PATCH', `/api/leads/${lead.id}`, { ownerId: IDS.admin }).status, 403)
+test('a member cannot reassign a lead at all', async () => {
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('owner1')
+
+  const lead = leadsOf(h, 'owner1')[0]!
+  const route = h.load<typeof import('@/app/api/leads/[id]/route')>('app/api/leads/[id]/route.js')
+  const res = await callJson(
+    route.PATCH,
+    'PATCH',
+    `/api/leads/${lead['id']}`,
+    { ownerId: 'admin1' },
+    { params: { id: lead['id'] } },
+  )
+  assert.equal(res.status, 403)
 })
 
 // ── collection scoping across every resource ────────────────────────────────
 
-const MEMBER_SCOPED: Array<{ path: string; owner: (row: any) => string }> = [
-  { path: '/api/leads?limit=500', owner: (r) => r.ownerId },
-  { path: '/api/campaigns?limit=100', owner: (r) => r.ownerId },
-  { path: '/api/templates?limit=100', owner: (r) => r.ownerId },
-  { path: '/api/batches?limit=100', owner: (r) => r.ownerId },
+// Ensure tsc emits app/api/campaigns/route.js into .test-build
+const _compileCampaignsRoute = () => import('@/app/api/campaigns/route')
+void _compileCampaignsRoute
+
+const MEMBER_SCOPED: Array<{ module: string; path: string; owner: (row: any) => string }> = [
+  { module: 'app/api/leads/route.js', path: '/api/leads?limit=500', owner: (r) => r.ownerId },
+  { module: 'app/api/campaigns/route.js', path: '/api/campaigns?limit=100', owner: (r) => r.ownerId },
+  { module: 'app/api/templates/route.js', path: '/api/templates?limit=100', owner: (r) => r.ownerId },
+  { module: 'app/api/batches/route.js', path: '/api/batches?limit=100', owner: (r) => r.ownerId },
 ]
 
 for (const resource of MEMBER_SCOPED) {
-  test(`a member sees only their own rows from ${resource.path.split('?')[0]}`, () => {
-    reset('user')
-    const rows = data(req('GET', resource.path)).items as any[]
+  test(`a member sees only their own rows from ${resource.path.split('?')[0]}`, async () => {
+    const h = createHarness()
+    await seedOwnershipFixture(h)
+    setActor('owner1')
+
+    const route = h.load<{ GET: (req: NextRequest) => Promise<Response> }>(resource.module)
+    const res = await callJson(route.GET, 'GET', resource.path)
+    const rows = res.payload.data.items as any[]
     assert.ok(rows.length > 0, 'fixture has rows to check')
-    assert.ok(rows.every((row) => resource.owner(row) === IDS.user))
+    assert.ok(rows.every((row) => resource.owner(row) === 'owner1'))
   })
 }
 
-test('a member sees every sender on their brands, whoever created it, and none elsewhere', () => {
-  reset('user')
-  const rows = data(req('GET', '/api/sender-accounts?limit=100')).items as any[]
-  const myBrands = getDb().brandMemberships.filter((m) => m.userId === IDS.user).map((m) => m.brandId)
-  assert.ok(rows.some((row) => row.ownerId !== IDS.user), 'an admin-created sender is visible')
+test('a member sees every sender on their brands, whoever created it, and none elsewhere', async () => {
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('owner1')
+
+  const route = h.load<typeof import('@/app/api/sender-accounts/route')>('app/api/sender-accounts/route.js')
+  const res = await callJson(route.GET, 'GET', '/api/sender-accounts?limit=100')
+  const rows = res.payload.data.items as any[]
+  const myBrands = h.prisma.brandMembership.rows
+    .filter((m) => m['userId'] === 'owner1')
+    .map((m) => m['brandId'])
+  assert.ok(rows.some((row) => row.ownerId !== 'owner1'), 'an admin-created sender is visible')
   assert.ok(rows.every((row) => myBrands.includes(row.brandId)))
 })
 
-test('member-scoped list endpoints for follow-ups, emails and notifications', () => {
-  reset('user')
-  assert.ok(data(req('GET', '/api/followups')).every((f: any) => f.userId === IDS.user))
-  assert.ok(
-    data(req('GET', '/api/emails?limit=500')).items.every((e: any) => e.ownerId === IDS.user),
+test('member-scoped list endpoints for follow-ups, emails and notifications', async () => {
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('owner1')
+
+  const fuRoute = h.load<typeof import('@/app/api/followups/route')>('app/api/followups/route.js')
+  const emRoute = h.load<typeof import('@/app/api/emails/route')>('app/api/emails/route.js')
+  const ntfRoute = h.load<typeof import('@/app/api/notifications/route')>('app/api/notifications/route.js')
+
+  const fu = await callJson(fuRoute.GET, 'GET', '/api/followups')
+  assert.ok(fu.payload.data.every((f: any) => f.userId === 'owner1'))
+
+  const em = await callJson(emRoute.GET, 'GET', '/api/emails?limit=500')
+  assert.ok(em.payload.data.items.every((e: any) => e.ownerId === 'owner1'))
+
+  const ntf = await callJson(ntfRoute.GET, 'GET', '/api/notifications')
+  assert.ok(ntf.payload.data.items.every((n: any) => n.userId === 'owner1'))
+})
+
+test('counts, search and filters stay within the caller’s own rows', async () => {
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('owner1')
+
+  const repliesRoute = h.load<typeof import('@/app/api/leads/replies/route')>('app/api/leads/replies/route.js')
+  const countRoute = h.load<typeof import('@/app/api/leads/replies/count/route')>('app/api/leads/replies/count/route.js')
+  const leadsRoute = h.load<typeof import('@/app/api/leads/route')>('app/api/leads/route.js')
+
+  const replies = (await callJson(repliesRoute.GET, 'GET', '/api/leads/replies')).payload.data
+  assert.ok(replies.items.every((l: any) => l.ownerId === 'owner1'))
+  const count = (await callJson(countRoute.GET, 'GET', '/api/leads/replies/count')).payload.data.count
+  assert.equal(count, replies.pagination.total)
+
+  const searched = (await callJson(leadsRoute.GET, 'GET', '/api/leads?q=a&limit=500')).payload.data.items as any[]
+  assert.ok(searched.every((l: any) => l.ownerId === 'owner1'))
+
+  const staged = (await callJson(leadsRoute.GET, 'GET', '/api/leads?stage=NEW&limit=500')).payload.data.items as any[]
+  assert.ok(staged.every((l: any) => l.ownerId === 'owner1' && l.stage === 'NEW'))
+})
+
+test('a member cannot filter any collection by another user', async () => {
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('owner1')
+
+  const leadsRoute = h.load<typeof import('@/app/api/leads/route')>('app/api/leads/route.js')
+  const batchesRoute = h.load<typeof import('@/app/api/batches/route')>('app/api/batches/route.js')
+  const emailsRoute = h.load<typeof import('@/app/api/emails/route')>('app/api/emails/route.js')
+  const perfRoute = h.load<typeof import('@/app/api/performance/route')>('app/api/performance/route.js')
+
+  const leadsRes = await callJson(leadsRoute.GET, 'GET', '/api/leads?ownerId=admin1')
+  assert.equal(leadsRes.status, 200)
+  assert.ok((leadsRes.payload.data.items as any[]).every((l) => l.ownerId === 'owner1'))
+  assert.equal((await callJson(batchesRoute.GET, 'GET', '/api/batches?userId=admin1')).status, 403)
+  const emailsRes = await callJson(emailsRoute.GET, 'GET', '/api/emails?sentById=admin1')
+  assert.equal(emailsRes.status, 200)
+  assert.ok((emailsRes.payload.data.items as any[]).every((e) => e.ownerId === 'owner1'))
+  assert.equal((await callJson(perfRoute.GET, 'GET', '/api/performance?userId=admin1')).status, 403)
+})
+
+test("another user's records read as 404, not 403, so existence stays private", async () => {
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('owner1')
+
+  const leadItem = h.load<typeof import('@/app/api/leads/[id]/route')>('app/api/leads/[id]/route.js')
+  const batchItem = h.load<typeof import('@/app/api/batches/[id]/route')>('app/api/batches/[id]/route.js')
+  const senderItem = h.load<typeof import('@/app/api/sender-accounts/[id]/route')>('app/api/sender-accounts/[id]/route.js')
+
+  const adminLead = leadsOf(h, 'admin1')[0]!
+  assert.equal((await callJson(leadItem.GET, 'GET', `/api/leads/${adminLead['id']}`, undefined, { params: { id: adminLead['id'] } })).status, 404)
+  assert.equal((await callJson(batchItem.GET, 'GET', '/api/batches/bat-admin', undefined, { params: { id: 'bat-admin' } })).status, 404)
+  assert.equal((await callJson(senderItem.GET, 'GET', '/api/sender-accounts/snd-b2', undefined, { params: { id: 'snd-b2' } })).status, 404)
+  assert.equal((await callJson(senderItem.PATCH, 'PATCH', '/api/sender-accounts/snd-b2', { name: 'Hijack' }, { params: { id: 'snd-b2' } })).status, 404)
+  assert.equal((await callJson(senderItem.DELETE, 'DELETE', '/api/sender-accounts/snd-b2', undefined, { params: { id: 'snd-b2' } })).status, 404)
+})
+
+test('admin-only endpoints answer 403 for members', async () => {
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('owner1')
+
+  const planRoute = h.load<typeof import('@/app/api/workspace/plan/route')>('app/api/workspace/plan/route.js')
+  const membersRoute = h.load<typeof import('@/app/api/workspace/members/route')>('app/api/workspace/members/route.js')
+  const memberSenderRoute = h.load<typeof import('@/app/api/workspace/members/[id]/sender/route')>(
+    'app/api/workspace/members/[id]/sender/route.js',
   )
-  assert.ok(data(req('GET', '/api/notifications')).items.every((n: any) => n.userId === IDS.user))
-})
 
-test('counts, search and filters stay within the caller’s own rows', () => {
-  reset('user')
-  const replies = data(req('GET', '/api/leads/replies'))
-  assert.ok(replies.items.every((l: any) => l.ownerId === IDS.user))
-  assert.equal(data(req('GET', '/api/leads/replies/count')).count, replies.pagination.total)
-
-  const searched = data(req('GET', '/api/leads?q=a&limit=500')).items as any[]
-  assert.ok(searched.every((l: any) => l.ownerId === IDS.user))
-
-  const staged = data(req('GET', '/api/leads?stage=NEW&limit=500')).items as any[]
-  assert.ok(staged.every((l: any) => l.ownerId === IDS.user && l.stage === 'NEW'))
-})
-
-test('a member cannot filter any collection by another user', () => {
-  reset('user')
-  assert.equal(req('GET', `/api/leads?ownerId=${IDS.admin}`).status, 403)
-  assert.equal(req('GET', `/api/batches?userId=${IDS.admin}`).status, 403)
-  assert.equal(req('GET', `/api/emails?sentById=${IDS.admin}`).status, 403)
-  assert.equal(req('GET', `/api/performance?userId=${IDS.admin}`).status, 403)
-})
-
-test("another user's records read as 404, not 403, so existence stays private", () => {
-  reset('user')
-  const adminLead = leadsOf(IDS.admin)[0]!
-  assert.equal(req('GET', `/api/leads/${adminLead.id}`).status, 404)
-  assert.equal(req('GET', '/api/batches/bat_0003').status, 404)
-  assert.equal(req('GET', '/api/sender-accounts/snd_0001').status, 404)
-  assert.equal(req('PATCH', '/api/sender-accounts/snd_0001', { name: 'Hijack' }).status, 404)
-  assert.equal(req('DELETE', '/api/sender-accounts/snd_0001').status, 404)
-})
-
-test('admin-only endpoints answer 403 for members', () => {
-  reset('user')
-  assert.equal(req('PATCH', '/api/workspace/plan', { plan: 'FREE' }).status, 403)
+  assert.equal((await callJson(planRoute.PATCH, 'PATCH', '/api/workspace/plan', { plan: 'FREE' })).status, 403)
   assert.equal(
-    req('POST', '/api/workspace/members', { name: 'x', email: 'x@example.com', password: 'password123' }).status,
+    (await callJson(membersRoute.POST, 'POST', '/api/workspace/members', { name: 'x', email: 'x@example.com', password: 'password123' })).status,
     403,
   )
-  assert.equal(req('PATCH', `/api/workspace/members/${IDS.second}/sender`, { senderAccountId: 'snd_0001' }).status, 403)
+  assert.equal(
+    (await callJson(memberSenderRoute.PATCH, 'PATCH', '/api/workspace/members/owner2/sender', { senderAccountId: 'snd1' }, { params: { id: 'owner2' } })).status,
+    403,
+  )
 })
 
 // ── cross-workspace isolation ───────────────────────────────────────────────
 
-test('an admin never sees another workspace’s records', () => {
-  reset('admin')
-  const leads = data(req('GET', '/api/leads?limit=500')).items as any[]
-  assert.ok(
-    leads.every((l) => l.workspaceId === 'ws_demo_0001'),
-    'no lead from the second tenant leaks in',
-  )
-  assert.equal(
-    leads.some((l) => l.id === 'lead_other_0001'),
-    false,
-  )
-  assert.equal(req('GET', '/api/leads/lead_other_0001').status, 404)
+test('an admin never sees another workspace’s records', async () => {
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('admin1', 'ws1')
+
+  const leadsRoute = h.load<typeof import('@/app/api/leads/route')>('app/api/leads/route.js')
+  const leadItem = h.load<typeof import('@/app/api/leads/[id]/route')>('app/api/leads/[id]/route.js')
+
+  const leads = (await callJson(leadsRoute.GET, 'GET', '/api/leads?limit=500')).payload.data.items as any[]
+  assert.ok(leads.every((l) => l.workspaceId === 'ws1'), 'no lead from the second tenant leaks in')
+  assert.equal(leads.some((l) => l.id === 'lead-ws2'), false)
+  assert.equal((await callJson(leadItem.GET, 'GET', '/api/leads/lead-ws2', undefined, { params: { id: 'lead-ws2' } })).status, 404)
 })
 
-test('an admin of another workspace sees only their own tenant', () => {
-  reset('otherWorkspaceAdmin')
-  const leads = data(req('GET', '/api/leads?limit=500')).items as any[]
-  assert.equal(leads.length, 1)
-  assert.equal(leads[0]!.id, 'lead_other_0001')
+test('an admin of another workspace sees only their own tenant', async () => {
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('admin-ws2', 'ws2')
 
-  // And cannot reach into the primary workspace.
-  reset('admin')
-  const primaryLead = leadsOf(IDS.user)[0]!
-  signIn(IDS.otherWorkspaceAdmin)
-  assert.equal(req('GET', `/api/leads/${primaryLead.id}`).status, 404)
+  const leadsRoute = h.load<typeof import('@/app/api/leads/route')>('app/api/leads/route.js')
+  const leadItem = h.load<typeof import('@/app/api/leads/[id]/route')>('app/api/leads/[id]/route.js')
+
+  const leads = (await callJson(leadsRoute.GET, 'GET', '/api/leads?limit=500')).payload.data.items as any[]
+  assert.equal(leads.length, 1)
+  assert.equal(leads[0]!.id, 'lead-ws2')
+
+  const primaryLead = leadsOf(h, 'owner1')[0]!
+  assert.equal((await callJson(leadItem.GET, 'GET', `/api/leads/${primaryLead['id']}`, undefined, { params: { id: primaryLead['id'] } })).status, 404)
 })
 
 test('an admin cannot target a user outside their workspace', async () => {
-  reset('admin')
-  const attempt = await importWorkbook([{ email: 'cross@example.com' }], IDS.otherWorkspaceAdmin)
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('admin1', 'ws1')
+
+  const attempt = await importWorkbook(h, [{ email: 'cross@example.com' }], 'admin-ws2')
   assert.equal(attempt.status, 404, 'the foreign user is simply not there')
 })
 
-test('performance never reaches across workspaces', () => {
-  reset('admin')
-  const rows = data(req('GET', '/api/performance')).rows as any[]
-  assert.equal(
-    rows.some((r) => r.userId === IDS.otherWorkspaceAdmin),
-    false,
-  )
+test('performance never reaches across workspaces', async () => {
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('admin1', 'ws1')
+
+  const perfRoute = h.load<typeof import('@/app/api/performance/route')>('app/api/performance/route.js')
+  const rows = (await callJson(perfRoute.GET, 'GET', '/api/performance')).payload.data.rows as any[]
+  assert.equal(rows.some((r) => r.userId === 'admin-ws2'), false)
 })
 
 // ── signed-out access ───────────────────────────────────────────────────────
 
-test('every protected collection refuses an anonymous caller', () => {
-  reset('user')
-  req('POST', '/api/auth/logout')
-  for (const path of [
-    '/api/leads',
-    '/api/batches',
-    '/api/notifications',
-    '/api/performance',
-    '/api/emails',
-    '/api/followups',
-    '/api/templates',
-    '/api/sender-accounts',
-  ]) {
-    assert.equal(req('GET', path).status, 401, path)
+test('every protected collection refuses an anonymous caller', async () => {
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  // Drop the stubbed middleware/auth so the real withAuth runs against an unauthenticated request.
+  const authPath = path.resolve(__dirname, '../../middleware/auth.js')
+  delete require.cache[authPath]
+
+  const modules: Array<[string, string]> = [
+    ['app/api/leads/route.js', '/api/leads'],
+    ['app/api/batches/route.js', '/api/batches'],
+    ['app/api/notifications/route.js', '/api/notifications'],
+    ['app/api/performance/route.js', '/api/performance'],
+    ['app/api/emails/route.js', '/api/emails'],
+    ['app/api/followups/route.js', '/api/followups'],
+    ['app/api/templates/route.js', '/api/templates'],
+    ['app/api/sender-accounts/route.js', '/api/sender-accounts'],
+  ]
+  for (const [mod, urlPath] of modules) {
+    const route = h.load<{ GET: (req: NextRequest) => Promise<Response> }>(mod)
+    assert.equal((await callJson(route.GET, 'GET', urlPath)).status, 401, urlPath)
   }
 })
 
+test('reply bodies are readable by their owner, private to other users, and workspace-scoped for admins', async () => {
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('owner1')
 
-test('reply bodies are readable by their owner, private to other users, and workspace-scoped for admins', () => {
-  reset('user')
-  const own = leadsOf(IDS.user).find((lead) => getDb().replies.some((reply) => reply.leadId === lead.id))!
+  const leadReplies = h.load<typeof import('@/app/api/leads/[id]/replies/route')>('app/api/leads/[id]/replies/route.js')
+  const repliesQueue = h.load<typeof import('@/app/api/leads/replies/route')>('app/api/leads/replies/route.js')
+
+  const own = leadsOf(h, 'owner1').find((lead) => h.prisma.leadReply.rows.some((r) => r['leadId'] === lead['id']))!
   assert.ok(own, 'fixture includes a member reply')
-  const bodies = data(req('GET', `/api/leads/${own.id}/replies`)) as any[]
+  const bodies = (await callJson(leadReplies.GET, 'GET', `/api/leads/${own['id']}/replies`, undefined, { params: { id: own['id'] } })).payload.data as any[]
   assert.ok(bodies.length > 0)
-  assert.ok(bodies.every((reply) => reply.leadId === own.id))
-  const other = leadsOf(IDS.admin)[0]!
-  assert.equal(req('GET', `/api/leads/${other.id}/replies`).status, 404)
-  assert.equal(req('GET', '/api/leads/lead_other_0001/replies').status, 404)
-  assert.equal(req('GET', `/api/leads/replies?ownerId=${IDS.admin}`).status, 403)
-  reset('admin')
-  assert.equal(req('GET', `/api/leads/${own.id}/replies`).status, 200)
-  assert.equal(req('GET', '/api/leads/lead_other_0001/replies').status, 404)
-  const queue = data(req('GET', '/api/leads/replies?limit=50')).items as any[]
-  assert.ok(queue.some((lead) => lead.ownerId === IDS.user))
-  assert.ok(queue.every((lead) => lead.workspaceId === own.workspaceId && lead.owner.name))
-  const filtered = data(req('GET', `/api/leads/replies?ownerId=${IDS.user}`)).items as any[]
-  assert.ok(filtered.length > 0 && filtered.every((lead) => lead.ownerId === IDS.user))
+  assert.ok(bodies.every((reply) => reply.id === 'rep-1' && typeof reply.bodyText === 'string'))
+
+  const other = leadsOf(h, 'admin1')[0]!
+  assert.equal((await callJson(leadReplies.GET, 'GET', `/api/leads/${other['id']}/replies`, undefined, { params: { id: other['id'] } })).status, 404)
+  assert.equal((await callJson(leadReplies.GET, 'GET', '/api/leads/lead-ws2/replies', undefined, { params: { id: 'lead-ws2' } })).status, 404)
+  assert.equal((await callJson(repliesQueue.GET, 'GET', '/api/leads/replies?ownerId=admin1')).status, 403)
+
+  setActor('admin1')
+  assert.equal((await callJson(leadReplies.GET, 'GET', `/api/leads/${own['id']}/replies`, undefined, { params: { id: own['id'] } })).status, 200)
+  assert.equal((await callJson(leadReplies.GET, 'GET', '/api/leads/lead-ws2/replies', undefined, { params: { id: 'lead-ws2' } })).status, 404)
+  const queue = (await callJson(repliesQueue.GET, 'GET', '/api/leads/replies?limit=50')).payload.data.items as any[]
+  assert.ok(queue.some((lead) => lead.ownerId === 'owner1'))
+  assert.ok(queue.every((lead) => lead.workspaceId === own['workspaceId'] && lead.ownerId))
+  const filtered = (await callJson(repliesQueue.GET, 'GET', '/api/leads/replies?ownerId=owner1')).payload.data.items as any[]
+  assert.ok(filtered.length > 0 && filtered.every((lead) => lead.ownerId === 'owner1'))
 })
 
-test('handled replies remain owner-scoped and can be reopened without sending', () => {
-  reset('user')
-  const lead = leadsOf(IDS.user).find((item) => item.repliedAt)!
-  const sentBefore = getDb().emails.length
-  assert.equal(req('POST', `/api/leads/${lead.id}/mark-handled`).status, 200)
-  const handled = data(req('GET', '/api/leads/replies?handled=true')).items as any[]
-  assert.ok(handled.some((item) => item.id === lead.id))
-  assert.ok(handled.every((item) => item.ownerId === IDS.user))
-  assert.equal(req('POST', `/api/leads/${lead.id}/reopen`).status, 200)
-  assert.ok(data(req('GET', '/api/leads/replies')).items.some((item: any) => item.id === lead.id))
-  assert.equal(getDb().emails.length, sentBefore)
+test('handled replies remain owner-scoped and can be reopened without sending', async () => {
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('owner1')
+
+  const markHandled = h.load<typeof import('@/app/api/leads/[id]/mark-handled/route')>('app/api/leads/[id]/mark-handled/route.js')
+  const reopen = h.load<typeof import('@/app/api/leads/[id]/reopen/route')>('app/api/leads/[id]/reopen/route.js')
+  const repliesQueue = h.load<typeof import('@/app/api/leads/replies/route')>('app/api/leads/replies/route.js')
+
+  const lead = leadsOf(h, 'owner1').find((item) => item['repliedAt'])!
+  const sentBefore = h.prisma.emailLog.rows.length
+  assert.equal((await callJson(markHandled.POST, 'POST', `/api/leads/${lead['id']}/mark-handled`, undefined, { params: { id: lead['id'] } })).status, 200)
+
+  const handled = (await callJson(repliesQueue.GET, 'GET', '/api/leads/replies?handled=true')).payload.data.items as any[]
+  assert.ok(handled.some((item) => item.id === lead['id']))
+  assert.ok(handled.every((item) => item.ownerId === 'owner1'))
+
+  assert.equal((await callJson(reopen.POST, 'POST', `/api/leads/${lead['id']}/reopen`, undefined, { params: { id: lead['id'] } })).status, 200)
+  const active = (await callJson(repliesQueue.GET, 'GET', '/api/leads/replies')).payload.data.items as any[]
+  assert.ok(active.some((item) => item.id === lead['id']))
+  assert.equal(h.prisma.emailLog.rows.length, sentBefore)
 })

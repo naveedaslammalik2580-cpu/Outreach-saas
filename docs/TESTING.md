@@ -98,11 +98,6 @@ automated gate and have not been run against a real database. Phase 8C is a
 manual checklist; it is in
 [PHASE_8_RUNTIME_AND_INTEGRATION.md](PHASE_8_RUNTIME_AND_INTEGRATION.md) §11.
 
-The safe way to look at the UI today is mock mode
-(`NEXT_PUBLIC_MOCK_MODE=true`), which serves everything from in-memory fixtures
-with three brands and members holding different assignments. Mock handlers are
-deliberately **never more permissive** than the real API.
-
 ---
 
 ## What is deliberately never tested automatically

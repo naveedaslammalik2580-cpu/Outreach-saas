@@ -7,21 +7,47 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
+import path from 'node:path'
+import { NextRequest } from 'next/server'
 import { createHarness, seedBasics } from './helpers/service-harness'
-import { req, reset, getDb, uploadWorkbook, IDS } from './helpers/mock-api'
 import { buildSimpleWorkbook, workbookFile } from '../fixtures/xlsx'
+
+let actorId = 'owner1'
+
+function installAuth() {
+  const authPath = path.resolve(__dirname, '../../middleware/auth.js')
+  require.cache[authPath] = {
+    id: authPath,
+    filename: authPath,
+    loaded: true,
+    exports: {
+      withAuth:
+        (handler: (req: NextRequest, ctx: { userId: string; workspaceId: string }) => Promise<Response>) =>
+          (req: NextRequest) => handler(req, { userId: actorId, workspaceId: 'ws1' }),
+    },
+  } as NodeJS.Module
+}
 
 // ── import bypass is closed ─────────────────────────────────────────────────
 
-test('the parsed-row import endpoint refuses rather than accepting them', () => {
-  reset('user')
-  const result = req('POST', '/api/leads/import', {
-    leads: [{ email: 'smuggled@example.com', firstName: 'S' }],
-  })
+test('the parsed-row import endpoint refuses rather than accepting them', async () => {
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  actorId = 'owner1'
+  installAuth()
+  const route = h.load<typeof import('@/app/api/leads/import/route')>('app/api/leads/import/route.js')
 
-  assert.equal(result.status, 410, 'the bypass is explicitly retired, not merely missing')
+  const res = await route.POST(
+    new NextRequest('http://localhost/api/leads/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ leads: [{ email: 'smuggled@example.com', firstName: 'S' }] }),
+    }),
+  )
+
+  assert.equal(res.status, 410, 'the bypass is explicitly retired, not merely missing')
   assert.equal(
-    getDb().leads.some((l) => l.email === 'smuggled@example.com'),
+    h.prisma.lead.rows.some((l) => l['email'] === 'smuggled@example.com'),
     false,
     'nothing was created',
   )
@@ -80,97 +106,143 @@ test('a JSON request still carries a JSON content type', async () => {
 
 // ── preview / confirm lifecycle ─────────────────────────────────────────────
 
-async function preview(rows: string[][], targetUserId?: string) {
+async function preview(
+  h: ReturnType<typeof createHarness>,
+  rows: string[][],
+  targetUserId?: string,
+) {
+  const route = h.load<typeof import('@/app/api/leads/import/preview/route')>(
+    'app/api/leads/import/preview/route.js',
+  )
   const form = new FormData()
   form.append('file', workbookFile(buildSimpleWorkbook(['Email', 'First Name'], rows)))
+  form.append('brandId', 'brand1')
   if (targetUserId) form.append('targetUserId', targetUserId)
-  return uploadWorkbook('POST', '/api/leads/import/preview', form)
+  const res = await route.POST(
+    new NextRequest('http://localhost/api/leads/import/preview', { method: 'POST', body: form }),
+  )
+  return { status: res.status, payload: (await res.json()) as any }
+}
+
+async function confirm(h: ReturnType<typeof createHarness>, previewId: string) {
+  const route = h.load<typeof import('@/app/api/leads/import/confirm/route')>(
+    'app/api/leads/import/confirm/route.js',
+  )
+  const res = await route.POST(
+    new NextRequest('http://localhost/api/leads/import/confirm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ previewId }),
+    }),
+  )
+  return { status: res.status, payload: (await res.json()) as any }
 }
 
 test('confirming the same preview twice creates the leads once', async () => {
-  reset('user')
-  const result = await preview([['once@example.com', 'Once']])
-  const previewId = (result?.payload as any).data.previewId
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  actorId = 'owner1'
+  installAuth()
+  const result = await preview(h, [['once@example.com', 'Once']])
+  const previewId = result.payload.data.previewId as string
 
-  const first = req('POST', '/api/leads/import/confirm', { previewId })
-  const second = req('POST', '/api/leads/import/confirm', { previewId })
+  const first = await confirm(h, previewId)
+  const second = await confirm(h, previewId)
 
   assert.equal(first.status, 200)
   assert.equal(second.status, 200)
-  assert.equal((first.payload as any).data.imported, 1)
+  assert.equal(first.payload.data.imported, 1)
   assert.equal(
-    (second.payload as any).data.imported,
+    second.payload.data.imported,
     1,
     'the repeat replays the first outcome rather than importing again',
   )
-  assert.equal(getDb().leads.filter((l) => l.email === 'once@example.com').length, 1)
+  assert.equal(h.prisma.lead.rows.filter((l) => l['email'] === 'once@example.com').length, 1)
 })
 
 test('another user cannot confirm somebody else’s preview', async () => {
-  reset('user')
-  const result = await preview([['mine@example.com', 'Mine']])
-  const previewId = (result?.payload as any).data.previewId
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  actorId = 'owner1'
+  installAuth()
+  const result = await preview(h, [['mine@example.com', 'Mine']])
+  const previewId = result.payload.data.previewId as string
 
   // Switch to the admin and try to confirm the member's preview.
-  reset('admin')
-  const stolen = req('POST', '/api/leads/import/confirm', { previewId })
+  actorId = 'admin1'
+  const stolen = await confirm(h, previewId)
   assert.equal(stolen.status, 404, 'reported missing rather than forbidden')
 })
 
 test('an expired preview is refused', async () => {
-  reset('user')
-  const result = await preview([['late@example.com', 'Late']])
-  const previewId = (result?.payload as any).data.previewId
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  actorId = 'owner1'
+  installAuth()
+  const result = await preview(h, [['late@example.com', 'Late']])
+  const previewId = result.payload.data.previewId as string
 
-  const stored = getDb().importPreviews.find((p) => p.id === previewId)!
-  stored.expiresAt = new Date(Date.now() - 1000).toISOString()
+  const stored = h.prisma.leadImportPreview.rows.find((p) => p['id'] === previewId)!
+  stored['expiresAt'] = new Date(Date.now() - 1000)
 
-  const confirmed = req('POST', '/api/leads/import/confirm', { previewId })
+  const confirmed = await confirm(h, previewId)
   assert.equal(confirmed.status, 410)
 })
 
 test('a preview built for one workbook does not import another', async () => {
-  reset('user')
-  const first = await preview([['first@example.com', 'First']])
-  const second = await preview([['second@example.com', 'Second']])
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  actorId = 'owner1'
+  installAuth()
+  const first = await preview(h, [['first@example.com', 'First']])
+  const second = await preview(h, [['second@example.com', 'Second']])
 
-  const firstId = (first?.payload as any).data.previewId
-  const secondId = (second?.payload as any).data.previewId
+  const firstId = first.payload.data.previewId as string
+  const secondId = second.payload.data.previewId as string
   assert.notEqual(firstId, secondId, 'each upload gets its own preview')
 
-  req('POST', '/api/leads/import/confirm', { previewId: secondId })
+  await confirm(h, secondId)
   assert.equal(
-    getDb().leads.some((l) => l.email === 'first@example.com'),
+    h.prisma.lead.rows.some((l) => l['email'] === 'first@example.com'),
     false,
     'confirming one preview never imports the other workbook',
   )
 })
 
 test('a member cannot preview for another owner', async () => {
-  reset('user')
-  const result = await preview([['x@example.com', 'X']], IDS.admin)
-  assert.equal(result?.status, 403)
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  actorId = 'owner1'
+  installAuth()
+  const result = await preview(h, [['x@example.com', 'X']], 'admin1')
+  assert.equal(result.status, 403)
 })
 
 test('a workbook with no valid rows imports nothing', async () => {
-  reset('user')
-  const result = await preview([['not-an-email', 'Bad']])
-  const previewId = (result?.payload as any).data.previewId
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  actorId = 'owner1'
+  installAuth()
+  const result = await preview(h, [['not-an-email', 'Bad']])
+  const previewId = result.payload.data.previewId as string
 
-  const confirmed = req('POST', '/api/leads/import/confirm', { previewId })
+  const confirmed = await confirm(h, previewId)
   assert.equal(confirmed.status, 200)
-  assert.equal((confirmed.payload as any).data.imported, 0)
+  assert.equal(confirmed.payload.data.imported, 0)
 })
 
 test('every imported lead carries a normalized address', async () => {
-  reset('user')
-  const result = await preview([['  MiXeD.Case@Example.COM ', 'Mixed']])
-  const previewId = (result?.payload as any).data.previewId
-  req('POST', '/api/leads/import/confirm', { previewId })
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  actorId = 'owner1'
+  installAuth()
+  const result = await preview(h, [['  MiXeD.Case@Example.COM ', 'Mixed']])
+  const previewId = result.payload.data.previewId as string
+  await confirm(h, previewId)
 
-  const created = getDb().leads.find((l) => l.email.includes('mixed.case'))
+  const created = h.prisma.lead.rows.find((l) => String(l['email']).includes('mixed.case'))
   assert.ok(created, 'the lead was created')
-  assert.equal(created!.email, 'mixed.case@example.com', 'stored lowercased and trimmed')
+  assert.equal(created!['email'], 'mixed.case@example.com', 'stored lowercased and trimmed')
 })
 
 // ── legacy dispatch paths go through the shared service ─────────────────────

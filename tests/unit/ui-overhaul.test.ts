@@ -168,12 +168,6 @@ test('leads rows put "More" before the batch button', () => {
   assert.ok(actions.indexOf('<ActionMenu') < actions.indexOf('Add to batch'), '"More" must come first')
 })
 
-test('"Verify (simulated)" renders only in mock mode', () => {
-  const page = read('components', 'sender-accounts', 'SenderAccountsPanel.tsx')
-  assert.match(page, /const SHOW_SIMULATED_VERIFY = process\.env\.NEXT_PUBLIC_MOCK_MODE === 'true'/)
-  assert.match(page, /\{SHOW_SIMULATED_VERIFY && isAdmin && \(\s*<Button[\s\S]*?Verify \(simulated\)/)
-})
-
 test('the brands page has no slug field or slug line, and styled Edit/Archive buttons', () => {
   const page = read('components', 'brands', 'BrandsPanel.tsx')
   assert.ok(!/Slug \(optional\)|label="Slug"|\bslug: /.test(page), 'the slug field is still in the form or payload')

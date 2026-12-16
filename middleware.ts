@@ -36,17 +36,6 @@ async function hasRenewableSession(request: NextRequest): Promise<boolean> {
 }
 
 export async function middleware(request: NextRequest) {
-  // Development-only mock mode: the demo session lives in browser memory, so
-  // there is no access_token cookie here to verify and every protected route
-  // would otherwise bounce to /login. Both reads are build-time inlined, so
-  // this is statically false in production and the guard below is unchanged.
-  if (
-    process.env.NODE_ENV !== 'production' &&
-    process.env.NEXT_PUBLIC_MOCK_MODE === 'true'
-  ) {
-    return NextResponse.next()
-  }
-
   const { pathname } = request.nextUrl
   const token = request.cookies.get('access_token')?.value
 

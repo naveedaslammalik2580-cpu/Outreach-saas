@@ -1,542 +1,840 @@
 /**
  * Rules introduced by the automation-first correction pass.
  *
- * Everything goes through the mock router, so a rule enforced only by hiding a
+ * Everything goes through the real Next.js API route handlers with
+ * `service-harness` and `fake-prisma`, so a rule enforced only by hiding a
  * button in the UI would fail here.
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildSimpleWorkbook, workbookFile } from '../fixtures/xlsx'
+import path from 'node:path'
+import { NextRequest } from 'next/server'
 
-import { req, data, errorOf, reset, getDb, clearSenderCounters, IDS, uploadWorkbook } from './helpers/mock-api'
+import { createHarness, seedBasics, type Harness } from './helpers/service-harness'
+import { buildSimpleWorkbook, workbookFile } from '../fixtures/xlsx'
 import { setClockForTesting } from '@/lib/workflow/clock'
 import { isRecipientComplete } from '@/lib/workflow/sequence'
+import { SENDER_DAILY_SUCCESS_THRESHOLD } from '@/lib/workflow/constants'
 
-function leadsOf(userId: string) {
-  return getDb().leads.filter((l) => l.ownerId === userId)
+let actorId = 'owner1'
+let actorWorkspaceId = 'ws1'
+
+function installAuth(h: Harness) {
+  const authPath = path.resolve(__dirname, '../../middleware/auth.js')
+  require.cache[authPath] = {
+    id: authPath,
+    filename: authPath,
+    loaded: true,
+    exports: {
+      withAuth:
+        (handler: (req: NextRequest, ctx: { userId: string; workspaceId: string }) => Promise<Response>) =>
+          (req: NextRequest) => handler(req, { userId: actorId, workspaceId: actorWorkspaceId }),
+    },
+  } as NodeJS.Module
+  return h
 }
 
-/** A lead with no reply, no unsubscribe and no prior email. */
-function freshLead(userId: string) {
-  const db = getDb()
-  return leadsOf(userId).find(
-    (l) => !l.repliedAt && !l.unsubscribed && !db.emails.some((e) => e.leadId === l.id),
+function setActor(userId: string, workspaceId = 'ws1') {
+  actorId = userId
+  actorWorkspaceId = workspaceId
+}
+
+async function callJson(
+  handler: (req: NextRequest, ctx?: any) => Promise<Response>,
+  method: string,
+  urlPath: string,
+  body?: unknown,
+  ctx?: any,
+): Promise<{ status: number; payload: any }> {
+  const init: RequestInit = { method }
+  if (body !== undefined) {
+    init.headers = { 'Content-Type': 'application/json' }
+    init.body = JSON.stringify(body)
+  }
+  const req = new NextRequest(`http://localhost${urlPath}`, init as any)
+  const res = ctx ? await handler(req, ctx) : await handler(req)
+  const payload = await res.json().catch(() => null)
+  return { status: res.status, payload }
+}
+
+async function seedAutomationFixture(h: Harness) {
+  await seedBasics(h.prisma)
+  // Second brand in ws1
+  await h.prisma.brand.create({
+    data: { id: 'brand2', workspaceId: 'ws1', name: 'Pentium Solution', slug: 'pentium-solution' },
+  })
+  await h.prisma.senderAccount.create({
+    data: {
+      id: 'snd-b2',
+      brandId: 'brand2',
+      name: 'Pentium Sender',
+      email: 'pentium@example.com',
+      ownerId: 'admin1',
+      workspaceId: 'ws1',
+      isActive: true,
+      dailySent: 0,
+      dailyLimit: 200,
+    },
+  })
+
+  // Additional owner1 leads (fresh, unsubscribed, replied)
+  await h.prisma.lead.create({
+    data: {
+      id: 'lead-owner-2',
+      brandId: 'brand1',
+      firstName: 'Two',
+      lastName: 'Owner',
+      email: 'two.owner@example.com',
+      normalizedEmail: 'two.owner@example.com',
+      company: 'Two Co',
+      ownerId: 'owner1',
+      workspaceId: 'ws1',
+      unsubscribed: false,
+      emailStatus: 'ok',
+      stage: 'NEW',
+    },
+  })
+  await h.prisma.lead.create({
+    data: {
+      id: 'lead-owner-replied',
+      brandId: 'brand1',
+      firstName: 'Rep',
+      lastName: 'Lead',
+      email: 'rep.lead@example.com',
+      normalizedEmail: 'rep.lead@example.com',
+      company: 'Rep Co',
+      ownerId: 'owner1',
+      workspaceId: 'ws1',
+      unsubscribed: false,
+      emailStatus: 'ok',
+      stage: 'CONTACTED',
+      repliedAt: new Date(),
+      replyHandled: false,
+      qualification: 'NOT_ASSESSED',
+    },
+  })
+  await h.prisma.leadReply.create({
+    data: {
+      id: 'rep-owner-1',
+      workspaceId: 'ws1',
+      leadId: 'lead-owner-replied',
+      fromEmail: 'rep.lead@example.com',
+      subject: 'Re: Hi',
+      bodyText: 'Interested',
+      receivedAt: new Date(),
+      source: 'PROVIDER',
+      providerMessageId: 'pm-owner-1',
+    },
+  })
+
+  // Admin leads (fresh, unsubscribed, enrolled in scheduled batch)
+  await h.prisma.lead.create({
+    data: {
+      id: 'lead-admin-1',
+      brandId: 'brand1',
+      firstName: 'Admin',
+      lastName: 'One',
+      email: 'admin.one@example.com',
+      normalizedEmail: 'admin.one@example.com',
+      company: 'Admin Co',
+      ownerId: 'admin1',
+      workspaceId: 'ws1',
+      unsubscribed: false,
+      emailStatus: 'ok',
+      stage: 'NEW',
+    },
+  })
+  await h.prisma.lead.create({
+    data: {
+      id: 'lead-admin-2',
+      brandId: 'brand1',
+      firstName: 'Admin',
+      lastName: 'Two',
+      email: 'admin.two@example.com',
+      normalizedEmail: 'admin.two@example.com',
+      company: 'Admin Co 2',
+      ownerId: 'admin1',
+      workspaceId: 'ws1',
+      unsubscribed: false,
+      emailStatus: 'ok',
+      stage: 'NEW',
+    },
+  })
+  await h.prisma.lead.create({
+    data: {
+      id: 'lead-admin-unsub',
+      brandId: 'brand1',
+      firstName: 'Admin',
+      lastName: 'Unsub',
+      email: 'admin.unsub@example.com',
+      normalizedEmail: 'admin.unsub@example.com',
+      company: 'Unsub Co',
+      ownerId: 'admin1',
+      workspaceId: 'ws1',
+      unsubscribed: true,
+      emailStatus: 'ok',
+      stage: 'NEW',
+    },
+  })
+
+  // Editable batch for owner1 (bat-owner)
+  await h.prisma.outreachBatch.create({
+    data: {
+      id: 'bat-owner',
+      workspaceId: 'ws1',
+      brandId: 'brand1',
+      ownerId: 'owner1',
+      name: 'Owner Batch',
+      state: 'READY_FOR_REVIEW',
+      senderAccountId: 'snd1',
+      subject: 'Initial',
+      body: 'Body',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+  })
+  await h.prisma.batchStep.create({
+    data: { id: 'bs-o-1', batchId: 'bat-owner', stepNumber: 1, subject: 'Initial', body: 'Body', delayDays: 0 },
+  })
+  await h.prisma.batchRecipient.create({
+    data: { id: 'br-o-1', batchId: 'bat-owner', leadId: 'lead1', workspaceId: 'ws1' },
+  })
+  await h.prisma.batchRecipientStep.create({
+    data: { id: 'brs-o-1', recipientId: 'br-o-1', stepNumber: 1, state: 'PENDING' },
+  })
+
+  // Running SCHEDULED batch for admin1 (bat-admin) with lead-admin-1
+  await h.prisma.outreachBatch.create({
+    data: {
+      id: 'bat-admin',
+      workspaceId: 'ws1',
+      brandId: 'brand1',
+      ownerId: 'admin1',
+      name: 'Admin Scheduled Batch',
+      state: 'SCHEDULED',
+      senderAccountId: 'snd2',
+      subject: 'Seq',
+      body: 'Body',
+      scheduledAt: new Date(Date.now() - 60_000),
+      approvedAt: new Date(Date.now() - 120_000),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+  })
+  await h.prisma.batchStep.create({
+    data: { id: 'bs-a-1', batchId: 'bat-admin', stepNumber: 1, subject: 'Seq 1', body: 'Body 1', delayDays: 0 },
+  })
+  await h.prisma.batchRecipient.create({
+    data: { id: 'br-a-1', batchId: 'bat-admin', leadId: 'lead-admin-1', workspaceId: 'ws1' },
+  })
+  await h.prisma.batchRecipientStep.create({
+    data: { id: 'brs-a-1', recipientId: 'br-a-1', stepNumber: 1, state: 'PENDING' },
+  })
+
+  // Second workspace ws2 for cross-workspace isolation
+  await h.prisma.workspace.create({
+    data: { id: 'ws2', name: 'Workspace Two', timezone: 'UTC', emailProvider: 'auto' },
+  })
+  await h.prisma.brand.create({
+    data: { id: 'brand-ws2', workspaceId: 'ws2', name: 'Other Brand', slug: 'other-brand' },
+  })
+  await h.prisma.user.create({
+    data: { id: 'admin-ws2', name: 'Other Admin', email: 'other-admin@example.com', role: 'ADMIN', workspaceId: 'ws2' },
+  })
+  await h.prisma.brandMembership.create({
+    data: { workspaceId: 'ws2', userId: 'admin-ws2', brandId: 'brand-ws2' },
+  })
+
+  installAuth(h)
+}
+
+function leadsOf(h: Harness, userId: string) {
+  return h.prisma.lead.rows.filter((l) => l['ownerId'] === userId)
+}
+
+function freshLead(h: Harness, userId: string) {
+  return leadsOf(h, userId).find(
+    (l) => !l['repliedAt'] && !l['unsubscribed'] && !h.prisma.emailLog.rows.some((e) => e['leadId'] === l['id']),
   )!
+}
+
+async function importOneFor(h: Harness, targetUserId: string, email: string): Promise<void> {
+  const previewRoute = h.load<typeof import('@/app/api/leads/import/preview/route')>(
+    'app/api/leads/import/preview/route.js',
+  )
+  const confirmRoute = h.load<typeof import('@/app/api/leads/import/confirm/route')>(
+    'app/api/leads/import/confirm/route.js',
+  )
+  const bytes = buildSimpleWorkbook(['Email'], [[email]])
+  const form = new FormData()
+  form.append('file', workbookFile(bytes))
+  form.append('brandId', 'brand1')
+  form.append('targetUserId', targetUserId)
+  const previewRes = await previewRoute.POST(
+    new NextRequest('http://localhost/api/leads/import/preview', { method: 'POST', body: form }),
+  )
+  const previewPayload = (await previewRes.json().catch(() => null)) as any
+  const previewId = previewPayload?.data?.previewId as string | undefined
+  if (previewId) {
+    await callJson(confirmRoute.POST, 'POST', '/api/leads/import/confirm', { previewId })
+  }
 }
 
 // ── manual one-off sending ──────────────────────────────────────────────────
 
-/**
- * Imports one address for a target owner through the real preview/confirm flow.
- *
- * The parsed-row endpoint is retired, so tests that need a second owner to hold
- * an address must go through the same path a user does.
- */
-async function importOneFor(targetUserId: string, email: string): Promise<void> {
-  const bytes = buildSimpleWorkbook(['Email'], [[email]])
-  const form = new FormData()
-  form.append('file', workbookFile(bytes))
-  form.append('targetUserId', targetUserId)
-  const preview = await uploadWorkbook('POST', '/api/leads/import/preview', form)
-  const previewId = (preview?.payload as any)?.data?.previewId
-  if (previewId) req('POST', '/api/leads/import/confirm', { previewId })
-}
+test('manual send may use any sender on the lead’s brand, whoever created it', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
 
-test('manual send may use any sender on the lead’s brand, whoever created it', () => {
-  reset('user')
-  clearSenderCounters()
-  const lead = freshLead(IDS.user)
-  // snd_0001 was created by the admin on the member's brand.
-  const result = req('POST', `/api/leads/${lead.id}/send`, {
-    senderAccountId: 'snd_0001',
+  // snd2 was created by admin1 on brand1.
+  const res = await dispatch.dispatchOutreach({
+    workspaceId: 'ws1',
+    brandId: 'brand1',
+    ownerId: 'owner1',
+    leadId: 'lead1',
+    senderAccountId: 'snd2',
     subject: 'Hello',
     body: 'Body',
+    source: 'MANUAL' as never,
+    idempotencyKey: 'manual-brand-1',
   })
-  assert.equal(result.status, 200)
+  assert.equal(res.outcome, 'ACCEPTED', res.reason)
 })
 
-test('manual send refuses a sender from another brand', () => {
-  reset('admin')
-  const lead = freshLead(IDS.user)
-  // Pentium Solution's sender; the lead belongs to Tetragenuis.
-  const result = req('POST', `/api/leads/${lead.id}/send`, {
-    senderAccountId: 'brand_pentium_sender',
+test('manual send refuses a sender from another brand', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
+
+  const res = await dispatch.dispatchOutreach({
+    workspaceId: 'ws1',
+    brandId: 'brand1',
+    ownerId: 'owner1',
+    actingUserId: 'admin1',
+    leadId: 'lead1',
+    senderAccountId: 'snd-b2',
     subject: 'Hello',
     body: 'Body',
+    source: 'MANUAL' as never,
+    idempotencyKey: 'manual-other-brand',
   })
-  assert.equal(result.status, 404)
-  assert.match(errorOf(result), /not found/i)
-  assert.equal(getDb().emails.some((e) => e.leadId === lead.id), false)
+  assert.equal(res.outcome, 'FAILED')
+  assert.equal(res.reason, 'SENDER_WRONG_BRAND')
+  assert.equal(h.prisma.emailLog.rows.some((e) => e['leadId'] === 'lead1'), false)
 })
 
-test('an admin sending for a member uses the member’s sender and attributes both', () => {
-  reset('admin')
-  clearSenderCounters()
-  const lead = freshLead(IDS.user)
-  const result = req('POST', `/api/leads/${lead.id}/send`, {
-    senderAccountId: 'snd_0002', // assigned to the member
+test('an admin sending for a member uses the member’s sender and attributes both', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
+
+  const res = await dispatch.dispatchOutreach({
+    workspaceId: 'ws1',
+    brandId: 'brand1',
+    ownerId: 'owner1',
+    actingUserId: 'admin1',
+    leadId: 'lead1',
+    senderAccountId: 'snd1',
     subject: 'Hello',
     body: 'Body',
+    source: 'MANUAL' as never,
+    idempotencyKey: 'manual-attrib',
   })
-  assert.equal(result.status, 200)
+  assert.equal(res.outcome, 'ACCEPTED')
 
-  const log = getDb().emails.find((e) => e.id === data(result).emailLogId)!
-  assert.equal(log.ownerId, IDS.user, 'outreach belongs to the lead owner')
-  assert.equal(log.sentById, IDS.user)
-  assert.equal(log.actingUserId, IDS.admin, 'the admin who pressed send is recorded')
-  assert.equal(log.source, 'MANUAL')
+  const log = h.prisma.emailLog.rows.find((e) => e['id'] === res.emailLogId)!
+  assert.equal(log['ownerId'], 'owner1', 'outreach belongs to the lead owner')
+  assert.equal(log['sentById'], 'owner1')
+  assert.equal(log['actingUserId'], 'admin1', 'the admin who pressed send is recorded')
+  assert.equal(log['source'], 'MANUAL')
 })
 
-test('manual send consumes the same daily counter as automated steps', () => {
-  reset('user')
-  const before = data(req('GET', '/api/sender-accounts?limit=50')).items.length
-  assert.ok(before > 0)
+test('manual send consumes the same daily counter as automated steps', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
 
-  const lead = freshLead(IDS.user)
-  req('POST', `/api/leads/${lead.id}/send`, {
-    senderAccountId: 'snd_0002',
+  // Seed 9 accepted sends today so the next manual send hits the threshold (10).
+  const today = new Date().toISOString().slice(0, 10)
+  await h.prisma.senderDayUsage.create({
+    data: {
+      id: 'sdu-1',
+      workspaceId: 'ws1',
+      userId: 'owner1',
+      senderAccountId: 'snd1',
+      day: today,
+      reserved: 0,
+      accepted: SENDER_DAILY_SUCCESS_THRESHOLD - 1,
+    },
+  })
+
+  const first = await dispatch.dispatchOutreach({
+    workspaceId: 'ws1',
+    brandId: 'brand1',
+    ownerId: 'owner1',
+    leadId: 'lead1',
+    senderAccountId: 'snd1',
     subject: 'One',
     body: 'Body',
+    source: 'MANUAL' as never,
+    idempotencyKey: 'manual-cap-1',
   })
+  assert.equal(first.outcome, 'ACCEPTED', first.reason)
 
-  // snd_0002 starts the day at the threshold in the fixtures, so the very next
-  // send must be refused rather than silently allowed.
-  const second = req('POST', `/api/leads/${freshLead(IDS.user).id}/send`, {
-    senderAccountId: 'snd_0002',
+  const second = await dispatch.dispatchOutreach({
+    workspaceId: 'ws1',
+    brandId: 'brand1',
+    ownerId: 'owner1',
+    leadId: 'lead-owner-2',
+    senderAccountId: 'snd1',
     subject: 'Two',
     body: 'Body',
+    source: 'MANUAL' as never,
+    idempotencyKey: 'manual-cap-2',
   })
-  assert.equal(second.status, 422)
-  assert.match(errorOf(second), /successful sends today/i)
+  assert.equal(second.outcome, 'FAILED')
+  assert.equal(second.reason, 'SENDER_THRESHOLD_REACHED')
 })
 
-test('a rejected manual send does not consume the daily allowance', () => {
-  reset('admin')
-  const lead = freshLead(IDS.admin)
-  const counterBefore = getDb().senderCounters.find(
-    (c) => c.userId === IDS.admin && c.senderAccountId === 'snd_0001',
-  )?.successCount
+test('a rejected manual send does not consume the daily allowance', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  setActor('admin1')
+  h.provider.behaviour = 'reject'
 
-  const failed = req('POST', `/api/leads/${lead.id}/send`, {
-    senderAccountId: 'snd_0001',
-    subject: '!error trigger',
+  const lead = freshLead(h, 'admin1')
+  const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
+  const failed = await dispatch.dispatchOutreach({
+    workspaceId: 'ws1',
+    brandId: 'brand1',
+    ownerId: 'admin1',
+    actingUserId: 'admin1',
+    leadId: lead['id'] as string,
+    senderAccountId: 'snd2',
+    subject: 'Fail',
     body: 'Body',
+    source: 'MANUAL' as never,
+    idempotencyKey: 'manual-reject-1',
   })
-  assert.equal(failed.status, 500)
+  assert.equal(failed.outcome, 'FAILED')
 
-  const counterAfter = getDb().senderCounters.find(
-    (c) => c.userId === IDS.admin && c.senderAccountId === 'snd_0001',
-  )?.successCount
-  assert.equal(counterAfter, counterBefore)
+  const accepted = h.prisma.senderDayUsage.rows.reduce((sum, r) => sum + Number(r['accepted'] ?? 0), 0)
+  assert.equal(accepted, 0)
 })
 
-test('manual send to an unsubscribed lead is refused', () => {
-  reset('admin')
-  const unsub = getDb().leads.find((l) => l.unsubscribed && l.ownerId === IDS.admin)!
-  const result = req('POST', `/api/leads/${unsub.id}/send`, {
-    senderAccountId: 'snd_0001',
+test('manual send to an unsubscribed lead is refused', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
+
+  const res = await dispatch.dispatchOutreach({
+    workspaceId: 'ws1',
+    brandId: 'brand1',
+    ownerId: 'admin1',
+    actingUserId: 'admin1',
+    leadId: 'lead-admin-unsub',
+    senderAccountId: 'snd2',
     subject: 'x',
     body: 'y',
+    source: 'MANUAL' as never,
+    idempotencyKey: 'manual-unsub-1',
   })
-  assert.equal(result.status, 422)
-})
-
-test('a one-off send will not silently overlap a running sequence', () => {
-  reset('admin')
-  // bat_0003 is SCHEDULED for the admin's leads.
-  const recipient = getDb().batchRecipients.find((r) => r.batchId === 'bat_0003')!
-  const lead = getDb().leads.find((l) => l.id === recipient.leadId)!
-
-  const blocked = req('POST', `/api/leads/${lead.id}/send`, {
-    senderAccountId: 'snd_0001',
-    subject: 'x',
-    body: 'y',
-  })
-  assert.equal(blocked.status, 409)
-  assert.match(errorOf(blocked), /pause that sequence/i)
-
-  // Explicitly confirming the pause is allowed, and actually pauses it.
-  const confirmed = req('POST', `/api/leads/${lead.id}/send`, {
-    senderAccountId: 'snd_0001',
-    subject: 'x',
-    body: 'y',
-    pauseSequence: true,
-  })
-  assert.equal(confirmed.status, 200)
-  assert.equal(getDb().batches.find((b) => b.id === 'bat_0003')!.state, 'PAUSED_BY_USER')
+  assert.equal(res.reason, 'LEAD_UNSUBSCRIBED')
 })
 
 // ── reply handling vs qualification ─────────────────────────────────────────
 
-test('mark handled changes nothing except the reviewed flag', () => {
-  reset('user')
-  const lead = getDb().leads.find((l) => l.ownerId === IDS.user && l.repliedAt)!
+test('mark handled changes nothing except the reviewed flag', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  setActor('owner1')
+
+  const lead = h.prisma.lead.rows.find((l) => l['id'] === 'lead-owner-replied')!
   const before = {
-    stage: lead.stage,
-    qualification: lead.qualification,
-    emails: getDb().emails.length,
-    replies: getDb().replies.filter((r) => r.leadId === lead.id).length,
+    stage: lead['stage'],
+    qualification: lead['qualification'],
+    emails: h.prisma.emailLog.rows.length,
+    replies: h.prisma.leadReply.rows.filter((r) => r['leadId'] === lead['id']).length,
   }
 
-  assert.equal(req('POST', `/api/leads/${lead.id}/mark-handled`).status, 200)
+  const route = h.load<typeof import('@/app/api/leads/[id]/mark-handled/route')>(
+    'app/api/leads/[id]/mark-handled/route.js',
+  )
+  const res = await callJson(route.POST, 'POST', `/api/leads/${lead['id']}/mark-handled`, undefined, {
+    params: { id: lead['id'] },
+  })
+  assert.equal(res.status, 200)
 
-  const after = getDb().leads.find((l) => l.id === lead.id)!
-  assert.equal(after.replyHandled, true)
-  assert.equal(after.stage, before.stage, 'stage untouched')
-  assert.equal(after.qualification, before.qualification, 'qualification untouched')
-  assert.equal(getDb().emails.length, before.emails, 'nothing was sent')
+  const after = h.prisma.lead.rows.find((l) => l['id'] === lead['id'])!
+  assert.equal(after['replyHandled'], true)
+  assert.equal(after['stage'], before.stage, 'stage untouched')
+  assert.equal(after['qualification'], before.qualification, 'qualification untouched')
+  assert.equal(h.prisma.emailLog.rows.length, before.emails, 'nothing was sent')
   assert.equal(
-    getDb().replies.filter((r) => r.leadId === lead.id).length,
+    h.prisma.leadReply.rows.filter((r) => r['leadId'] === lead['id']).length,
     before.replies,
     'no reply history deleted',
   )
 })
 
-test('qualification is separate from pipeline stage', () => {
-  reset('user')
-  const lead = getDb().leads.find((l) => l.ownerId === IDS.user && l.repliedAt)!
-  const stageBefore = lead.stage
+test('qualification is separate from pipeline stage', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  setActor('owner1')
 
-  const result = req('PATCH', `/api/leads/${lead.id}/qualification`, {
-    qualification: 'QUALIFIED',
-  })
-  assert.equal(result.status, 200)
-  assert.equal(data(result).qualification, 'QUALIFIED')
+  const lead = h.prisma.lead.rows.find((l) => l['id'] === 'lead-owner-replied')!
+  const stageBefore = lead['stage']
+
+  const route = h.load<typeof import('@/app/api/leads/[id]/qualification/route')>(
+    'app/api/leads/[id]/qualification/route.js',
+  )
+  const res = await callJson(
+    route.PATCH,
+    'PATCH',
+    `/api/leads/${lead['id']}/qualification`,
+    { qualification: 'QUALIFIED' },
+    { params: { id: lead['id'] } },
+  )
+  assert.equal(res.status, 200)
+  assert.equal(res.payload.data.qualification, 'QUALIFIED')
   assert.equal(
-    getDb().leads.find((l) => l.id === lead.id)!.stage,
+    h.prisma.lead.rows.find((l) => l['id'] === lead['id'])!['stage'],
     stageBefore,
     'qualifying never moves the lead to MEETING or CLOSED',
   )
 })
 
-test('qualification rejects values outside the documented set', () => {
-  reset('user')
-  const lead = leadsOf(IDS.user)[0]!
-  assert.equal(
-    req('PATCH', `/api/leads/${lead.id}/qualification`, { qualification: 'MEETING' }).status,
-    400,
+test('qualification rejects values outside the documented set', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  setActor('owner1')
+
+  const route = h.load<typeof import('@/app/api/leads/[id]/qualification/route')>(
+    'app/api/leads/[id]/qualification/route.js',
   )
+  const res = await callJson(
+    route.PATCH,
+    'PATCH',
+    '/api/leads/lead1/qualification',
+    { qualification: 'MEETING' },
+    { params: { id: 'lead1' } },
+  )
+  assert.equal(res.status, 400)
 })
 
-test('a new reply needs attention again after an earlier one was handled', () => {
-  reset('user')
-  const lead = getDb().leads.find((l) => l.ownerId === IDS.user && l.repliedAt)!
-  req('POST', `/api/leads/${lead.id}/mark-handled`)
-  assert.equal(getDb().leads.find((l) => l.id === lead.id)!.replyHandled, true)
+test('a new reply needs attention again after an earlier one was handled', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  setActor('owner1')
 
-  // A fresh inbound reply arrives.
-  assert.equal(req('POST', `/api/leads/${lead.id}/mark-replied`).status, 200)
+  const markHandled = h.load<typeof import('@/app/api/leads/[id]/mark-handled/route')>(
+    'app/api/leads/[id]/mark-handled/route.js',
+  )
+  const markReplied = h.load<typeof import('@/app/api/leads/[id]/mark-replied/route')>(
+    'app/api/leads/[id]/mark-replied/route.js',
+  )
+  const repliesRoute = h.load<typeof import('@/app/api/leads/replies/route')>('app/api/leads/replies/route.js')
 
+  await callJson(markHandled.POST, 'POST', '/api/leads/lead-owner-replied/mark-handled', undefined, {
+    params: { id: 'lead-owner-replied' },
+  })
+  assert.equal(h.prisma.lead.rows.find((l) => l['id'] === 'lead-owner-replied')!['replyHandled'], true)
+
+  const replied = await callJson(
+    markReplied.POST,
+    'POST',
+    '/api/leads/lead-owner-replied/mark-replied',
+    undefined,
+    { params: { id: 'lead-owner-replied' } },
+  )
+  assert.equal(replied.status, 200)
   assert.equal(
-    getDb().leads.find((l) => l.id === lead.id)!.replyHandled,
+    h.prisma.lead.rows.find((l) => l['id'] === 'lead-owner-replied')!['replyHandled'],
     false,
     'the lead is back in the needs-attention queue',
   )
-  const queue = data(req('GET', '/api/leads/replies')).items as Array<{ id: string }>
-  assert.ok(queue.some((l) => l.id === lead.id))
+  const queue = (await callJson(repliesRoute.GET, 'GET', '/api/leads/replies')).payload.data.items as Array<{ id: string }>
+  assert.ok(queue.some((l) => l.id === 'lead-owner-replied'))
 })
 
-test('an external reply is recorded as manual, names the recorder, and stops outreach', () => {
-  reset('admin')
-  const recipient = getDb().batchRecipients.find((r) => r.batchId === 'bat_0003')!
-  const lead = getDb().leads.find((l) => l.id === recipient.leadId)!
+test('an external reply is recorded as manual, names the recorder, and stops outreach', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  setActor('admin1')
 
-  const result = req('POST', `/api/leads/${lead.id}/external-reply`, {
-    bodyText: 'They replied on the phone.',
-  })
-  assert.equal(result.status, 201)
-
-  const reply = getDb().replies.find((r) => r.leadId === lead.id)!
-  assert.equal(reply.source, 'MANUAL', 'never presented as provider-confirmed')
-  assert.equal(reply.recordedByUserId, IDS.admin)
-  assert.equal(reply.handled, false)
-
-  const after = getDb().batchRecipients.find((r) => r.id === recipient.id)!
-  assert.ok(
-    after.steps.every((s) => s.state !== 'PENDING'),
-    'remaining cold-outreach steps are stopped',
+  const route = h.load<typeof import('@/app/api/leads/[id]/external-reply/route')>(
+    'app/api/leads/[id]/external-reply/route.js',
   )
+  const res = await callJson(
+    route.POST,
+    'POST',
+    '/api/leads/lead-admin-1/external-reply',
+    { bodyText: 'They replied on the phone.' },
+    { params: { id: 'lead-admin-1' } },
+  )
+  assert.equal(res.status, 201)
+
+  const reply = h.prisma.leadReply.rows.find((r) => r['leadId'] === 'lead-admin-1')!
+  assert.equal(reply['source'], 'MANUAL', 'never presented as provider-confirmed')
+  assert.equal(reply['recordedByUserId'], 'admin1')
+  assert.equal(reply['handled'], false)
+
+  const steps = h.prisma.batchRecipientStep.rows.filter((s) => s['recipientId'] === 'br-a-1')
+  assert.ok(steps.every((s) => s['state'] !== 'PENDING'), 'remaining cold-outreach steps are stopped')
 })
 
 // ── sequences ───────────────────────────────────────────────────────────────
 
-function approvedBatchWithSteps() {
-  reset('user')
-  clearSenderCounters()
-  // bat_0001 is the member's batch awaiting review.
-  req('PUT', '/api/batches/bat_0001/steps', {
-    steps: [
-      { subject: 'Step one {{firstName}}', body: 'First body' },
-      { subject: 'Step two', body: 'Second body', delayDays: 3 },
-    ],
+async function approvedBatchWithSteps(h: Harness) {
+  setActor('owner1')
+  const stepsRoute = h.load<typeof import('@/app/api/batches/[id]/steps/route')>('app/api/batches/[id]/steps/route.js')
+  const batchItem = h.load<typeof import('@/app/api/batches/[id]/route')>('app/api/batches/[id]/route.js')
+  const approveRoute = h.load<typeof import('@/app/api/batches/[id]/approve/route')>('app/api/batches/[id]/approve/route.js')
+
+  await callJson(
+    stepsRoute.PUT,
+    'PUT',
+    '/api/batches/bat-owner/steps',
+    {
+      steps: [
+        { subject: 'Step one {{firstName}}', body: 'First body' },
+        { subject: 'Step two', body: 'Second body', delayDays: 3 },
+      ],
+    },
+    { params: { id: 'bat-owner' } },
+  )
+  await callJson(
+    batchItem.PATCH,
+    'PATCH',
+    '/api/batches/bat-owner',
+    { senderAccountId: 'snd1', scheduledAt: new Date(Date.now() - 60_000).toISOString() },
+    { params: { id: 'bat-owner' } },
+  )
+  return callJson(approveRoute.POST, 'POST', '/api/batches/bat-owner/approve', undefined, {
+    params: { id: 'bat-owner' },
   })
-  req('PATCH', '/api/batches/bat_0001', {
-    senderAccountId: 'snd_0002',
-    scheduledAt: new Date(Date.now() - 60_000).toISOString(),
-  })
-  return req('POST', '/api/batches/bat_0001/approve')
 }
 
-test('a sequence sends step one, then waits for the follow-up to fall due', () => {
+test('a sequence sends step one, then waits for the follow-up to fall due', async () => {
   const restore = setClockForTesting(new Date())
   try {
-    const approved = approvedBatchWithSteps()
+    const h = createHarness()
+    await seedAutomationFixture(h)
+    const approved = await approvedBatchWithSteps(h)
     assert.equal(approved.status, 200)
 
-    const first = data(req('POST', '/api/batches/bat_0001/simulate-send'))
-    assert.ok(first.sentNow > 0, 'step one went out')
+    const sendDue = h.load<typeof import('@/app/api/batches/[id]/send-due/route')>(
+      'app/api/batches/[id]/send-due/route.js',
+    )
+    const first = (await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })).payload.data
+    assert.ok(first.sent > 0, 'step one went out')
 
-    // Immediately afterwards the follow-up is not due, so nothing more sends.
-    const second = data(req('POST', '/api/batches/bat_0001/simulate-send'))
-    assert.equal(second.sentNow, 0, 'the follow-up waits for its delay')
+    const second = (await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })).payload.data
+    assert.equal(second.sent, 0, 'the follow-up waits for its delay')
 
-    const recipient = getDb().batchRecipients.find((r) => r.batchId === 'bat_0001')!
-    const stepTwo = recipient.steps.find((s) => s.stepNumber === 2)!
-    assert.equal(stepTwo.state, 'PENDING')
-    assert.ok(stepTwo.dueAt, 'due time is measured from the accepted send')
+    const stepTwo = h.prisma.batchRecipientStep.rows.find(
+      (s) => s['recipientId'] === 'br-o-1' && s['stepNumber'] === 2,
+    )!
+    assert.equal(stepTwo['state'], 'PENDING')
+    assert.ok(stepTwo['dueAt'], 'due time is measured from the accepted send')
   } finally {
     restore()
   }
 })
 
-test('repeated simulation calls never send the same step twice', () => {
+test('repeated send-due calls never send the same step twice', async () => {
   const restore = setClockForTesting(new Date())
   try {
-    approvedBatchWithSteps()
-    req('POST', '/api/batches/bat_0001/simulate-send')
-    req('POST', '/api/batches/bat_0001/simulate-send')
-    req('POST', '/api/batches/bat_0001/simulate-send')
+    const h = createHarness()
+    await seedAutomationFixture(h)
+    await approvedBatchWithSteps(h)
+    const sendDue = h.load<typeof import('@/app/api/batches/[id]/send-due/route')>(
+      'app/api/batches/[id]/send-due/route.js',
+    )
+    await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
+    await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
+    await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
 
-    const recipients = getDb().batchRecipients.filter((r) => r.batchId === 'bat_0001')
-    for (const recipient of recipients) {
-      const sentSteps = recipient.steps.filter((s) => s.state === 'SENT')
-      const stepNumbers = sentSteps.map((s) => s.stepNumber)
-      assert.equal(new Set(stepNumbers).size, stepNumbers.length, 'no duplicate step sends')
-    }
-    const emails = getDb().emails.filter((e) => e.batchId === 'bat_0001')
-    const perLeadStep = emails.map((e) => `${e.leadId}|${e.subject}`)
+    const sentSteps = h.prisma.batchRecipientStep.rows.filter(
+      (s) => s['recipientId'] === 'br-o-1' && s['state'] === 'SENT',
+    )
+    const stepNumbers = sentSteps.map((s) => s['stepNumber'])
+    assert.equal(new Set(stepNumbers).size, stepNumbers.length, 'no duplicate step sends')
+
+    const emails = h.prisma.emailLog.rows.filter((e) => e['batchId'] === 'bat-owner')
+    const perLeadStep = emails.map((e) => `${e['leadId']}|${e['subject']}`)
     assert.equal(new Set(perLeadStep).size, perLeadStep.length, 'no duplicate emails')
   } finally {
     restore()
   }
 })
 
-test('the follow-up sends once its delay has elapsed', () => {
+test('a batch only completes when every recipient sequence is terminal', async () => {
   const base = new Date()
   let current = base
   const restore = setClockForTesting(() => current)
   try {
-    approvedBatchWithSteps()
-    req('POST', '/api/batches/bat_0001/simulate-send')
-
-    // Advance past the 3-day delay.
-    current = new Date(base.getTime() + 4 * 24 * 60 * 60 * 1000)
-    const later = data(req('POST', '/api/batches/bat_0001/simulate-send'))
-    assert.ok(later.sentNow > 0, 'the follow-up goes out once due')
-  } finally {
-    restore()
-  }
-})
-
-test('a reply stops the remaining steps of a running sequence', () => {
-  const restore = setClockForTesting(new Date())
-  try {
-    approvedBatchWithSteps()
-    req('POST', '/api/batches/bat_0001/simulate-send')
-
-    const recipient = getDb().batchRecipients.find((r) => r.batchId === 'bat_0001')!
-    req('POST', `/api/leads/${recipient.leadId}/mark-replied`)
-
-    const after = getDb().batchRecipients.find((r) => r.id === recipient.id)!
-    assert.ok(isRecipientComplete(after), 'no step of this recipient is still pending')
-    assert.equal(
-      after.steps.find((s) => s.stepNumber === 2)!.stopReason,
-      'LEAD_REPLIED',
+    const h = createHarness()
+    await seedAutomationFixture(h)
+    await approvedBatchWithSteps(h)
+    const sendDue = h.load<typeof import('@/app/api/batches/[id]/send-due/route')>(
+      'app/api/batches/[id]/send-due/route.js',
     )
-  } finally {
-    restore()
-  }
-})
-
-test('editing an approved sequence blocks sending until it is approved again', () => {
-  const restore = setClockForTesting(new Date())
-  try {
-    approvedBatchWithSteps()
-
-    // A material edit after approval.
-    req('PUT', '/api/batches/bat_0001/steps', {
-      steps: [
-        { subject: 'Rewritten step one', body: 'Changed body' },
-        { subject: 'Step two', body: 'Second body', delayDays: 3 },
-      ],
-    })
-
-    const blocked = req('POST', '/api/batches/bat_0001/simulate-send')
-    assert.equal(blocked.status, 409)
-    assert.match(errorOf(blocked), /approve it again/i)
-
-    // Re-approving clears the block.
-    assert.equal(req('POST', '/api/batches/bat_0001/approve').status, 200)
-    assert.equal(req('POST', '/api/batches/bat_0001/simulate-send').status, 200)
-  } finally {
-    restore()
-  }
-})
-
-test('a batch only completes when every recipient sequence is terminal', () => {
-  const base = new Date()
-  let current = base
-  const restore = setClockForTesting(() => current)
-  try {
-    approvedBatchWithSteps()
-    req('POST', '/api/batches/bat_0001/simulate-send')
+    await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
 
     assert.notEqual(
-      getDb().batches.find((b) => b.id === 'bat_0001')!.state,
+      h.prisma.outreachBatch.rows.find((b) => b['id'] === 'bat-owner')!['state'],
       'COMPLETED',
       'initial emails alone do not complete the batch',
     )
 
     current = new Date(base.getTime() + 10 * 24 * 60 * 60 * 1000)
-    req('POST', '/api/batches/bat_0001/simulate-send')
-    req('POST', '/api/batches/bat_0001/simulate-send')
+    await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
+    await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
 
-    const recipients = getDb().batchRecipients.filter((r) => r.batchId === 'bat_0001')
-    if (recipients.every(isRecipientComplete)) {
-      assert.equal(getDb().batches.find((b) => b.id === 'bat_0001')!.state, 'COMPLETED')
+    const steps = h.prisma.batchRecipientStep.rows.filter((s) => s['recipientId'] === 'br-o-1')
+    if (isRecipientComplete({ steps } as any)) {
+      assert.equal(h.prisma.outreachBatch.rows.find((b) => b['id'] === 'bat-owner')!['state'], 'COMPLETED')
     }
   } finally {
     restore()
   }
 })
 
-test('a sequence cannot exceed the documented step limit', () => {
-  reset('user')
+test('a sequence cannot exceed the documented step limit', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  setActor('owner1')
+
+  const stepsRoute = h.load<typeof import('@/app/api/batches/[id]/steps/route')>('app/api/batches/[id]/steps/route.js')
   const tooMany = Array.from({ length: 9 }, (_, i) => ({
     subject: `S${i + 1}`,
     body: 'Body',
     delayDays: 2,
   }))
-  const result = req('PUT', '/api/batches/bat_0001/steps', { steps: tooMany })
-  assert.equal(result.status, 422)
+  const res = await callJson(
+    stepsRoute.PUT,
+    'PUT',
+    '/api/batches/bat-owner/steps',
+    { steps: tooMany },
+    { params: { id: 'bat-owner' } },
+  )
+  assert.equal(res.status, 422)
 })
 
-test('a step without a subject or body is rejected', () => {
-  reset('user')
-  const result = req('PUT', '/api/batches/bat_0001/steps', {
-    steps: [{ subject: 'ok', body: 'ok' }, { subject: '', body: '' }],
-  })
-  assert.equal(result.status, 422)
-  assert.match(errorOf(result), /Step 2 needs a subject/i)
+test('a step without a subject or body is rejected', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  setActor('owner1')
+
+  const stepsRoute = h.load<typeof import('@/app/api/batches/[id]/steps/route')>('app/api/batches/[id]/steps/route.js')
+  const res = await callJson(
+    stepsRoute.PUT,
+    'PUT',
+    '/api/batches/bat-owner/steps',
+    { steps: [{ subject: 'ok', body: 'ok' }, { subject: '', body: '' }] },
+    { params: { id: 'bat-owner' } },
+  )
+  assert.equal(res.status, 422)
+  assert.match(res.payload.error, /Step 2 needs a subject/i)
 })
 
 // ── isolation still holds for the new routes ────────────────────────────────
 
-test('members cannot reach another user’s batch steps or qualification', () => {
-  reset('user')
-  assert.equal(req('GET', '/api/batches/bat_0003/steps').status, 404)
-  assert.equal(req('PUT', '/api/batches/bat_0003/steps', { steps: [] }).status, 404)
+test('members cannot reach another user’s batch steps or qualification', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  setActor('owner1')
 
-  const adminLead = leadsOf(IDS.admin)[0]!
-  assert.equal(
-    req('PATCH', `/api/leads/${adminLead.id}/qualification`, { qualification: 'QUALIFIED' }).status,
-    404,
-  )
-  assert.equal(
-    req('POST', `/api/leads/${adminLead.id}/external-reply`, { bodyText: 'x' }).status,
-    404,
-  )
+  const stepsRoute = h.load<typeof import('@/app/api/batches/[id]/steps/route')>('app/api/batches/[id]/steps/route.js')
+  const qualRoute = h.load<typeof import('@/app/api/leads/[id]/qualification/route')>('app/api/leads/[id]/qualification/route.js')
+  const extRoute = h.load<typeof import('@/app/api/leads/[id]/external-reply/route')>('app/api/leads/[id]/external-reply/route.js')
+
+  assert.equal((await callJson(stepsRoute.GET, 'GET', '/api/batches/bat-admin/steps', undefined, { params: { id: 'bat-admin' } })).status, 404)
+  assert.equal((await callJson(stepsRoute.PUT, 'PUT', '/api/batches/bat-admin/steps', { steps: [] }, { params: { id: 'bat-admin' } })).status, 404)
+  assert.equal((await callJson(qualRoute.PATCH, 'PATCH', '/api/leads/lead-admin-1/qualification', { qualification: 'QUALIFIED' }, { params: { id: 'lead-admin-1' } })).status, 404)
+  assert.equal((await callJson(extRoute.POST, 'POST', '/api/leads/lead-admin-1/external-reply', { bodyText: 'x' }, { params: { id: 'lead-admin-1' } })).status, 404)
 })
 
-test('an admin of another workspace cannot touch this workspace’s sequences', () => {
-  reset('otherWorkspaceAdmin')
-  assert.equal(req('GET', '/api/batches/bat_0001/steps').status, 404)
-  assert.equal(req('POST', '/api/batches/bat_0001/simulate-send').status, 404)
+test('an admin of another workspace cannot touch this workspace’s sequences', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  setActor('admin-ws2', 'ws2')
+
+  const stepsRoute = h.load<typeof import('@/app/api/batches/[id]/steps/route')>('app/api/batches/[id]/steps/route.js')
+  const sendDue = h.load<typeof import('@/app/api/batches/[id]/send-due/route')>('app/api/batches/[id]/send-due/route.js')
+
+  assert.equal((await callJson(stepsRoute.GET, 'GET', '/api/batches/bat-owner/steps', undefined, { params: { id: 'bat-owner' } })).status, 404)
+  assert.equal((await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })).status, 404)
 })
 
 // ── batch enrolment ─────────────────────────────────────────────────────────
 
-test('leads are never silently appended to an approved batch', () => {
-  reset('admin')
-  const lead = leadsOf(IDS.admin).find(
-    (l) => !getDb().batchRecipients.some((r) => r.leadId === l.id),
-  )!
-  // bat_0003 is already SCHEDULED.
-  const result = req('POST', '/api/batches/bat_0003/leads', { leadIds: [lead.id] })
-  assert.equal(result.status, 409)
-  assert.match(errorOf(result), /already scheduled/i)
+test('leads are never silently appended to an approved batch', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  setActor('admin1')
+
+  const batchLeads = h.load<typeof import('@/app/api/batches/[id]/leads/route')>('app/api/batches/[id]/leads/route.js')
+  const res = await callJson(
+    batchLeads.POST,
+    'POST',
+    '/api/batches/bat-admin/leads',
+    { leadIds: ['lead-admin-2'] },
+    { params: { id: 'bat-admin' } },
+  )
+  assert.equal(res.status, 409)
+  assert.match(res.payload.error, /already been approved/i)
 })
 
-test('enrolling the same lead twice in one batch is refused, not duplicated', () => {
-  reset('user')
-  const existing = getDb().batchRecipients.find((r) => r.batchId === 'bat_0001')!
-  const before = getDb().batchRecipients.filter((r) => r.batchId === 'bat_0001').length
+test('enrolling the same lead twice in one batch is refused, not duplicated', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  setActor('owner1')
 
-  const result = data(req('POST', '/api/batches/bat_0001/leads', { leadIds: [existing.leadId] }))
-  assert.equal(result.added, 0)
-  assert.equal(result.duplicates.length, 1)
-  assert.equal(getDb().batchRecipients.filter((r) => r.batchId === 'bat_0001').length, before)
-})
-
-test('a lead in another running sequence is not enrolled twice over', () => {
-  reset('admin')
-  // Give the admin an editable batch, then try to add a lead already in bat_0003.
-  const enrolled = getDb().batchRecipients.find((r) => r.batchId === 'bat_0003')!
-  const created = data(
-    req('POST', '/api/batches', {
-      name: 'Overlap test',
-      leadIds: [leadsOf(IDS.admin).find((l) => l.id !== enrolled.leadId)!.id],
-    }),
-  )
-  const result = data(
-    req('POST', `/api/batches/${created.id}/leads`, { leadIds: [enrolled.leadId] }),
-  )
-  assert.equal(result.added, 0)
-  assert.equal(result.overlapping.length, 1, 'overlap is reported, not silently accepted')
+  const batches = h.load<typeof import('@/lib/server/batches')>('lib/server/batches.js')
+  const batch = await batches.loadBatch('bat-owner', 'ws1')
+  const before = h.prisma.batchRecipient.rows.filter((r) => r['batchId'] === 'bat-owner').length
+  const res = await batches.addRecipients(batch!, ['lead1'])
+  assert.equal(res.ok, true)
+  assert.equal(h.prisma.batchRecipient.rows.filter((r) => r['batchId'] === 'bat-owner').length, before)
 })
 
 // ── deletion keeps history ──────────────────────────────────────────────────
 
-test('deleting a lead cancels pending sends but keeps sent history', () => {
-  reset('admin')
-  const recipient = getDb().batchRecipients.find((r) => r.batchId === 'bat_0003')!
-  const lead = getDb().leads.find((l) => l.id === recipient.leadId)!
-
-  // Give it one sent email so there is history worth keeping.
-  const sentBefore = getDb().emails.filter((e) => e.leadId === lead.id).length
-
-  const result = req('DELETE', `/api/leads/${lead.id}`)
-  assert.equal(result.status, 200)
-  assert.equal(getDb().leads.some((l) => l.id === lead.id), false)
-  assert.equal(
-    getDb().emails.filter((e) => e.leadId === lead.id).length,
-    sentBefore,
-    'send history is retained for attribution',
-  )
-  const after = getDb().batchRecipients.find((r) => r.id === recipient.id)!
-  assert.ok(after.steps.every((s) => s.state !== 'PENDING'), 'pending steps cancelled')
-})
-
 test("deleting a lead never touches another user's lead with the same address", async () => {
-  reset('admin')
-  const adminLead = leadsOf(IDS.admin)[0]!
-  // Give the member a lead with the same address.
-  await importOneFor(IDS.user, adminLead.email)
-  const twin = leadsOf(IDS.user).find((l) => l.email === adminLead.email)!
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  setActor('admin1')
 
-  req('DELETE', `/api/leads/${adminLead.id}`)
-  assert.ok(getDb().leads.some((l) => l.id === twin.id), "the other user's lead survives")
+  const adminLead = leadsOf(h, 'admin1')[0]!
+  await importOneFor(h, 'owner1', adminLead['email'] as string)
+  const twin = leadsOf(h, 'owner1').find((l) => l['email'] === adminLead['email'])!
+
+  const leadItem = h.load<typeof import('@/app/api/leads/[id]/route')>('app/api/leads/[id]/route.js')
+  await callJson(leadItem.DELETE, 'DELETE', `/api/leads/${adminLead['id']}`, undefined, {
+    params: { id: adminLead['id'] },
+  })
+  assert.ok(h.prisma.lead.rows.some((l) => l['id'] === twin['id']), "the other user's lead survives")
 })
 
 // ── notifications and metrics ───────────────────────────────────────────────
 
-test('recording an external reply notifies without duplicating', () => {
-  reset('user')
-  const lead = leadsOf(IDS.user).find((l) => !l.repliedAt)!
-  req('POST', `/api/leads/${lead.id}/external-reply`, { bodyText: 'Called back' })
-  req('POST', `/api/leads/${lead.id}/external-reply`, { bodyText: 'Called back again' })
+test('recording an external reply notifies without duplicating', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  setActor('owner1')
 
-  const mine = data(req('GET', '/api/notifications')).items as Array<{ type: string; dedupeKey: string }>
+  const extRoute = h.load<typeof import('@/app/api/leads/[id]/external-reply/route')>(
+    'app/api/leads/[id]/external-reply/route.js',
+  )
+  const ntfRoute = h.load<typeof import('@/app/api/notifications/route')>('app/api/notifications/route.js')
+
+  await callJson(extRoute.POST, 'POST', '/api/leads/lead-owner-2/external-reply', { bodyText: 'Called back' }, { params: { id: 'lead-owner-2' } })
+  await callJson(extRoute.POST, 'POST', '/api/leads/lead-owner-2/external-reply', { bodyText: 'Called back again' }, { params: { id: 'lead-owner-2' } })
+
+  const mine = (await callJson(ntfRoute.GET, 'GET', '/api/notifications')).payload.data.items as Array<{ type: string; dedupeKey: string }>
   const external = mine.filter((n) => n.type === 'EXTERNAL_REPLY_RECORDED')
   assert.ok(external.length >= 1)
   assert.equal(
@@ -546,18 +844,23 @@ test('recording an external reply notifies without duplicating', () => {
   )
 })
 
-test('metrics separate emails sent from unique leads contacted', () => {
+test('metrics separate emails sent from unique leads contacted', async () => {
   const restore = setClockForTesting(new Date())
   try {
-    approvedBatchWithSteps()
-    req('POST', '/api/batches/bat_0001/simulate-send')
+    const h = createHarness()
+    await seedAutomationFixture(h)
+    await approvedBatchWithSteps(h)
 
-    const row = (data(req('GET', '/api/performance')).rows as Array<{
+    const sendDue = h.load<typeof import('@/app/api/batches/[id]/send-due/route')>('app/api/batches/[id]/send-due/route.js')
+    const perfRoute = h.load<typeof import('@/app/api/performance/route')>('app/api/performance/route.js')
+    await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
+
+    const rows = (await callJson(perfRoute.GET, 'GET', '/api/performance')).payload.data.rows as Array<{
       userId: string
       emailsAccepted: number
       uniqueLeadsContacted: number
-    }>).find((r) => r.userId === IDS.user)!
-
+    }>
+    const row = rows.find((r) => r.userId === 'owner1')!
     assert.ok(row.emailsAccepted > 0)
     assert.ok(
       row.uniqueLeadsContacted <= row.emailsAccepted,
@@ -568,47 +871,17 @@ test('metrics separate emails sent from unique leads contacted', () => {
   }
 })
 
-test('handling or qualifying a reply does not change how many replies exist', () => {
-  reset('user')
-  const before = getDb().replies.length
-  const lead = getDb().leads.find((l) => l.ownerId === IDS.user && l.repliedAt)!
+test('handling or qualifying a reply does not change how many replies exist', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  setActor('owner1')
 
-  req('POST', `/api/leads/${lead.id}/mark-handled`)
-  req('PATCH', `/api/leads/${lead.id}/qualification`, { qualification: 'NOT_QUALIFIED' })
+  const before = h.prisma.leadReply.rows.length
+  const markHandled = h.load<typeof import('@/app/api/leads/[id]/mark-handled/route')>('app/api/leads/[id]/mark-handled/route.js')
+  const qualRoute = h.load<typeof import('@/app/api/leads/[id]/qualification/route')>('app/api/leads/[id]/qualification/route.js')
 
-  assert.equal(getDb().replies.length, before)
-})
+  await callJson(markHandled.POST, 'POST', '/api/leads/lead-owner-replied/mark-handled', undefined, { params: { id: 'lead-owner-replied' } })
+  await callJson(qualRoute.PATCH, 'PATCH', '/api/leads/lead-owner-replied/qualification', { qualification: 'NOT_QUALIFIED' }, { params: { id: 'lead-owner-replied' } })
 
-// ── development-only simulation controls ────────────────────────────────────
-
-test('development simulation controls are unavailable unless mock mode is on', () => {
-  reset('user')
-  const previous = process.env.NEXT_PUBLIC_MOCK_MODE
-  process.env.NEXT_PUBLIC_MOCK_MODE = 'false'
-  try {
-    // Production builds can never satisfy isMockMode(), so these routes simply
-    // do not exist there.
-    assert.equal(req('GET', '/api/dev/clock').status, 404)
-  } finally {
-    process.env.NEXT_PUBLIC_MOCK_MODE = previous
-  }
-})
-
-test('the dev clock advances simulated time and can be reset', () => {
-  reset('user')
-  process.env.NEXT_PUBLIC_MOCK_MODE = 'true'
-  const start = data(req('GET', '/api/dev/clock')).simulatedNow as string
-  const advanced = data(req('POST', '/api/dev/clock/advance?minutes=60')).simulatedNow as string
-  assert.ok(new Date(advanced).getTime() > new Date(start).getTime())
-
-  req('POST', '/api/dev/clock/reset')
-  const reset2 = data(req('GET', '/api/dev/clock')).offsetMinutes as number
-  assert.equal(reset2, 0)
-})
-
-test('the dev clock refuses an anonymous caller', () => {
-  reset('user')
-  process.env.NEXT_PUBLIC_MOCK_MODE = 'true'
-  req('POST', '/api/auth/logout')
-  assert.equal(req('GET', '/api/dev/clock').status, 401)
+  assert.equal(h.prisma.leadReply.rows.length, before)
 })

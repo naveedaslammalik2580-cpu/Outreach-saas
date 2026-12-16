@@ -16,7 +16,6 @@ import {
   createSenderAccount,
   updateSenderAccount,
   deleteSenderAccount,
-  verifySenderAccount,
   type SenderAccount,
 } from '@/lib/client/senderAccounts'
 import { useAuth } from '@/lib/context/auth-context'
@@ -63,9 +62,6 @@ function validateField(name: string, value: string): string {
 }
 
 
-/** Only in mock mode: the simulated verification button is hidden in production. */
-const SHOW_SIMULATED_VERIFY = process.env.NEXT_PUBLIC_MOCK_MODE === 'true'
-
 /** The Senders tab of the Resources page. */
 export function SenderAccountsPanel() {
   const { user, isAdmin } = useAuth()
@@ -76,7 +72,6 @@ export function SenderAccountsPanel() {
   const [form, setForm] = useState<AccountForm>(emptyForm)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
-  const [verifying, setVerifying] = useState<string | null>(null)
   const [updating, setUpdating] = useState<string | null>(null)
   const [confirmState, setConfirmState] = useState<{ open: boolean; id: string | null; loading: boolean }>({
     open: false, id: null, loading: false,
@@ -149,16 +144,6 @@ export function SenderAccountsPanel() {
     void mutate()
   }
 
-  const handleVerify = async (id: string) => {
-    setVerifying(id)
-    const { data: result, error: err } = await verifySenderAccount(id)
-    setVerifying(null)
-    if (err) { toast.error(err); return }
-    if (result?.ok) toast.success(result.message ?? 'Sender verified')
-    else toast.error(result?.message ?? 'Sender verification failed')
-    void mutate()
-  }
-
   const handleConfirmDelete = async () => {
     if (!confirmState.id) return
     setConfirmState((s) => ({ ...s, loading: true }))
@@ -199,18 +184,6 @@ export function SenderAccountsPanel() {
       status: <Badge variant={a.isActive ? 'success' : 'neutral'} label={a.isActive ? 'Active' : 'Inactive'} />,
       actions: isAdmin || a.ownerId === user?.id ? (
         <div className="flex gap-2 justify-end" onClick={(e) => e.stopPropagation()}>
-          {/* A simulated verification is a development aid. The flag is
-              inlined at build time, so production builds do not render it. */}
-          {SHOW_SIMULATED_VERIFY && isAdmin && (
-            <Button
-              variant="ghost"
-              size="sm"
-              loading={verifying === a.id}
-              onClick={() => void handleVerify(a.id)}
-            >
-              Verify (simulated)
-            </Button>
-          )}
           <Button variant="ghost" size="sm" onClick={() => openEdit(a)}>Edit</Button>
           <Button variant="secondary" size="sm" loading={updating === a.id} onClick={() => void handleToggleActive(a)}>
             {a.isActive ? 'Disable' : 'Enable'}

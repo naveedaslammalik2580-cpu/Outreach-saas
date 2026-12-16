@@ -10,8 +10,26 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
+import fs from 'node:fs'
+import path from 'node:path'
+import { NextRequest } from 'next/server'
 import { createHarness, seedBasics } from './helpers/service-harness'
-import { req, reset, getDb, IDS } from './helpers/mock-api'
+
+let actorId = 'owner1'
+
+function installAuth() {
+  const authPath = path.resolve(__dirname, '../../middleware/auth.js')
+  require.cache[authPath] = {
+    id: authPath,
+    filename: authPath,
+    loaded: true,
+    exports: {
+      withAuth:
+        (handler: (req: NextRequest, ctx: { userId: string; workspaceId: string }) => Promise<Response>) =>
+          (req: NextRequest) => handler(req, { userId: actorId, workspaceId: 'ws1' }),
+    },
+  } as NodeJS.Module
+}
 
 /** Signs a token the way the real issuers do, at a chosen version. */
 function issue(
@@ -232,25 +250,64 @@ test('the campaign client wrapper posts to the real approval endpoint', async ()
   assert.equal(seen.method, 'POST')
 })
 
-test('approving in mock mode records review without sending', () => {
-  reset('admin')
-  const before = getDb().emails.length
-  const campaign = getDb().campaigns.find((c) => c.ownerId === IDS.admin)!
+test('approving records review without sending', async () => {
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  actorId = 'admin1'
+  installAuth()
+  await h.prisma.campaign.create({
+    data: {
+      id: 'camp1',
+      workspaceId: 'ws1',
+      brandId: 'brand1',
+      ownerId: 'admin1',
+      name: 'C1',
+      subject: 'Hi',
+      body: 'Body',
+      senderAccountId: 'snd2',
+    },
+  })
+  const route = h.load<typeof import('@/app/api/campaigns/[id]/approve/route')>(
+    'app/api/campaigns/[id]/approve/route.js',
+  )
 
-  const result = req('POST', `/api/campaigns/${campaign.id}/approve`)
+  const res = await route.POST(
+    new NextRequest('http://localhost/api/campaigns/camp1/approve', { method: 'POST' }),
+    { params: { id: 'camp1' } },
+  )
 
-  assert.equal(result.status, 200)
-  assert.ok(getDb().campaigns.find((c) => c.id === campaign.id)!.approvedAt)
-  assert.equal(getDb().emails.length, before, 'approving sends nothing')
+  assert.equal(res.status, 200)
+  const updated = await h.prisma.campaign.findUnique({ where: { id: 'camp1' } })
+  assert.ok(updated?.['approvedAt'])
+  assert.equal(h.provider.calls.length, 0, 'approving sends nothing')
 })
 
-test('a campaign with no sender cannot be approved', () => {
-  reset('admin')
-  const campaign = getDb().campaigns.find((c) => c.ownerId === IDS.admin)!
-  campaign.senderAccountId = undefined
+test('a campaign with no sender cannot be approved', async () => {
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  actorId = 'admin1'
+  installAuth()
+  await h.prisma.campaign.create({
+    data: {
+      id: 'camp1',
+      workspaceId: 'ws1',
+      brandId: 'brand1',
+      ownerId: 'admin1',
+      name: 'C1',
+      subject: 'Hi',
+      body: 'Body',
+      senderAccountId: null,
+    },
+  })
+  const route = h.load<typeof import('@/app/api/campaigns/[id]/approve/route')>(
+    'app/api/campaigns/[id]/approve/route.js',
+  )
 
-  const result = req('POST', `/api/campaigns/${campaign.id}/approve`)
-  assert.equal(result.status, 422)
+  const res = await route.POST(
+    new NextRequest('http://localhost/api/campaigns/camp1/approve', { method: 'POST' }),
+    { params: { id: 'camp1' } },
+  )
+  assert.equal(res.status, 422)
 })
 
 test('an unapproved campaign is blocked from dispatch', async () => {
@@ -288,18 +345,34 @@ test('a campaign edited after approval is blocked until re-approved', async () =
 
 // ── uncertain sends are visible, and only to the right people ───────────────
 
-test('a member cannot list sends awaiting reconciliation', () => {
-  reset('user')
-  const result = req('GET', '/api/emails/uncertain')
-  assert.equal(result.status, 403, 'this is admin-only')
+test('a member cannot list sends awaiting reconciliation', async () => {
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  actorId = 'owner1'
+  installAuth()
+  const route = h.load<typeof import('@/app/api/emails/uncertain/route')>(
+    'app/api/emails/uncertain/route.js',
+  )
+
+  const res = await route.GET(new NextRequest('http://localhost/api/emails/uncertain'))
+  assert.equal(res.status, 403, 'this is admin-only')
 })
 
-test('an admin gets a paginated list scoped to their workspace', () => {
-  reset('admin')
-  const result = req('GET', '/api/emails/uncertain?page=1&limit=20')
-  assert.equal(result.status, 200)
+test('an admin gets a paginated list scoped to their workspace', async () => {
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  actorId = 'admin1'
+  installAuth()
+  const route = h.load<typeof import('@/app/api/emails/uncertain/route')>(
+    'app/api/emails/uncertain/route.js',
+  )
 
-  const payload = (result.payload as { data: { items: unknown[]; pagination: { page: number } } })
+  const res = await route.GET(
+    new NextRequest('http://localhost/api/emails/uncertain?page=1&limit=20'),
+  )
+  assert.equal(res.status, 200)
+
+  const payload = ((await res.json()) as { data: { items: unknown[]; pagination: { page: number } } })
     .data
   assert.ok(Array.isArray(payload.items))
   assert.equal(payload.pagination.page, 1)
@@ -333,13 +406,12 @@ test('an uncertain attempt keeps its reserved capacity and is listed', async () 
 })
 
 test('there is no route that retries or clears an uncertain attempt', () => {
-  reset('admin')
   // A deliberate absence: no endpoint may resolve one of these without evidence.
-  for (const attempt of [
-    ['POST', '/api/emails/uncertain/retry'],
-    ['POST', '/api/emails/uncertain/release'],
-  ] as const) {
-    const result = req(attempt[0], attempt[1])
-    assert.equal(result.status, 404, `${attempt[1]} must not exist`)
+  const repoRoot = path.resolve(__dirname, '../../../..')
+  for (const rel of [
+    'app/api/emails/uncertain/retry/route.ts',
+    'app/api/emails/uncertain/release/route.ts',
+  ]) {
+    assert.equal(fs.existsSync(path.join(repoRoot, rel)), false, `${rel} must not exist`)
   }
 })
