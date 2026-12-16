@@ -23,6 +23,7 @@ export async function POST(
       if (user.role === Role.USER && existing.ownerId !== ctx.userId) return forbiddenResponse()
 
       const lead = await unsubscribeLead(params.id)
+      if (!lead) return notFoundResponse('Lead')
       return successResponse(lead)
     } catch {
       return errorResponse('Failed to unsubscribe lead', 500)

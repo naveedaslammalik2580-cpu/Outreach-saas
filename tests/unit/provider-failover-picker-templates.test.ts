@@ -53,7 +53,7 @@ function rig(): Rig {
   }
 }
 
-const message = { to: 'lead@example.invalid', from: 'Me <me@example.invalid>', subject: 's', html: '<p>h</p>', text: 't' }
+const message = { to: 'lead@example.invalid', from: 'Me <me@example.invalid>', subject: 's', html: '<p>h</p>', text: 't', workspaceId: 'ws1' }
 const today = () => new Date().toISOString().slice(0, 10)
 const month = () => new Date().toISOString().slice(0, 7)
 const usage = (h: Harness, provider: string, periodKey: string) =>

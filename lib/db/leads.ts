@@ -1,9 +1,10 @@
 import { principalBrandAccessWithin } from '@/lib/server/brandAccess'
+import { settleBatchCompletion } from '@/lib/server/batches'
 import { prisma } from './client'
 import { normalizeLeadEmail } from '@/lib/server/leadEmail'
 import { createActivity } from './activity'
 import type { CreateLeadInput, UpdateLeadInput } from './types'
-import type { Stage } from '@prisma/client'
+import type { Prisma, Stage } from '@prisma/client'
 
 export async function getLeadById(id: string) {
   try {
@@ -71,7 +72,7 @@ export async function createLead(data: CreateLeadInput) {
   try {
     // Normalization happens here so every caller — API, import, seed — stores
     // the same canonical form the per-owner unique index is built on.
-    return await prisma.$transaction(async tx => {
+    return await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       if (!await principalBrandAccessWithin(tx, data.ownerId, data.workspaceId, data.brandId)) return null
       return tx.lead.create({
       data: { ...data, normalizedEmail: normalizeLeadEmail(data.email) },
@@ -176,16 +177,173 @@ export async function getLeadsByStage(workspaceId: string, stage: Stage, take = 
   }
 }
 
+/**
+ * Unsubscribes an address from the whole workspace, not just one lead row.
+ *
+ * The same address can be a lead of several owners and brands in one
+ * workspace, and the privacy page promises an immediate, permanent,
+ * workspace-scoped stop. So, in one transaction:
+ *
+ *   - an `EmailSuppression` row for (workspace, address) — the record every
+ *     send path checks, so no owner or brand can mail this address again;
+ *   - every matching lead in the workspace flagged `unsubscribed`;
+ *   - pending sequence steps skipped, pending **and claimed** send work
+ *     cancelled (a claimed item whose worker has not reached the send-time
+ *     lead check is stopped here; one already inside the provider call
+ *     cannot be recalled, and the worker's own re-check of the lead and
+ *     suppression list covers everything short of that), standalone
+ *     follow-ups closed, and pending campaign enrolments marked
+ *     UNSUBSCRIBED — the same stop `stopSequencesForLead` performs for a
+ *     reply, applied to every matching lead at once;
+ *   - a LEAD_UNSUBSCRIBED notification for each affected owner and every
+ *     workspace admin, deduped per recipient.
+ *
+ * Idempotent: a repeat call (one-click POST retries, a second click, the
+ * manual button after the link) re-asserts the same state and creates no
+ * duplicate suppression or notification. Returns the lead the caller named,
+ * or null when it does not exist. A database failure throws, so callers
+ * never report an unsubscribe that was not recorded.
+ */
 export async function unsubscribeLead(id: string) {
-  try {
-    return await prisma.lead.update({
-      where: { id },
-      data: { unsubscribed: true, unsubscribedAt: new Date() },
+  const primary = await prisma.lead.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      email: true,
+      normalizedEmail: true,
+      workspaceId: true,
+      brandId: true,
+    },
+  })
+  if (!primary) return null
+
+  const normalizedEmail = primary.normalizedEmail || normalizeLeadEmail(primary.email)
+  const now = new Date()
+
+  const { lead, batchIds } = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    // Workspace-wide suppression. An existing row (bounce, complaint, manual)
+    // already blocks the address, so it is left as the record of why.
+    await tx.emailSuppression.upsert({
+      where: { workspaceId_email: { workspaceId: primary.workspaceId, email: normalizedEmail } },
+      update: {},
+      create: {
+        workspaceId: primary.workspaceId,
+        email: normalizedEmail,
+        reason: 'unsubscribe',
+        sourceBrandId: primary.brandId,
+      },
     })
-  } catch (error) {
-    console.error('[leads:unsubscribeLead]', error)
-    return null
+
+    const matching = await tx.lead.findMany({
+      where: { workspaceId: primary.workspaceId, normalizedEmail },
+      select: { id: true, ownerId: true, brandId: true },
+    })
+    const leadIds = matching.map((lead: { id: string }) => lead.id)
+
+    // Flag every matching lead. The original unsubscribe time is kept on a
+    // repeat call rather than overwritten.
+    await tx.lead.updateMany({
+      where: { id: { in: leadIds }, unsubscribed: false },
+      data: { unsubscribed: true, unsubscribedAt: now },
+    })
+    await tx.lead.updateMany({
+      where: { id: { in: leadIds }, unsubscribed: true, unsubscribedAt: null },
+      data: { unsubscribedAt: now },
+    })
+
+    // Stop everything still queued for these leads. Sent history — steps,
+    // enrolments and work already accepted by a provider — is untouched.
+    const recipients = await tx.batchRecipient.findMany({
+      where: { leadId: { in: leadIds } },
+      select: { id: true, batchId: true },
+    })
+    if (recipients.length > 0) {
+      const recipientIds = recipients.map((recipient: { id: string }) => recipient.id)
+      await tx.batchRecipientStep.updateMany({
+        where: { recipientId: { in: recipientIds }, state: 'PENDING' },
+        data: { state: 'SKIPPED', stopReason: 'LEAD_UNSUBSCRIBED' },
+      })
+      await tx.batchRecipient.updateMany({
+        where: { id: { in: recipientIds } },
+        data: { stopReason: 'LEAD_UNSUBSCRIBED' },
+      })
+    }
+    await tx.sendWorkItem.updateMany({
+      where: {
+        workspaceId: primary.workspaceId,
+        leadId: { in: leadIds },
+        state: { in: ['PENDING', 'CLAIMED'] },
+      },
+      data: {
+        state: 'CANCELLED',
+        lastError: 'LEAD_UNSUBSCRIBED',
+        claimedBy: null,
+        leaseExpiresAt: null,
+      },
+    })
+    await tx.followUp.updateMany({
+      where: { leadId: { in: leadIds }, done: false },
+      data: { done: true, completedAt: now },
+    })
+    await tx.campaignLead.updateMany({
+      where: { leadId: { in: leadIds }, status: 'PENDING' },
+      data: { status: 'UNSUBSCRIBED' },
+    })
+
+    // Notify each affected owner and every admin, once. `skipDuplicates`
+    // against the (userId, dedupeKey) unique key is what makes a repeat
+    // unsubscribe silent instead of a second round of notifications, and it
+    // keeps the writes inside this transaction — a plain create that hit
+    // the unique key would abort the whole stop.
+    const admins = await tx.user.findMany({
+      where: { workspaceId: primary.workspaceId, role: 'ADMIN' },
+      select: { id: true },
+    })
+    const recipientsByUser = new Map<string, { brandId: string | null; href: string }>()
+    for (const lead of matching) {
+      if (!recipientsByUser.has(lead.ownerId)) {
+        recipientsByUser.set(lead.ownerId, { brandId: lead.brandId, href: `/leads/${lead.id}` })
+      }
+    }
+    for (const admin of admins) {
+      if (!recipientsByUser.has(admin.id)) {
+        recipientsByUser.set(admin.id, { brandId: null, href: `/leads/${primary.id}` })
+      }
+    }
+    await tx.notification.createMany({
+      data: [...recipientsByUser.entries()].map(([userId, target]) => ({
+        workspaceId: primary.workspaceId,
+        brandId: target.brandId,
+        userId,
+        type: 'LEAD_UNSUBSCRIBED',
+        severity: 'WARNING',
+        title: 'Lead unsubscribed',
+        message:
+          `${normalizedEmail} unsubscribed. The address is suppressed for the whole ` +
+          'workspace and pending sequences, follow-ups and campaign sends to it have been stopped.',
+        href: target.href,
+        dedupeKey: `unsubscribed:${primary.workspaceId}:${normalizedEmail}`,
+      })),
+      skipDuplicates: true,
+    })
+
+    const lead = await tx.lead.findUnique({ where: { id: primary.id } })
+    return { lead, batchIds: [...new Set(recipients.map((recipient: { batchId: string }) => recipient.batchId))] }
+  })
+
+  // A batch whose last pending steps were just skipped is finished. This is
+  // outside the transaction because it raises its own completion
+  // notification; if it fails, the stop above still stands and a repeat
+  // unsubscribe re-runs it.
+  for (const batchId of batchIds) {
+    try {
+      await settleBatchCompletion(batchId)
+    } catch (error) {
+      console.error('[leads:unsubscribeLead] batch completion check failed', error)
+    }
   }
+
+  return lead
 }
 
 /**

@@ -14,8 +14,13 @@ export type Provider = 'brevo' | 'resend' | 'gmail'
 export interface SendEmailInput extends ProviderSendOptions {
   /** Override automatic provider selection for this send only */
   forceProvider?: Provider | 'auto'
-  /** workspaceId is required for suppression checks (added in Phase 2) */
-  workspaceId?: string
+  /**
+   * The workspace this outreach belongs to. Required: suppression is
+   * workspace-scoped, so a send without it cannot be checked and is refused
+   * rather than sent unchecked. Account/transactional email does not use
+   * this entry point (see lib/email/transactional.ts).
+   */
+  workspaceId: string
   /**
    * The sender identity for this send. When it has a CONNECTED Gmail mailbox,
    * the message goes through that mailbox alone — no Brevo/Resend fallback,
@@ -29,7 +34,12 @@ export interface SendEmailOutput {
   provider?: Provider
   providerMessageId?: string
   error?: string
-  /** 'invalid_recipient' | 'suppressed' | 'quota_exhausted' | undefined */
+  /**
+   * Human-readable detail for a refusal, except 'quota_exhausted', which is
+   * the machine-readable reason callers branch on. The matching code for the
+   * other refusals ('invalid_recipient', 'suppressed',
+   * 'suppression_check_failed', 'missing_workspace_context') is in `error`.
+   */
   reason?: string
   /**
    * The provider call ended without a definite answer, so the message may have
@@ -165,24 +175,38 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
   }
 
   // ── 2. Suppression check (does not count against usage) ──────────────────
-  if (workspaceId) {
-    const recipientLower = opts.to.toLowerCase()
-    try {
-      const suppressed = await prisma.emailSuppression.findUnique({
-        where: { workspaceId_email: { workspaceId, email: recipientLower } },
-        select: { reason: true },
-      })
-      if (suppressed) {
-        console.info('[sendEmail] suppressed recipient:', recipientLower, suppressed.reason)
-        return {
-          success: false,
-          error: 'suppressed',
-          reason: `Address is suppressed (${suppressed.reason})`,
-        }
+  // Fail closed. Suppression is the record that a person asked not to be
+  // mailed (or bounced/complained); if it cannot be checked — no workspace
+  // context, or the database read fails — the message is not sent. The
+  // caller records the failure, and a later retry re-checks from scratch.
+  if (!workspaceId?.trim()) {
+    console.error('[sendEmail] outreach send without workspaceId refused:', opts.to)
+    return {
+      success: false,
+      error: 'missing_workspace_context',
+      reason: 'Outreach sends require a workspace so suppression can be checked; the message was not sent.',
+    }
+  }
+  const recipientNormalised = opts.to.trim().toLowerCase()
+  try {
+    const suppressed = await prisma.emailSuppression.findUnique({
+      where: { workspaceId_email: { workspaceId, email: recipientNormalised } },
+      select: { reason: true },
+    })
+    if (suppressed) {
+      console.info('[sendEmail] suppressed recipient:', recipientNormalised, suppressed.reason)
+      return {
+        success: false,
+        error: 'suppressed',
+        reason: `Address is suppressed (${suppressed.reason})`,
       }
-    } catch (err) {
-      // DB error checking suppression — fail open so a DB hiccup doesn't block sends
-      console.error('[sendEmail] suppression check failed:', err)
+    }
+  } catch (err) {
+    console.error('[sendEmail] suppression check failed; not sending:', err)
+    return {
+      success: false,
+      error: 'suppression_check_failed',
+      reason: 'Suppression could not be verified, so the message was not sent.',
     }
   }
 
@@ -192,7 +216,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
   // an ambiguous one is uncertain — neither is resent through Brevo/Resend.
   if (senderAccountId) {
     const connection = await prisma.mailboxConnection.findFirst({
-      where: { senderAccountId, ...(workspaceId ? { workspaceId } : {}) },
+      where: { senderAccountId, workspaceId },
       select: { id: true, status: true },
     }).catch(() => null)
     if (connection && connection.status === 'CONNECTED') {

@@ -3,7 +3,9 @@
  * Usage:
  *   npx ts-node --compiler-options '{"module":"CommonJS"}' scripts/manual/test-send.ts
  *
- * Required env vars: BREVO_API_KEY and/or RESEND_API_KEY, NEXT_PUBLIC_APP_URL
+ * Required env vars: BREVO_API_KEY and/or RESEND_API_KEY, NEXT_PUBLIC_APP_URL,
+ * TEST_WORKSPACE_ID (the workspace whose suppression list the test send is
+ * checked against — outreach sends are refused without a workspace)
  * Optional: BREVO_DAILY_LIMIT, RESEND_MONTHLY_LIMIT
  *
  * Edit TO, FROM_EMAIL, FROM_NAME below before running.
@@ -31,6 +33,10 @@ async function main() {
   console.log('  RESEND_API_KEY :', process.env.RESEND_API_KEY ? '✅ set' : '❌ missing')
   console.log('  BREVO_DAILY_LIMIT   :', process.env.BREVO_DAILY_LIMIT ?? '300 (default)')
   console.log('  RESEND_MONTHLY_LIMIT:', process.env.RESEND_MONTHLY_LIMIT ?? '3000 (default)')
+  const workspaceId = process.env.TEST_WORKSPACE_ID?.trim()
+  if (!workspaceId) {
+    throw new Error('TEST_WORKSPACE_ID is not set; outreach sends require a workspace for the suppression check')
+  }
   console.log()
 
   // Test 1 — auto routing
@@ -42,6 +48,7 @@ async function main() {
     html: '<p>Auto-routing test from Outreach. If you see this, at least one provider is working.</p>',
     text: 'Auto-routing test from Outreach. If you see this, at least one provider is working.',
     forceProvider: 'auto',
+    workspaceId,
   })
   console.log('  result:', autoResult)
   console.log()
@@ -55,6 +62,7 @@ async function main() {
     html: '<p>Brevo forced-provider test.</p>',
     text: 'Brevo forced-provider test.',
     forceProvider: 'brevo',
+    workspaceId,
   })
   console.log('  result:', brevoResult)
   console.log()
@@ -68,6 +76,7 @@ async function main() {
     html: '<p>Resend forced-provider test.</p>',
     text: 'Resend forced-provider test.',
     forceProvider: 'resend',
+    workspaceId,
   })
   console.log('  result:', resendResult)
   console.log()

@@ -391,6 +391,7 @@ export interface FakePrisma {
   refreshToken: FakeModel
   followUp: FakeModel
   campaign: FakeModel
+  campaignLead: FakeModel
   emailTemplate: FakeModel
   emailSignature: FakeModel
   signatureAsset: FakeModel
@@ -474,6 +475,7 @@ export function createFakePrisma(): FakePrisma {
     refreshToken: new FakeModel('refreshToken', { unique: [['token']] }),
     followUp: new FakeModel('followUp'),
     campaign: new FakeModel('campaign'),
+    campaignLead: new FakeModel('campaignLead', { unique: [['campaignId', 'leadId']], defaults: { status: 'PENDING' } }),
     emailTemplate: new FakeModel('emailTemplate', { defaults: { signatureMode: 'NONE', signatureId: null } }),
     emailSignature: new FakeModel('emailSignature', { unique: [['bannerToken']], defaults: { renderVersion: 0, hotspots: null, layoutManifest: null, youtubeUrl: null } }),
     signatureAsset: new FakeModel('signatureAsset', { unique: [['token'], ['signatureId', 'version', 'pieceIndex']] }),

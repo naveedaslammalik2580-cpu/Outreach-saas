@@ -22,7 +22,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       return NextResponse.redirect(new URL('/unsubscribed?error=not-found', appUrl))
     }
 
-    await unsubscribeLead(emailLog.leadId)
+    const lead = await unsubscribeLead(emailLog.leadId)
+    if (!lead) {
+      return NextResponse.redirect(new URL('/unsubscribed?error=not-found', appUrl))
+    }
 
     return NextResponse.redirect(new URL('/unsubscribed', appUrl))
   } catch {
@@ -55,7 +58,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     })
     if (!emailLog) return new NextResponse(null, { status: 404 })
 
-    await unsubscribeLead(emailLog.leadId)
+    const lead = await unsubscribeLead(emailLog.leadId)
+    if (!lead) return new NextResponse(null, { status: 404 })
     return new NextResponse(null, { status: 200 })
   } catch {
     // A 5xx tells the provider to try again, which is right: the reader asked
