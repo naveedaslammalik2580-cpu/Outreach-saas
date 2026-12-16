@@ -130,16 +130,18 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       sv: owner.sessionVersion,
     })
 
-    // The relative form is returned in the response body, so the flow stays
-    // usable when delivery is off; the absolute one goes in the email.
-    const verifyUrl = `/verify-email?token=${owner.verifyToken}`
-    const fullVerifyUrl = appBaseUrl() + verifyUrl
+    // The verification link goes ONLY to the mailbox being verified. It must
+    // never appear in this response: returning it would let anyone register
+    // (and "verify") an address they do not own, which is the whole thing
+    // email verification exists to prevent. No dev-mode exception either —
+    // a flag that can leak the token is a flag that will leak it in prod.
+    const fullVerifyUrl = `${appBaseUrl()}/verify-email?token=${owner.verifyToken}`
 
     // Delivery is a side effect, not part of the account. It runs after the
     // commit and its failure — including delivery being switched off by the Phase
-    // 0 control — must never turn a completed registration into an error. The
-    // verify link is returned in the body regardless, which is what keeps the
-    // flow usable while delivery is disabled.
+    // 0 control — must never turn a completed registration into an error. If
+    // delivery is off the account simply stays unverified until mail works;
+    // the token is not handed to the registrant as a workaround.
     try {
       const verified = await sendVerificationEmail({ to: owner.email, verifyUrl: fullVerifyUrl, name: owner.name })
       if (!verified) console.error('[auth:register] verification email was NOT delivered; see [transactional:send] above')
@@ -161,7 +163,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           emailVerified: false,
         },
         brandId: owner.brandId,
-        verifyUrl,
       },
       { status: 201 },
     )

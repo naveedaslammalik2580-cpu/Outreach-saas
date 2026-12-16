@@ -1,51 +1,85 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { withAuth } from '@/lib/auth/withAuth'
+import type { AuthContext } from '@/lib/auth/withAuth'
+import { resolveActor } from '@/lib/server/authz'
 import { appBaseUrl } from '@/lib/config/appUrl'
 import { prisma } from '@/lib/db/client'
 import {
+  GMAIL_OAUTH_COOKIE,
+  GMAIL_OAUTH_COOKIE_PATH,
   emailMatchesSender,
   exchangeCodeForTokens,
   fetchGoogleEmail,
   gmailConfig,
   storeGmailConnection,
+  verifyOAuthCookie,
   verifyOAuthState,
 } from '@/lib/email/mailbox/gmail'
 
+/** Every outcome clears the one-time OAuth cookie — success or refusal. */
 function back(status: string): NextResponse {
-  return NextResponse.redirect(`${appBaseUrl()}/resources?mailbox=${encodeURIComponent(status)}`)
+  const response = NextResponse.redirect(
+    `${appBaseUrl()}/resources?mailbox=${encodeURIComponent(status)}`,
+  )
+  response.cookies.set(GMAIL_OAUTH_COOKIE, '', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: 0,
+    path: GMAIL_OAUTH_COOKIE_PATH,
+  })
+  return response
 }
 
 /**
- * Google returns here. Authority is the signed state minted by the
- * authenticated connect route, bound to user + sender; the connected Gmail
- * must be the sender address itself.
+ * Google returns here. The signed state is not authority on its own: the
+ * callback requires (1) an authenticated session belonging to the same user
+ * who started the flow, (2) the one-time nonce cookie set on that browser at
+ * connect time, and (3) the PKCE verifier from that cookie. The connected
+ * Gmail must still be the sender address itself, and only the sender owner
+ * can complete the flow.
  */
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  const params = new URL(request.url).searchParams
-  if (params.get('error')) return back('cancelled')
-  const code = params.get('code')
-  const state = verifyOAuthState(params.get('state'))
-  if (!code || !state) return back('invalid-state')
-  const config = gmailConfig()
-  if (!config) return back('not-configured')
-  try {
-    const sender = await prisma.senderAccount.findFirst({
-      where: { id: state.senderAccountId, ownerId: state.userId },
-      select: { id: true, email: true, ownerId: true, workspaceId: true },
-    })
-    if (!sender) return back('sender-not-found')
-    const tokens = await exchangeCodeForTokens(config, code)
-    if (!tokens.refreshToken) return back('no-refresh-token')
-    const connectedEmail = await fetchGoogleEmail(tokens.accessToken)
-    if (!emailMatchesSender(connectedEmail, sender.email)) return back('email-mismatch')
-    await storeGmailConnection({
-      sender,
-      connectedEmail,
-      refreshToken: tokens.refreshToken,
-      scope: tokens.scope,
-    })
-    return back('connected')
-  } catch (error) {
-    console.error('[mailbox:gmail:callback]', error)
-    return back('failed')
-  }
+  return withAuth(async (req, ctx: AuthContext) => {
+    const params = new URL(req.url).searchParams
+    if (params.get('error')) return back('cancelled')
+    const code = params.get('code')
+    const state = verifyOAuthState(params.get('state'))
+    if (!code || !state) return back('invalid-state')
+    // Session binding: whoever is logged in in this browser must be the user
+    // who started the connect. A consent tricked out of the mailbox owner in
+    // their own browser (logged in as themselves, or not at all) fails here.
+    if (ctx.userId !== state.userId) return back('session-mismatch')
+    const cookie = verifyOAuthCookie(state, req.cookies.get(GMAIL_OAUTH_COOKIE)?.value)
+    if (!cookie) return back('invalid-state')
+    const resolved = await resolveActor(ctx)
+    if ('error' in resolved) return back('session-mismatch')
+    const config = gmailConfig()
+    if (!config) return back('not-configured')
+    try {
+      const sender = await prisma.senderAccount.findFirst({
+        where: {
+          id: state.senderAccountId,
+          ownerId: state.userId,
+          workspaceId: resolved.actor.workspaceId,
+        },
+        select: { id: true, email: true, ownerId: true, workspaceId: true },
+      })
+      if (!sender) return back('sender-not-found')
+      const tokens = await exchangeCodeForTokens(config, code, cookie.codeVerifier)
+      if (!tokens.refreshToken) return back('no-refresh-token')
+      const connectedEmail = await fetchGoogleEmail(tokens.accessToken)
+      if (!emailMatchesSender(connectedEmail, sender.email)) return back('email-mismatch')
+      await storeGmailConnection({
+        sender,
+        connectedEmail,
+        refreshToken: tokens.refreshToken,
+        scope: tokens.scope,
+      })
+      return back('connected')
+    } catch (error) {
+      console.error('[mailbox:gmail:callback]', error)
+      return back('failed')
+    }
+  })(request)
 }

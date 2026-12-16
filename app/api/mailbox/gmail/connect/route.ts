@@ -5,7 +5,10 @@ import { errorResponse, notFoundResponse } from '@/lib/api/response'
 import { resolveActor } from '@/lib/server/authz'
 import {
   GMAIL_NOT_CONFIGURED,
-  createOAuthState,
+  GMAIL_OAUTH_COOKIE,
+  GMAIL_OAUTH_COOKIE_PATH,
+  GMAIL_OAUTH_TTL_SECONDS,
+  createOAuthFlow,
   gmailAuthUrl,
   gmailConfig,
   loadOwnedSender,
@@ -26,7 +29,19 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (!sender) return notFoundResponse('Sender account')
     const config = gmailConfig()
     if (!config) return errorResponse(GMAIL_NOT_CONFIGURED, 503)
-    const state = createOAuthState(resolved.actor.userId, sender.id)
-    return NextResponse.redirect(gmailAuthUrl(config, state))
+    const flow = createOAuthFlow(resolved.actor.userId, sender.id)
+    const response = NextResponse.redirect(gmailAuthUrl(config, flow.state, flow.codeChallenge))
+    // Bind the flow to THIS browser: the one-time nonce + PKCE verifier live
+    // only in this httpOnly cookie. The callback verifies and clears it.
+    // SameSite=Lax (not Strict) so the cookie survives Google's top-level
+    // redirect back to the callback.
+    response.cookies.set(GMAIL_OAUTH_COOKIE, flow.cookieValue, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: GMAIL_OAUTH_TTL_SECONDS,
+      path: GMAIL_OAUTH_COOKIE_PATH,
+    })
+    return response
   })(request)
 }

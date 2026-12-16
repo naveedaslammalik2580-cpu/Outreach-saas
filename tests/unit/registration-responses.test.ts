@@ -13,6 +13,8 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 
 import { createHarness } from './helpers/service-harness'
 
@@ -239,4 +241,16 @@ test('a new workspace is isolated from an existing one', async () => {
   assert.equal(memberships.length, 1)
   assert.equal(memberships[0]!['brandId'], result.owner.brandId)
   assert.notEqual(memberships[0]!['brandId'], 'brand-other', 'the new owner was granted another tenant’s brand')
+})
+
+test('the register route never returns the verification token or URL', () => {
+  // Returning the link in the 201 body let anyone register and "verify" an
+  // address they do not own. The link may only travel by email.
+  const source = readFileSync(
+    path.join(process.cwd(), 'app', 'api', 'auth', 'register', 'route.ts'),
+    'utf8',
+  )
+  assert.doesNotMatch(source, /^\s*verifyUrl,/m, 'verifyUrl must not be a response field')
+  assert.doesNotMatch(source, /^\s*verifyToken: owner\./m, 'verifyToken must not be a response field')
+  assert.match(source, /sendVerificationEmail\(\{[^}]*fullVerifyUrl/)
 })

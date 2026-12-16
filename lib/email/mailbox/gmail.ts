@@ -38,15 +38,28 @@ export function gmailConfig(): GmailConfig | null {
 export const GMAIL_NOT_CONFIGURED =
   'Gmail connect is not configured. Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and ENCRYPTION_KEY.'
 
-// ─── OAuth state (CSRF) ──────────────────────────────────────────────────────
-// HMAC-signed, short-lived, bound to the user and sender account that started
-// the flow. The callback refuses anything else, so a code obtained for one
-// sender cannot be replayed onto another.
+// ─── OAuth state (CSRF) + browser-session binding + PKCE ────────────────────
+// The signed state alone is NOT authority: anyone holding a connect URL could
+// trick the mailbox owner into consenting and land the refresh token on the
+// attacker's sender. Three bindings close that:
+//   1. The callback requires an authenticated session whose user matches the
+//      state user (enforced in the callback route via withAuth).
+//   2. A one-time nonce: only its SHA-256 hash rides in the signed state; the
+//      nonce itself lives in an httpOnly cookie set on the browser that
+//      started the flow, verified and cleared at the callback.
+//   3. PKCE (S256): the code verifier lives only in that same cookie, so a
+//      stolen code cannot be exchanged from another browser.
+// State and cookie both expire after 10 minutes.
+
+export const GMAIL_OAUTH_COOKIE = 'gmail_oauth'
+export const GMAIL_OAUTH_COOKIE_PATH = GMAIL_CALLBACK_PATH
+export const GMAIL_OAUTH_TTL_SECONDS = 10 * 60
 
 interface StatePayload {
   userId: string
   senderAccountId: string
-  nonce: string
+  /** SHA-256 (hex) of the one-time nonce held in the browser cookie. */
+  nonceHash: string
   exp: number
 }
 
@@ -57,17 +70,31 @@ function stateSecret(): string {
 }
 
 const b64url = (buf: Buffer) => buf.toString('base64url')
+const sha256Hex = (value: string) => crypto.createHash('sha256').update(value).digest('hex')
 
-export function createOAuthState(userId: string, senderAccountId: string): string {
+export interface OAuthFlow {
+  state: string
+  /** Value for the httpOnly GMAIL_OAUTH_COOKIE: `<nonce>.<codeVerifier>`. */
+  cookieValue: string
+  codeChallenge: string
+}
+
+export function createOAuthFlow(userId: string, senderAccountId: string): OAuthFlow {
+  const nonce = crypto.randomBytes(32).toString('base64url')
+  const codeVerifier = crypto.randomBytes(32).toString('base64url')
   const payload: StatePayload = {
     userId,
     senderAccountId,
-    nonce: crypto.randomBytes(16).toString('hex'),
-    exp: Date.now() + 10 * 60 * 1000,
+    nonceHash: sha256Hex(nonce),
+    exp: Date.now() + GMAIL_OAUTH_TTL_SECONDS * 1000,
   }
   const body = b64url(Buffer.from(JSON.stringify(payload), 'utf8'))
   const sig = b64url(crypto.createHmac('sha256', stateSecret()).update(body).digest())
-  return `${body}.${sig}`
+  return {
+    state: `${body}.${sig}`,
+    cookieValue: `${nonce}.${codeVerifier}`,
+    codeChallenge: b64url(crypto.createHash('sha256').update(codeVerifier).digest()),
+  }
 }
 
 export function verifyOAuthState(state: string | null | undefined): StatePayload | null {
@@ -80,14 +107,34 @@ export function verifyOAuthState(state: string | null | undefined): StatePayload
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null
   try {
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as StatePayload
-    if (!payload.userId || !payload.senderAccountId || payload.exp < Date.now()) return null
+    if (!payload.userId || !payload.senderAccountId || !payload.nonceHash) return null
+    if (typeof payload.exp !== 'number' || payload.exp < Date.now()) return null
     return payload
   } catch {
     return null
   }
 }
 
-export function gmailAuthUrl(config: GmailConfig, state: string): string {
+/**
+ * Checks the browser cookie against the state and returns the PKCE verifier.
+ * Null on any mismatch — the callback must refuse, not fall back.
+ */
+export function verifyOAuthCookie(
+  state: StatePayload,
+  cookieValue: string | null | undefined,
+): { codeVerifier: string } | null {
+  if (!cookieValue) return null
+  const [nonce, codeVerifier] = cookieValue.split('.')
+  if (!nonce || !codeVerifier) return null
+  const presented = Buffer.from(sha256Hex(nonce))
+  const expected = Buffer.from(state.nonceHash)
+  if (presented.length !== expected.length || !crypto.timingSafeEqual(presented, expected)) {
+    return null
+  }
+  return { codeVerifier }
+}
+
+export function gmailAuthUrl(config: GmailConfig, state: string, codeChallenge: string): string {
   const params = new URLSearchParams({
     client_id: config.clientId,
     redirect_uri: config.redirectUri,
@@ -96,6 +143,8 @@ export function gmailAuthUrl(config: GmailConfig, state: string): string {
     access_type: 'offline',
     prompt: 'consent',
     state,
+    code_challenge: codeChallenge,
+    code_challenge_method: 'S256',
   })
   return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`
 }
@@ -111,6 +160,7 @@ export interface GoogleTokens {
 export async function exchangeCodeForTokens(
   config: GmailConfig,
   code: string,
+  codeVerifier: string,
 ): Promise<GoogleTokens> {
   const response = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
@@ -121,6 +171,7 @@ export async function exchangeCodeForTokens(
       client_secret: config.clientSecret,
       redirect_uri: config.redirectUri,
       grant_type: 'authorization_code',
+      code_verifier: codeVerifier,
     }),
   })
   const data = (await response.json().catch(() => ({}))) as {

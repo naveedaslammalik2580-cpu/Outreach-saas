@@ -52,15 +52,54 @@ test('encryption roundtrip protects the stored refresh token', () => {
 test('oauth state is signed, bound to user+sender, and tamper-evident', () => {
   const h = createHarness()
   const mailbox = h.load<Mailbox>('lib/email/mailbox/gmail.js')
-  const state = mailbox.createOAuthState('u1', 's1')
-  assert.equal(mailbox.verifyOAuthState(state)?.senderAccountId, 's1')
-  assert.equal(mailbox.verifyOAuthState(state.replace(/.$/, 'x')), null)
+  const flow = mailbox.createOAuthFlow('u1', 's1')
+  const state = mailbox.verifyOAuthState(flow.state)
+  assert.equal(state?.senderAccountId, 's1')
+  assert.equal(state?.userId, 'u1')
+  assert.equal(mailbox.verifyOAuthState(flow.state.replace(/.$/, 'x')), null)
   assert.equal(mailbox.verifyOAuthState('nonsense'), null)
   assert.equal(mailbox.verifyOAuthState(null), null)
-  const url = mailbox.gmailAuthUrl(mailbox.gmailConfig()!, state)
+  const url = mailbox.gmailAuthUrl(mailbox.gmailConfig()!, flow.state, flow.codeChallenge)
   assert.match(url, /gmail\.send/)
   assert.doesNotMatch(url, /gmail\.readonly|gmail\.modify/)
   assert.match(url, /access_type=offline/)
+  assert.match(url, /code_challenge_method=S256/)
+  assert.ok(url.includes(`code_challenge=${flow.codeChallenge}`))
+})
+
+test('oauth cookie nonce binds the flow to the starting browser, with PKCE', async () => {
+  const h = createHarness()
+  const mailbox = h.load<Mailbox>('lib/email/mailbox/gmail.js')
+  const flow = mailbox.createOAuthFlow('u1', 's1')
+  const state = mailbox.verifyOAuthState(flow.state)!
+
+  // The nonce/verifier themselves never ride in the state or the auth URL.
+  const [nonce, verifier] = flow.cookieValue.split('.')
+  assert.ok(!flow.state.includes(nonce!))
+  assert.ok(!flow.state.includes(verifier!))
+  const url = mailbox.gmailAuthUrl(mailbox.gmailConfig()!, flow.state, flow.codeChallenge)
+  assert.ok(!url.includes(verifier!))
+
+  // Correct cookie yields the verifier; missing/foreign/tampered is refused.
+  assert.equal(mailbox.verifyOAuthCookie(state, flow.cookieValue)?.codeVerifier, verifier)
+  assert.equal(mailbox.verifyOAuthCookie(state, null), null)
+  assert.equal(mailbox.verifyOAuthCookie(state, undefined), null)
+  assert.equal(mailbox.verifyOAuthCookie(state, ''), null)
+  const foreign = mailbox.createOAuthFlow('u1', 's1')
+  assert.equal(mailbox.verifyOAuthCookie(state, foreign.cookieValue), null)
+  assert.equal(mailbox.verifyOAuthCookie(state, `tampered.${verifier}`), null)
+
+  // The token exchange presents the verifier (PKCE), not just the code.
+  let sentBody = ''
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    sentBody = String(init?.body)
+    return new Response(
+      JSON.stringify({ access_token: 'at', refresh_token: 'rt', scope: 'openid' }),
+      { status: 200 },
+    )
+  }) as typeof fetch
+  await mailbox.exchangeCodeForTokens(mailbox.gmailConfig()!, 'code-1', verifier!)
+  assert.match(sentBody, new RegExp(`code_verifier=${verifier}`))
 })
 
 test('connected email must match the sender address', () => {
