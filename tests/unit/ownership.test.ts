@@ -465,10 +465,6 @@ test('a member cannot reassign a lead at all', async () => {
 
 // ── collection scoping across every resource ────────────────────────────────
 
-// Ensure tsc emits app/api/campaigns/route.js into .test-build
-const _compileCampaignsRoute = () => import('@/app/api/campaigns/route')
-void _compileCampaignsRoute
-
 const MEMBER_SCOPED: Array<{ module: string; path: string; owner: (row: any) => string }> = [
   { module: 'app/api/leads/route.js', path: '/api/leads?limit=500', owner: (r) => r.ownerId },
   { module: 'app/api/campaigns/route.js', path: '/api/campaigns?limit=100', owner: (r) => r.ownerId },
