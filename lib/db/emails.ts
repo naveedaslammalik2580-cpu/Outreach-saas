@@ -298,13 +298,48 @@ export async function markEmailReplied(id: string) {
   }
 }
 
+/**
+ * Records that a tracked link was clicked — the click twin of
+ * `recordEmailOpen`, with the same rules:
+ *
+ *   - **The first click wins.** `clickedAt` is set only while it is null, so
+ *     repeat clicks (and mail-scanner re-checks) change nothing.
+ *   - **Status is never downgraded.** It moves to CLICKED only from SENT,
+ *     DELIVERED or OPENED. An email already REPLIED or BOUNCED keeps that
+ *     status; the click is still recorded in `clickedAt`.
+ *   - **A click implies an open.** If the pixel never loaded (images blocked)
+ *     `openedAt` is filled in too, and the campaign's `opened` counter moves
+ *     with it, so open rate never reads lower than click rate.
+ *
+ * Returns true when this call recorded the first click.
+ */
+export async function recordEmailClick(
+  where: { id: string } | { rfcMessageId: string },
+  at: Date = new Date(),
+): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const first = await tx.emailLog.updateMany({ where: { ...where, clickedAt: null }, data: { clickedAt: at } })
+    if (first.count === 0) return false
+
+    await tx.emailLog.updateMany({
+      where: { ...where, status: { in: ['SENT', 'DELIVERED', 'OPENED'] } },
+      data: { status: 'CLICKED' },
+    })
+
+    const opened = await tx.emailLog.updateMany({ where: { ...where, openedAt: null }, data: { openedAt: at } })
+    if (opened.count > 0) {
+      const log = await tx.emailLog.findFirst({ where, select: { campaignId: true } })
+      if (log?.campaignId) {
+        await tx.campaign.update({ where: { id: log.campaignId }, data: { opened: { increment: 1 } } })
+      }
+    }
+    return true
+  })
+}
+
 export async function markEmailClicked(id: string) {
   try {
-    const result = await prisma.emailLog.updateMany({
-      where: { id, clickedAt: null },
-      data: { status: 'CLICKED', clickedAt: new Date() },
-    })
-    return result.count
+    return (await recordEmailClick({ id })) ? 1 : 0
   } catch (error) {
     console.error('[emails:markEmailClicked]', error)
     return 0

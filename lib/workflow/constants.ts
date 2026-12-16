@@ -1,21 +1,23 @@
 /**
  * Shared constants for the approval-based outreach workflow.
  *
- * These are referenced by the XLSX importer, the mock API handlers and the UI,
- * so limits and thresholds are stated exactly once.
+ * These are referenced by the lead importer and the UI, so limits and
+ * thresholds are stated exactly once.
  */
 
-/** Only true Excel Open XML workbooks are accepted. */
+/** Excel Open XML workbooks and CSV files are accepted for lead import. */
 export const XLSX_EXTENSION = '.xlsx'
+export const CSV_EXTENSION = '.csv'
 
 /** MIME type Excel / Google Sheets / LibreOffice set on a .xlsx export. */
 export const XLSX_MIME =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
+/** MIME types browsers and spreadsheet apps set on a .csv export. */
+export const CSV_MIME = 'text/csv'
+
 /** Extensions we explicitly reject, with the reason shown to the user. */
 export const REJECTED_EXTENSIONS: Record<string, string> = {
-  '.csv':
-    'CSV is no longer supported. Save the file as an Excel workbook (.xlsx) and upload it again.',
   '.xls':
     'The legacy .xls format is not supported. Open it in Excel and use “Save As → Excel Workbook (.xlsx)”.',
   '.xlsm':
@@ -27,7 +29,7 @@ export const REJECTED_EXTENSIONS: Record<string, string> = {
   '.numbers':
     'Apple Numbers files are not supported. Export as .xlsx and upload again.',
   '.txt':
-    'Plain text files are not supported. Upload an Excel workbook (.xlsx).',
+    'Plain text files are not supported. Upload an Excel workbook (.xlsx) or a CSV file (.csv).',
 }
 
 /** Largest workbook accepted, in bytes. Documented in the upload UI. */

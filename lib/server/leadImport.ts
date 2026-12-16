@@ -1,13 +1,14 @@
 /**
- * Server-side XLSX import: context, preview, confirmation.
+ * Server-side lead import (XLSX and CSV): context, preview, confirmation.
  *
- * The server validates the actual uploaded workbook. It does not trust the
+ * The server validates the actual uploaded file. It does not trust the
  * browser's parse, its row classification or its totals — the client wizard is
  * a convenience, and a request can be crafted without it.
  *
  * The parser is the same bounded reader the frontend uses
- * (`lib/xlsx/*`): XLSX only, size and row limits, bounded archive expansion,
- * formula metadata detection for the email column, and safe field handling.
+ * (`lib/xlsx/*`): XLSX and CSV, size and row limits, bounded archive
+ * expansion, formula metadata detection for the email column, and safe
+ * field handling.
  * Reusing it means one definition of "is this workbook acceptable".
  *
  * A preview is stored server-side and tied to the caller, workspace, target
@@ -18,7 +19,8 @@ import crypto from 'crypto'
 import { prisma } from '@/lib/db/client'
 import type { Prisma } from '@prisma/client'
 import { principalBrandAccessWithin } from './brandAccess'
-import { parseWorkbook, assertRowLimit, WorkbookError, type ParsedWorksheet } from '@/lib/xlsx/parseWorkbook'
+import { assertRowLimit, WorkbookError, type ParsedWorksheet } from '@/lib/xlsx/parseWorkbook'
+import { parseImportFile } from '@/lib/xlsx/parseImportFile'
 import { buildRows, buildInitialMapping, type ColumnMapping } from '@/lib/xlsx/buildRows'
 import type { ImportRow, ImportSummary } from '@/lib/workflow/types'
 import { MAX_IMPORT_ROWS } from '@/lib/workflow/constants'
@@ -64,7 +66,7 @@ export interface PreviewOutput {
 }
 
 /**
- * Parses and validates an uploaded workbook, then stores the result.
+ * Parses and validates an uploaded file, then stores the result.
  *
  * Everything the confirmation step will act on is derived here, on the server,
  * from the actual bytes.
@@ -83,19 +85,17 @@ export async function createPreview(input: {
   let sheets: ParsedWorksheet[]
   try {
     // A File-like wrapper keeps the shared parser's own guards in play.
-    const file = new File([input.bytes as unknown as BlobPart], input.fileName, {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    })
-    sheets = await parseWorkbook(file)
+    const file = new File([input.bytes as unknown as BlobPart], input.fileName)
+    sheets = await parseImportFile(file)
   } catch (error) {
     if (error instanceof WorkbookError) return fail(422, error.message)
-    return fail(422, 'That workbook could not be read.')
+    return fail(422, 'That file could not be read.')
   }
 
   const sheet = input.worksheetName
     ? sheets.find((s) => s.name === input.worksheetName)
     : sheets[0]
-  if (!sheet) return fail(422, 'The selected worksheet was not found in this workbook.')
+  if (!sheet) return fail(422, 'The selected worksheet was not found in this file.')
 
   try {
     assertRowLimit(sheet)
@@ -206,7 +206,7 @@ export async function confirmPreview(input: {
       return { ok: true, value: { ...storedSummary, imported: preview.importedCount, previewId: preview.id } }
     }
     if (preview.expiresAt.getTime() < Date.now()) {
-      return fail(410, 'This import preview has expired. Upload the workbook again.')
+      return fail(410, 'This import preview has expired. Upload the file again.')
     }
     // Claim BEFORE inserting. The conditional write serializes confirmation;
     // a later failure rolls back the claim and all inserted leads together.

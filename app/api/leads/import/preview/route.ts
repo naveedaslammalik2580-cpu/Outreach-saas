@@ -8,7 +8,7 @@ import { MAX_WORKBOOK_BYTES, MAX_WORKBOOK_LABEL } from '@/lib/workflow/constants
 import type { ColumnMapping } from '@/lib/xlsx/buildRows'
 
 /**
- * Validates an uploaded workbook on the server and stores the result.
+ * Validates an uploaded file (.xlsx or .csv) on the server and stores the result.
  *
  * The browser's own parse is never trusted: the bytes are re-parsed here with
  * the same bounded reader, the mapping is checked against the real headers, and
@@ -18,12 +18,12 @@ import type { ColumnMapping } from '@/lib/xlsx/buildRows'
 export async function POST(request: NextRequest): Promise<NextResponse> {
   return withActor(async (req, actor) => {
     const form = await req.formData().catch(() => null)
-    if (!form) return errorResponse('Upload the workbook as multipart/form-data.')
+    if (!form) return errorResponse('Upload the file as multipart/form-data.')
 
     const file = form.get('file')
-    if (!(file instanceof File)) return errorResponse('A workbook file is required.')
+    if (!(file instanceof File)) return errorResponse('An import file (.xlsx or .csv) is required.')
     if (file.size > MAX_WORKBOOK_BYTES) {
-      return errorResponse(`That workbook is larger than the ${MAX_WORKBOOK_LABEL} limit.`, 413)
+      return errorResponse(`That file is larger than the ${MAX_WORKBOOK_LABEL} limit.`, 413)
     }
 
     const target = await resolveTargetOwner(actor, (form.get('targetUserId') as string) || undefined)

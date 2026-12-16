@@ -11,18 +11,19 @@ import { getMembers, MEMBERS_KEY } from '@/lib/client/workspace'
 import { leadDisplayName } from '@/lib/names/leadName'
 import { STATUS_POLLING } from '@/lib/client/polling'
 
-type Bucket = 'sent' | 'opened' | 'replied' | 'failed'
+type Bucket = 'sent' | 'opened' | 'clicked' | 'replied' | 'failed'
 
 const FILTERS: { value: Bucket | 'all'; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'sent', label: 'Sent' },
   { value: 'opened', label: 'Opened' },
+  { value: 'clicked', label: 'Clicked' },
   { value: 'replied', label: 'Replied' },
   { value: 'failed', label: 'Failed' },
 ]
 
 /**
- * Which of the four buckets an email sits in, by how far it got. The status
+ * Which of the five buckets an email sits in, by how far it got. The status
  * column moves forward as events land (SENT → OPENED → REPLIED), and the
  * timestamps record the same moments, so either signal counts: a reply means
  * it was also opened, and a bounce is a failure.
@@ -30,7 +31,8 @@ const FILTERS: { value: Bucket | 'all'; label: string }[] = [
 function bucketOf(e: EmailLog): Bucket {
   if (e.status === 'FAILED' || e.status === 'BOUNCED' || e.bouncedAt) return 'failed'
   if (e.status === 'REPLIED' || e.repliedAt) return 'replied'
-  if (e.status === 'OPENED' || e.status === 'CLICKED' || e.openedAt) return 'opened'
+  if (e.status === 'CLICKED' || e.clickedAt) return 'clicked'
+  if (e.status === 'OPENED' || e.openedAt) return 'opened'
   return 'sent'
 }
 
@@ -77,7 +79,7 @@ export function EmailHistoryPanel() {
   const emails = data?.data?.items ?? []
 
   // Counts over the loaded emails (newest 200 for the chosen user filter).
-  const stats: Record<Bucket, number> = { sent: 0, opened: 0, replied: 0, failed: 0 }
+  const stats: Record<Bucket, number> = { sent: 0, opened: 0, clicked: 0, replied: 0, failed: 0 }
   for (const e of emails) stats[bucketOf(e)] += 1
 
   const query = search.trim().toLowerCase()
@@ -140,7 +142,7 @@ export function EmailHistoryPanel() {
         />
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
+      <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 mb-4">
         {FILTERS.slice(1).map((f) => (
           <div key={f.value} className="rounded-xl border border-border bg-bg2 px-3 py-2 text-center">
             <p className="text-lg font-semibold text-ink leading-tight">{stats[f.value as Bucket]}</p>

@@ -167,7 +167,7 @@ export async function getUserMetrics(userId: string, workspaceId: string, brandI
 
   // Open rate: opened ÷ delivered. Reply rate: leads who replied ÷ delivered,
   // as the dashboard defines it (Team Performance uses leads replied ÷ leads
-  // contacted instead). Click rate is not shown — nothing records clicks.
+  // contacted instead). Click rate: first clicks ÷ delivered.
   const openRate = percent(opened, delivered)
   const replyRate = percent(repliedLeads.length, delivered)
   const clickRate = percent(clicked, delivered)

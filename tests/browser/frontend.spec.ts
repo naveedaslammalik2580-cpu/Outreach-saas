@@ -55,18 +55,17 @@ test('lead create, edit, and delete work', async ({ page }) => {
   await expect(page.getByText('Browser Tester')).toHaveCount(0)
 })
 
-// Lead import accepts Excel workbooks only. Building a valid .xlsx here would
-// need a spreadsheet writer, so this covers the entry point and the rejection
-// path; the happy path is exercised in the Phase 9 suite with a real fixture.
-test('Excel import opens and rejects a CSV file', async ({ page }) => {
+// Lead import accepts Excel workbooks and CSV files. A header-only CSV is
+// rejected with guidance; a CSV with rows proceeds to column mapping.
+test('import opens, accepts CSV and rejects a header-only CSV', async ({ page }) => {
   await login(page); await navigate(page, 'Leads')
-  await page.getByRole('button', { name: 'Import Excel' }).click()
-  await expect(page.getByText(/Drop your Excel workbook here/)).toBeVisible()
+  await page.getByRole('button', { name: 'Import Leads' }).click()
+  await expect(page.getByText(/Drop your Excel or CSV file here/)).toBeVisible()
   await page.locator('input[type="file"]').setInputFiles({
     name: 'leads.csv', mimeType: 'text/csv',
     buffer: Buffer.from('firstName,lastName,email,company'),
   })
-  await expect(page.getByText(/CSV is no longer supported/i)).toBeVisible()
+  await expect(page.getByText(/no lead rows/i)).toBeVisible()
 })
 
 test('a one-off email is composed, reviewed and only then sent', async ({ page }) => {

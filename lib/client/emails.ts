@@ -32,6 +32,7 @@ export interface EmailLog {
   sentBy?: { name: string }
   lead?: { firstName: string | null; lastName: string | null; company: string | null }
   openedAt?: string
+  clickedAt?: string
   repliedAt?: string
   bouncedAt?: string
   createdAt: string

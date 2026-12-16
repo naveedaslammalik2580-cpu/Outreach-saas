@@ -59,8 +59,8 @@ used to enumerate a tenant.
   reviews and approves once; the approved sequence then sends on its own. An
   approval fingerprint binds brand, sender, content, recipients and schedule, so
   a material edit invalidates it. Approval is separate from sending.
-- **Lead management** — `.xlsx` import with server-side validation (CSV is not
-  supported), pipeline stages, and per-brand-per-owner duplicate rules.
+- **Lead management** — `.xlsx` and `.csv` import with server-side validation,
+  pipeline stages, and per-brand-per-owner duplicate rules.
 - **Shared dispatch service** — one path to a provider, with capacity reserved
   *before* the call, idempotency keys, classified retries, and uncertain
   outcomes recorded rather than blindly resent.

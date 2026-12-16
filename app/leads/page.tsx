@@ -295,7 +295,7 @@ export default function LeadsPage() {
           {STAGES.map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
         <div className="flex gap-2 shrink-0 ml-auto">
-          <Button variant="ghost" onClick={() => activeBrand ? setImportOpen(true) : toast.error('Select an active brand before importing')}>Import Excel</Button>
+          <Button variant="ghost" onClick={() => activeBrand ? setImportOpen(true) : toast.error('Select an active brand before importing')}>Import Leads</Button>
           <Button onClick={openCreate}>
             + New Lead
           </Button>

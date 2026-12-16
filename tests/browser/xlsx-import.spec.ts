@@ -16,7 +16,7 @@ async function upload(page: Page, bytes: Uint8Array, name = 'leads.xlsx') {
 async function openImporter(page: Page) {
   await login(page)
   await navigate(page, 'Leads')
-  await page.getByRole('button', { name: 'Import Excel' }).click()
+  await page.getByRole('button', { name: 'Import Leads' }).click()
   await expect(page.getByText(/Drop your Excel workbook here/)).toBeVisible()
 }
 
@@ -120,11 +120,11 @@ test('rejects unsupported formats with an actionable message', async ({ page }) 
   await openImporter(page)
 
   await page.locator('input[type="file"]').setInputFiles({
-    name: 'leads.csv',
-    mimeType: 'text/csv',
+    name: 'leads.txt',
+    mimeType: 'text/plain',
     buffer: Buffer.from('email,firstName\na@example.com,A\n'),
   })
-  await expect(page.getByText(/CSV is no longer supported/i)).toBeVisible()
+  await expect(page.getByText(/Plain text files are not supported/i)).toBeVisible()
 
   // A CSV renamed to .xlsx is caught by content, not by name.
   await page.locator('input[type="file"]').setInputFiles({

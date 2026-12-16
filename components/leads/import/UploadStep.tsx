@@ -2,6 +2,8 @@
 
 import { useCallback, useRef, useState } from 'react'
 import {
+  CSV_EXTENSION,
+  CSV_MIME,
   MAX_IMPORT_ROWS,
   MAX_WORKBOOK_LABEL,
   XLSX_EXTENSION,
@@ -37,7 +39,7 @@ export function UploadStep({ onFile, error, busy, targetPicker }: UploadStepProp
       <div
         role="button"
         tabIndex={0}
-        aria-label="Choose an Excel workbook to import"
+        aria-label="Choose an Excel or CSV file to import"
         aria-busy={busy}
         className={`border-2 border-dashed rounded-xl p-10 text-center cursor-pointer transition-colors ${
           dragOver
@@ -62,18 +64,18 @@ export function UploadStep({ onFile, error, busy, targetPicker }: UploadStepProp
           ⬆
         </div>
         <p className="text-sm font-semibold text-ink">
-          {busy ? 'Reading workbook…' : 'Drop your Excel workbook here, or click to browse'}
+          {busy ? 'Reading file…' : 'Drop your Excel or CSV file here, or click to browse'}
         </p>
         <p className="text-xs text-muted mt-1">
-          {XLSX_EXTENSION} only · up to {MAX_IMPORT_ROWS} rows · max {MAX_WORKBOOK_LABEL}
+          {XLSX_EXTENSION} or {CSV_EXTENSION} · up to {MAX_IMPORT_ROWS} rows · max {MAX_WORKBOOK_LABEL}
         </p>
       </div>
 
       <input
         ref={fileRef}
         type="file"
-        accept={`${XLSX_EXTENSION},${XLSX_MIME}`}
-        aria-label="Excel workbook"
+        accept={`${XLSX_EXTENSION},${XLSX_MIME},${CSV_EXTENSION},${CSV_MIME}`}
+        aria-label="Excel or CSV file"
         className="sr-only"
         onChange={(event) => {
           const file = event.target.files?.[0]
@@ -105,7 +107,7 @@ export function UploadStep({ onFile, error, busy, targetPicker }: UploadStepProp
           Last Name, Company, Phone, LinkedIn URL and Notes are optional. Header
           names are matched case-insensitively, so “First Name”, “first_name” and
           “FIRSTNAME” all work. Export from Excel, Google Sheets or LibreOffice
-          Calc as {XLSX_EXTENSION}.
+          Calc as {XLSX_EXTENSION} or {CSV_EXTENSION}.
         </p>
       </div>
     </div>

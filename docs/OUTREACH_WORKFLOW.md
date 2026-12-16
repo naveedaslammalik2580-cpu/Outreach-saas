@@ -127,20 +127,19 @@ replies, so send history, attribution and reply counts stay truthful; historical
 views tolerate a missing lead. Another user's lead with the same address is
 never touched.
 
-## 1. Lead import (XLSX)
+## 1. Lead import (XLSX and CSV)
 
-Leads are imported from **Excel Open XML workbooks (`.xlsx`)** — the format
-produced by Microsoft Excel, Google Sheets export and LibreOffice Calc.
-
-CSV is **not** a supported import format. The previous CSV importer has been
-removed.
+Leads are imported from **Excel Open XML workbooks (`.xlsx`)** or **CSV
+files (`.csv`)** — the formats produced by Microsoft Excel, Google Sheets
+export and LibreOffice Calc. Both go through the same column mapping,
+validation, duplicate rules and server-side preview.
 
 ### Accepted and rejected files
 
 | Input | Result |
 | --- | --- |
 | `.xlsx` | Accepted |
-| `.csv` | Rejected — "save the file as an Excel workbook (.xlsx)" |
+| `.csv` | Accepted — comma, semicolon or tab delimited, quoted fields supported |
 | `.xls` | Rejected — legacy format |
 | `.xlsm` | Rejected — macro-enabled workbooks |
 | `.xlsb`, `.ods`, `.numbers`, `.txt` | Rejected with a format-specific message |

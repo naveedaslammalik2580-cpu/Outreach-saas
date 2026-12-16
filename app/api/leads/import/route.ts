@@ -13,7 +13,7 @@ import { withActor } from '@/lib/server/route'
  *
  * Importing now goes through two server-validated steps:
  *
- *   POST /api/leads/import/preview   — upload the actual .xlsx; the server
+ *   POST /api/leads/import/preview   — upload the actual .xlsx/.csv; the server
  *                                      parses it and decides which rows qualify
  *   POST /api/leads/import/confirm   — confirm that preview by id
  *
@@ -28,7 +28,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   return withActor(async () =>
     applySecurityHeaders(
       errorResponse(
-        'Bulk import by parsed rows is no longer accepted. Upload the workbook to ' +
+        'Bulk import by parsed rows is no longer accepted. Upload the file to ' +
           '/api/leads/import/preview and confirm it at /api/leads/import/confirm.',
         410,
       ),

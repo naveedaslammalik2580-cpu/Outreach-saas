@@ -90,7 +90,7 @@ test('primary buttons live in the tabs row; no duplicate empty-state buttons or 
   const team = read('components', 'settings', 'TeamPanel.tsx')
   assert.match(team, /useTabActions\(addMemberButton\)/, '+ Add Member lives in the tabs row')
   const batches = read('components', 'batches', 'BatchesPanel.tsx')
-  assert.match(batches, /useTabActions\(importButton\)/, 'Batches has an Import Excel action in the tabs row')
+  assert.match(batches, /useTabActions\(importButton\)/, 'Batches has an Import Leads action in the tabs row')
   assert.match(batches, /<XlsxImportModal/, 'Batches import opens the real import modal')
   const leads = read('app', 'leads', 'page.tsx')
   assert.ok(!/action=\{\{ label: '\+ New Lead'/.test(leads), 'duplicate New Lead empty-state button is still there')

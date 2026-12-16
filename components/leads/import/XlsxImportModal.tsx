@@ -1,11 +1,11 @@
 'use client'
 
 /**
- * XLSX lead-import wizard.
+ * Lead-import wizard (Excel .xlsx and CSV).
  *
  * Upload → (worksheet) → map columns → validate & review → import → batch.
  *
- * The workbook is parsed entirely in the browser. The server is consulted only
+ * The file is parsed entirely in the browser. The server is consulted only
  * for duplicate context (which emails the target user already owns) and for the
  * import itself. No email is created or sent at any point.
  */
@@ -28,10 +28,10 @@ import {
 } from '@/lib/xlsx/buildRows'
 import {
   assertRowLimit,
-  parseWorkbook,
   WorkbookError,
   type ParsedWorksheet,
 } from '@/lib/xlsx/parseWorkbook'
+import { parseImportFile } from '@/lib/xlsx/parseImportFile'
 import {
   EMPTY_IMPORT_SUMMARY,
   type ImportField,
@@ -79,7 +79,7 @@ export function XlsxImportModal({ isOpen, onClose, onSuccess }: XlsxImportModalP
    * server's verdict, never the payload that decides what gets created.
    */
   const [previewId, setPreviewId] = useState<string | null>(null)
-  /** The exact workbook the server validated, kept so a change invalidates it. */
+  /** The exact file the server validated, kept so a change invalidates it. */
   const [file, setFile] = useState<File | null>(null)
   const [summary, setSummary] = useState<ImportSummary>(EMPTY_IMPORT_SUMMARY)
   const [result, setResult] = useState<ImportLeadsResult | null>(null)
@@ -127,13 +127,13 @@ export function XlsxImportModal({ isOpen, onClose, onSuccess }: XlsxImportModalP
   const handleFile = useCallback(async (file: File) => {
     setError(null)
     setBusy(true)
-    // A new workbook invalidates any preview already produced for the old one.
+    // A new file invalidates any preview already produced for the old one.
     setPreviewId(null)
     setFile(file)
     try {
       // Parsed locally only to offer worksheet choice and immediate feedback.
       // The server re-parses these same bytes and its verdict is what counts.
-      const parsed = await parseWorkbook(file)
+      const parsed = await parseImportFile(file)
       setSheets(parsed)
       if (parsed.length === 1) {
         const only = parsed[0] as ParsedWorksheet
@@ -149,7 +149,7 @@ export function XlsxImportModal({ isOpen, onClose, onSuccess }: XlsxImportModalP
       setError(
         err instanceof WorkbookError
           ? err.message
-          : 'That workbook could not be read. Try re-saving it as .xlsx.',
+          : 'That file could not be read. Try re-saving it as .xlsx or .csv.',
       )
     } finally {
       setBusy(false)
@@ -171,7 +171,7 @@ export function XlsxImportModal({ isOpen, onClose, onSuccess }: XlsxImportModalP
   }, [sheet])
 
   /**
-   * Uploads the workbook for server-side validation.
+   * Uploads the file for server-side validation.
    *
    * The rows and totals shown next are the server's, produced from the actual
    * bytes and the current database, so nothing the browser computed can widen
@@ -189,8 +189,8 @@ export function XlsxImportModal({ isOpen, onClose, onSuccess }: XlsxImportModalP
     setBusy(false)
 
     if (previewError || !data) {
-      setError(previewError ?? 'The server could not validate that workbook.')
-      toast.error(previewError ?? 'The server could not validate that workbook.')
+      setError(previewError ?? 'The server could not validate that file.')
+      toast.error(previewError ?? 'The server could not validate that file.')
       return
     }
 
@@ -290,7 +290,7 @@ export function XlsxImportModal({ isOpen, onClose, onSuccess }: XlsxImportModalP
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title="Import leads from Excel"
+      title="Import leads"
       size="lg"
     >
       {step === 'upload' && (

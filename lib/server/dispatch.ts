@@ -27,6 +27,7 @@ import { renderTemplate, buildLeadVariables } from '@/lib/email/renderer'
 import { normalizeProviderMessageId, generateRfcMessageId } from '@/lib/email/messageId'
 import { generateReplyToken, inboundReplyAddressForToken } from '@/lib/email/replyAddress'
 import { openPixelHtml } from '@/lib/email/openTracking'
+import { rewriteLinksForClickTracking } from '@/lib/email/clickTracking'
 import { formatFromHeader } from '@/lib/email/fromAddress'
 import { appBaseUrl } from '@/lib/config/appUrl'
 import { leadDisplayName } from '@/lib/names/leadName'
@@ -339,7 +340,13 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   // are recorded whichever provider delivers it. HTML part only.
   // Pixel first, then the signature. A client that clips a long message clips
   // from the bottom, and an unloaded pixel records no open at all.
-  const trackedHtmlBody = htmlBody + openPixelHtml(appUrl, rfcMessageId) + signatureHtml
+  // Links in the body and signature are wrapped through the click redirect
+  // before any provider is chosen, so clicks are recorded the same way for
+  // Gmail, Brevo and Resend sends. Unsubscribe and mailto links are untouched.
+  const trackedHtmlBody =
+    rewriteLinksForClickTracking(htmlBody, appUrl, rfcMessageId) +
+    openPixelHtml(appUrl, rfcMessageId) +
+    rewriteLinksForClickTracking(signatureHtml, appUrl, rfcMessageId)
 
   let providerResult: Awaited<ReturnType<typeof dispatchToProvider>>
   let ambiguous = false

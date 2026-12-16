@@ -161,7 +161,6 @@ test('501 data rows are rejected', async () => {
 // ── rejected formats ────────────────────────────────────────────────────────
 
 for (const [name, pattern] of [
-  ['leads.csv', /CSV is no longer supported/i],
   ['leads.xls', /legacy \.xls format/i],
   ['leads.xlsm', /Macro-enabled/i],
   ['leads.xlsb', /Binary workbooks/i],

@@ -51,7 +51,7 @@ export function BatchesPanel() {
     setImportOpen(true)
   }, [activeBrand])
   const importButton = useMemo(
-    () => <Button onClick={openImport}>Import Excel</Button>,
+    () => <Button onClick={openImport}>Import Leads</Button>,
     [openImport],
   )
   useTabActions(importButton)
