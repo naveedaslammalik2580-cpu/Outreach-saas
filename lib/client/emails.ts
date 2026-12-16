@@ -30,6 +30,7 @@ export interface EmailLog {
   /** AUTOMATED (a batch step) or MANUAL (a one-off send). */
   source?: 'AUTOMATED' | 'MANUAL'
   sentBy?: { name: string }
+  lead?: { firstName: string | null; lastName: string | null; company: string | null }
   openedAt?: string
   repliedAt?: string
   bouncedAt?: string

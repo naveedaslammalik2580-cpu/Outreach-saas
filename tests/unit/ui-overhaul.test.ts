@@ -195,12 +195,25 @@ test('the brands page has no slug field or slug line, and styled Edit/Archive bu
   assert.match(page, /<Button variant="warning" size="sm" onClick=\{\(\) => void archive\(brand\)\}>Archive<\/Button>/)
 })
 
-test('an empty reconciliation list is one muted line', () => {
+test('an empty reconciliation list renders nothing', () => {
   const source = read('components', 'emails', 'UncertainSends.tsx')
-  assert.match(source, /return <p className="text-xs text-muted">✓ All sends resolved<\/p>/)
+  assert.ok(!/All sends resolved/.test(source), 'the resolved line is still rendered')
+  assert.match(source, /if \(items\.length === 0 && \(pagination\?\.page \?\? 1\) === 1\) \{\s*return null\s*\}/)
   assert.ok(!/EmptyState/.test(source), 'the large empty state is still used')
   // The explanation box only renders after the empty case has returned.
-  assert.ok(source.indexOf('✓ All sends resolved') < source.indexOf('How to resolve one'))
+  assert.ok(source.indexOf('return null') < source.indexOf('How to resolve one'))
+})
+
+test('email history is chips, stats and cards with no explanatory lines', () => {
+  const panel = read('components', 'emails', 'EmailHistoryPanel.tsx')
+  assert.ok(!/All emails sent across your team/.test(panel), 'the subtitle line is still rendered')
+  assert.ok(!/TabPanelHeader/.test(panel), 'the panel header row is still used')
+  for (const label of ['All', 'Sent', 'Opened', 'Replied', 'Failed']) {
+    assert.match(panel, new RegExp(`label: '${label}'`), `the ${label} filter chip is missing`)
+  }
+  assert.match(panel, /aria-label="Filter email history by member"/)
+  assert.match(panel, /placeholder="Search email\.\.\."/)
+  assert.match(panel, /stats\[bucketOf\(e\)\] \+= 1/, 'stats are not computed from the loaded emails')
 })
 
 // ── 10. unmatched replies tab ───────────────────────────────────────────────

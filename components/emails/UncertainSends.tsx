@@ -25,28 +25,29 @@ export function UncertainSends() {
   const pagination = data?.data?.pagination
   const failed = Boolean(error) || Boolean(data?.error)
 
-  // The usual case — nothing unresolved — is one quiet line. The explanation
-  // and table only appear when there is something a person has to look at.
+  // The usual case — nothing unresolved — renders nothing at all. The
+  // explanation and table only appear when there is something a person has
+  // to look at.
   if (isLoading) {
     return (
-      <p role="status" className="flex items-center gap-2 text-xs text-muted">
+      <p role="status" className="flex items-center gap-2 text-xs text-muted mb-4">
         <Spinner size="sm" /> Checking sends awaiting reconciliation…
       </p>
     )
   }
   if (failed) {
     return (
-      <p className="text-xs text-danger" role="alert">
+      <p className="text-xs text-danger mb-4" role="alert">
         Could not load sends awaiting reconciliation.
       </p>
     )
   }
   if (items.length === 0 && (pagination?.page ?? 1) === 1) {
-    return <p className="text-xs text-muted">✓ All sends resolved</p>
+    return null
   }
 
   return (
-    <section aria-labelledby="uncertain-heading" className="space-y-4">
+    <section aria-labelledby="uncertain-heading" className="space-y-4 mb-6">
       <div>
         <h2 id="uncertain-heading" className="text-lg font-semibold text-ink">
           Awaiting reconciliation

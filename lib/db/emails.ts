@@ -97,6 +97,7 @@ const EMAIL_LIST_SELECT = {
   uncertainAt: true,
   createdAt: true,
   sentBy: { select: { name: true } },
+  lead: { select: { firstName: true, lastName: true, company: true } },
   brand: { select: { id: true, name: true } },
 } as const
 
