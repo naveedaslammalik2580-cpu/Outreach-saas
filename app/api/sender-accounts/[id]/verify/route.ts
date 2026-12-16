@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuth } from '@/middleware/auth'
-import type { AuthContext } from '@/middleware/auth'
+import { withAuth } from '@/lib/auth/withAuth'
+import type { AuthContext } from '@/lib/auth/withAuth'
 import { getSenderAccountById } from '@/lib/db/senderAccounts'
 import { successResponse, errorResponse, notFoundResponse } from '@/lib/api/response'
 import { resolveActor } from '@/lib/server/authz'

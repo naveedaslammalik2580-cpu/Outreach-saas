@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuth } from '@/middleware/auth'
-import type { AuthContext } from '@/middleware/auth'
+import { withAuth } from '@/lib/auth/withAuth'
+import type { AuthContext } from '@/lib/auth/withAuth'
 import { getUnhandledReplyCount } from '@/lib/db'
 import { resolveActor } from '@/lib/server/authz'
 import { resolveBrandContext, scopedBrandIds } from '@/lib/server/brandAccess'

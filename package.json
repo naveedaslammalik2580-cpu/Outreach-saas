@@ -9,7 +9,7 @@
     "dev": "next dev --hostname 127.0.0.1 --port 3100",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint --dir app --dir components --dir lib --dir middleware --dir scripts --dir tests --file instrumentation.ts --file middleware.ts --file sentry.client.config.ts --file sentry.server.config.ts",
+    "lint": "next lint --dir app --dir components --dir lib --dir scripts --dir tests --file instrumentation.ts --file middleware.ts --file sentry.client.config.ts --file sentry.server.config.ts",
     "typecheck": "node node_modules/typescript/bin/tsc --noEmit --incremental false",
     "test:browser": "playwright test",
     "db:push": "node scripts/require-capability.cjs DATABASE_OPERATIONS_ENABLED && node scripts/with-migration-url.cjs db push",

@@ -275,7 +275,7 @@ components/            Shared React components (ui/, brands/, leads/, batches/�
 
 lib/
 ├── api/               Response helpers, request validation, route constants
-├── auth/              JWT, password policy, session version
+├── auth/              JWT, password policy, session version, withAuth wrapper
 ├── client/            Browser-side API wrappers and SWR hooks
 ├── config/            Environment and database-role validation
 ├── context/           Auth and brand React context
@@ -283,7 +283,6 @@ lib/
 ├── email/             Providers, rendering, suppression, transactional
 ├── jobs/              Cron definitions and locking (never started)
 ├── retry/  safety/  security/  server/  utils/  webhooks/  workflow/  xlsx/
-middleware/            Authentication wrapper
 
 prisma/
 ├── schema.prisma      31 models, 15 enums

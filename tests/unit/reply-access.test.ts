@@ -15,7 +15,7 @@ test('real reply content route permits owners/admins and hides inaccessible reco
   await h.prisma.leadReply.create({ data: { id: 'reply1', emailLogId: 'original1', brandId: 'brand1', providerMessageId: 'provider-1', leadId: 'lead1', workspaceId: 'ws1', bodyText: 'Owner reply', receivedAt: new Date() } })
   await h.prisma.leadReply.create({ data: { id: 'foreign-reply', providerMessageId: 'provider-2', leadId: 'lead1', workspaceId: 'ws2', bodyText: 'Must not leak', receivedAt: new Date() } })
   let actorId = 'owner1'
-  const authPath = path.resolve(__dirname, '../../middleware/auth.js')
+  const authPath = path.resolve(__dirname, '../../lib/auth/withAuth.js')
   require.cache[authPath] = {
     id: authPath, filename: authPath, loaded: true,
     exports: { withAuth: (handler: Function) => (request: unknown) => handler(request, { userId: actorId, workspaceId: 'forged-token-workspace' }) },

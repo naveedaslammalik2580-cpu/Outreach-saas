@@ -20,7 +20,7 @@ database, provider or scheduler.
 
 | Area | Source | Decision | Reason |
 | --- | --- | --- | --- |
-| `middleware/auth.ts` (`withAuth`) | token, CSRF, rate limit, headers | **KEEP** | Correct shape. Wrapped rather than replaced. |
+| `lib/auth/withAuth.ts` (`withAuth`) | token, CSRF, rate limit, headers | **KEEP** | Correct shape. Wrapped rather than replaced. |
 | Role checks in routes | `getUserById` then compare | **KEEP + consolidate** | Already read from the DB, not the JWT. Now behind one helper. |
 | `lib/api/response.ts` | envelope helpers | **KEEP** | The client already speaks this shape. |
 | Actor resolution | scattered per route | **ADD** `lib/server/authz.ts` | One place resolves role *and* workspace from the user row; `workspaceId` in the token is a convenience claim, never authority. |

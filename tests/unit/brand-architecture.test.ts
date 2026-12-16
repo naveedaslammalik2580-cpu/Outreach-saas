@@ -119,7 +119,7 @@ test('real email history route resolves actor workspace and combines brand and h
   await h.prisma.emailLog.create({ data: { id: 'other-owner', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'admin1', sentById: 'admin1' } })
   await h.prisma.emailLog.create({ data: { id: 'unassigned', workspaceId: 'ws1', brandId: 'brand2', ownerId: 'owner1', sentById: 'owner1' } })
   let actorId = 'owner1'
-  const authPath = path.resolve(__dirname, '../../middleware/auth.js')
+  const authPath = path.resolve(__dirname, '../../lib/auth/withAuth.js')
   require.cache[authPath] = { id: authPath, filename: authPath, loaded: true, exports: {
     withAuth: (handler: (req: NextRequest, ctx: { userId: string; workspaceId: string }) => Promise<Response>) =>
       (req: NextRequest) => handler(req, { userId: actorId, workspaceId: 'forged' }),

@@ -17,7 +17,7 @@ import { NextRequest } from 'next/server'
 import { createHarness, type Harness } from './helpers/service-harness'
 
 function forgeAuth(userId: () => string) {
-  const authPath = path.resolve(__dirname, '../../middleware/auth.js')
+  const authPath = path.resolve(__dirname, '../../lib/auth/withAuth.js')
   require.cache[authPath] = {
     id: authPath, filename: authPath, loaded: true,
     exports: {

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuth } from '@/middleware/auth'
-import type { AuthContext } from '@/middleware/auth'
+import { withAuth } from '@/lib/auth/withAuth'
+import type { AuthContext } from '@/lib/auth/withAuth'
 import { getAllUsers, getUserByEmail, createMemberWithBrands } from '@/lib/db/users'
 import { memberBrandIdsByUser } from '@/lib/db/brands'
 import { getUserById } from '@/lib/db/users'

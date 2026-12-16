@@ -1,5 +1,5 @@
 import type { NextRequest } from 'next/server'
-import { withAuth, type AuthContext } from '@/middleware/auth'
+import { withAuth, type AuthContext } from '@/lib/auth/withAuth'
 import { prisma } from '@/lib/db/client'
 import { successResponse, errorResponse } from '@/lib/api/response'
 import { validateAvatarDataUrl } from '@/lib/server/avatar'

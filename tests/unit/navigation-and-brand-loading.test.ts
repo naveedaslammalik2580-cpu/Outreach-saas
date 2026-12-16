@@ -96,7 +96,7 @@ let actorId = 'admin1'
 
 async function setup(): Promise<Harness> {
   const h = createHarness()
-  const authPath = path.resolve(__dirname, '../../middleware/auth.js')
+  const authPath = path.resolve(__dirname, '../../lib/auth/withAuth.js')
   require.cache[authPath] = {
     id: authPath, filename: authPath, loaded: true,
     exports: {

@@ -7,7 +7,7 @@
  * `Number.isInteger(tokenVersion) && tokenVersion === currentVersion` via a local
  * helper, and it uses the real `lib/auth/jwt` for claim-level rejection. What it
  * does not do is run the rule through the code that actually enforces it. So a
- * change to `middleware/auth.ts` could break authorization while every test in
+ * change to `lib/auth/withAuth.ts` could break authorization while every test in
  * that file still passed.
  *
  * These tests drive the real `withAuth` wrapper with real signed tokens and a
@@ -30,7 +30,7 @@ import assert from 'node:assert/strict'
 import { createHarness } from './helpers/service-harness'
 
 type JwtModule = typeof import('@/lib/auth/jwt')
-type AuthModule = typeof import('@/middleware/auth')
+type AuthModule = typeof import('@/lib/auth/withAuth')
 
 const USER = 'sv-user-1'
 const OTHER = 'sv-user-2'
@@ -79,7 +79,7 @@ function wire(initial: number, otherInitial = 0): Wired {
   )
 
   const jwt = h.load<JwtModule>('lib/auth/jwt.js')
-  const { withAuth } = h.load<AuthModule>('middleware/auth.js')
+  const { withAuth } = h.load<AuthModule>('lib/auth/withAuth.js')
 
   const rowFor = (userId: string) => {
     const row = h.prisma.user.rows.find((r) => r['id'] === userId)

@@ -16,7 +16,7 @@ let actorId = 'owner1'
 let actorWorkspaceId = 'ws1'
 
 function installAuth(h: Harness) {
-  const authPath = path.resolve(__dirname, '../../middleware/auth.js')
+  const authPath = path.resolve(__dirname, '../../lib/auth/withAuth.js')
   require.cache[authPath] = {
     id: authPath,
     filename: authPath,
@@ -656,8 +656,8 @@ test('performance never reaches across workspaces', async () => {
 test('every protected collection refuses an anonymous caller', async () => {
   const h = createHarness()
   await seedOwnershipFixture(h)
-  // Drop the stubbed middleware/auth so the real withAuth runs against an unauthenticated request.
-  const authPath = path.resolve(__dirname, '../../middleware/auth.js')
+  // Drop the stubbed lib/auth/withAuth so the real withAuth runs against an unauthenticated request.
+  const authPath = path.resolve(__dirname, '../../lib/auth/withAuth.js')
   delete require.cache[authPath]
 
   const modules: Array<[string, string]> = [

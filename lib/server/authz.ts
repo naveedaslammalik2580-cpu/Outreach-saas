@@ -12,7 +12,7 @@
  */
 import { Role } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
-import type { AuthContext } from '@/middleware/auth'
+import type { AuthContext } from '@/lib/auth/withAuth'
 import { forbiddenResponse, notFoundResponse, unauthorizedResponse } from '@/lib/api/response'
 import type { NextResponse } from 'next/server'
 

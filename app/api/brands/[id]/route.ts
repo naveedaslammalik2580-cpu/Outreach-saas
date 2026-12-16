@@ -5,8 +5,8 @@
  * admin-only — a member assigned to a brand may work in it, not reshape it.
  */
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuth } from '@/middleware/auth'
-import type { AuthContext } from '@/middleware/auth'
+import { withAuth } from '@/lib/auth/withAuth'
+import type { AuthContext } from '@/lib/auth/withAuth'
 import { resolveActor } from '@/lib/server/authz'
 import { requireBrandAccess, requireWorkspaceAdmin } from '@/lib/server/brandAccess'
 import {

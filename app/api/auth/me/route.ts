@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuth, type AuthContext } from '@/middleware/auth'
+import { withAuth, type AuthContext } from '@/lib/auth/withAuth'
 
 /**
  * The current user's profile.

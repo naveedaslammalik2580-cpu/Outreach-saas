@@ -36,5 +36,5 @@ export function validateCsrfToken(request: NextRequest): boolean {
 }
 
 // L-03: withCsrf wrapper removed — CSRF validation is applied centrally in
-// middleware/auth.ts (withAuth) for all cookie-authenticated mutating requests.
+// lib/auth/withAuth.ts (withAuth) for all cookie-authenticated mutating requests.
 // Keeping a second, unused wrapper would only create maintenance confusion.

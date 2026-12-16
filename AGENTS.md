@@ -5,7 +5,7 @@ Permanent operating rules for AI agents working in this repository.
 ## 1. The root application is authoritative
 
 The Next.js application at the repository root (`app/`, `components/`, `lib/`,
-`middleware/`, `prisma/`, `scripts/`, `tests/`) is the single source of truth.
+`prisma/`, `scripts/`, `tests/`) is the single source of truth.
 
 - Never reintroduce duplicate or mirrored copies of the application tree.
 - If a nested tree, export dump, or vendored copy is found, treat the root as

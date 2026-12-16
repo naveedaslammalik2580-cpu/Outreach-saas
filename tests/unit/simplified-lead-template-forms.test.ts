@@ -86,7 +86,7 @@ test('POST /api/leads stores a lead created from only an email', async () => {
   await h.prisma.workspace.create({ data: { id: 'ws1', name: 'W', timezone: 'UTC', emailProvider: 'auto' } })
   await h.prisma.brand.create({ data: { id: 'brand1', workspaceId: 'ws1', name: 'B', slug: 'b', status: 'ACTIVE' } })
   await h.prisma.user.create({ data: { id: 'admin1', name: 'Admin', email: 'admin@example.invalid', role: 'ADMIN', workspaceId: 'ws1' } })
-  const authPath = path.resolve(__dirname, '../../middleware/auth.js')
+  const authPath = path.resolve(__dirname, '../../lib/auth/withAuth.js')
   require.cache[authPath] = {
     id: authPath, filename: authPath, loaded: true,
     exports: { withAuth: (handler: (r: NextRequest, c: { userId: string; workspaceId: string }) => Promise<Response>) => (r: NextRequest) => handler(r, { userId: 'admin1', workspaceId: 'forged' }) },

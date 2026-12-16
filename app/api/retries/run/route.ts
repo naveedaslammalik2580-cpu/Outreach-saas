@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuth } from '@/middleware/auth'
-import type { AuthContext } from '@/middleware/auth'
+import { withAuth } from '@/lib/auth/withAuth'
+import type { AuthContext } from '@/lib/auth/withAuth'
 import { getUserById } from '@/lib/db'
 import { Role } from '@/lib/db/types'
 import { scheduleFailedEmailRetries, executePendingRetries } from '@/lib/retry/engine'

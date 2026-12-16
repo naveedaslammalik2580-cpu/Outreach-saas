@@ -117,7 +117,7 @@ async function avatarSetup(): Promise<Harness> {
   for (const id of ['u1', 'u2']) {
     await h.prisma.user.create({ data: { id, name: id, email: `${id}@example.invalid`, role: 'USER', workspaceId: 'ws1', avatarUrl: null } })
   }
-  const authPath = path.resolve(__dirname, '../../middleware/auth.js')
+  const authPath = path.resolve(__dirname, '../../lib/auth/withAuth.js')
   require.cache[authPath] = {
     id: authPath, filename: authPath, loaded: true,
     exports: { withAuth: (handler: (r: NextRequest, c: { userId: string; workspaceId: string }) => Promise<Response>) => (r: NextRequest) => handler(r, { userId: 'u1', workspaceId: 'ws1' }) },
@@ -229,7 +229,7 @@ async function unmatchedSetup(): Promise<Harness> {
 }
 
 const forge = (who: string) => {
-  const authPath = path.resolve(__dirname, '../../middleware/auth.js')
+  const authPath = path.resolve(__dirname, '../../lib/auth/withAuth.js')
   require.cache[authPath] = {
     id: authPath, filename: authPath, loaded: true,
     exports: { withAuth: (handler: (r: NextRequest, c: { userId: string; workspaceId: string }) => Promise<Response>) => (r: NextRequest) => handler(r, { userId: who, workspaceId: 'forged' }) },

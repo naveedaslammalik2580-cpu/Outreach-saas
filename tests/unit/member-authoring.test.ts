@@ -39,7 +39,7 @@ type SenderItemRoute = typeof import('../../app/api/sender-accounts/[id]/route')
 let actorId = 'owner1'
 
 function installAuth() {
-  const authPath = path.resolve(__dirname, '../../middleware/auth.js')
+  const authPath = path.resolve(__dirname, '../../lib/auth/withAuth.js')
   require.cache[authPath] = {
     id: authPath,
     filename: authPath,

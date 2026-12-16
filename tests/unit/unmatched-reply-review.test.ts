@@ -31,7 +31,7 @@ type ItemRoute = typeof import('../../app/api/admin/unmatched-replies/[id]/route
 let actorId = 'adminA'
 
 function installAuth() {
-  const authPath = path.resolve(__dirname, '../../middleware/auth.js')
+  const authPath = path.resolve(__dirname, '../../lib/auth/withAuth.js')
   require.cache[authPath] = {
     id: authPath, filename: authPath, loaded: true,
     exports: {

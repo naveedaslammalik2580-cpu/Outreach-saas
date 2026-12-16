@@ -1,6 +1,6 @@
 import { requireBrandRecordAccess } from '@/lib/server/brandAccess'
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuth } from '@/middleware/auth'
+import { withAuth } from '@/lib/auth/withAuth'
 import { resolveActor, ownershipScope } from '@/lib/server/authz'
 import { prisma } from '@/lib/db/client'
 import { getLeadReplies } from '@/lib/db/leadReplies'

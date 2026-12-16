@@ -33,7 +33,7 @@ async function setup() {
       bannerImageData: Buffer.from('image bytes that must never enter template JSON'),
     } })
   }
-  const authPath = path.resolve(__dirname, '../../middleware/auth.js')
+  const authPath = path.resolve(__dirname, '../../lib/auth/withAuth.js')
   require.cache[authPath] = { id: authPath, filename: authPath, loaded: true,
     exports: { withAuth: (handler: (req: NextRequest, context: unknown) => Promise<Response>) => (req: NextRequest) => handler(req, { userId: 'owner1', workspaceId: 'forged' }) },
   } as NodeJS.Module

@@ -6,8 +6,8 @@
  * POST — admin only. Creating a brand is a workspace-shaping act.
  */
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuth } from '@/middleware/auth'
-import type { AuthContext } from '@/middleware/auth'
+import { withAuth } from '@/lib/auth/withAuth'
+import type { AuthContext } from '@/lib/auth/withAuth'
 import { resolveActor } from '@/lib/server/authz'
 import {
   listAccessibleBrands,
