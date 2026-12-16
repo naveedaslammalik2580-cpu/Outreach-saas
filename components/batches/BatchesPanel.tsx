@@ -5,7 +5,6 @@ import Link from 'next/link'
 import type { Route } from 'next'
 import useSWR from 'swr'
 import { formatDistanceToNow } from 'date-fns'
-import { TabPanelHeader } from '@/components/ui/TabLayout'
 import { Spinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Pagination } from '@/components/ui/Pagination'
@@ -44,8 +43,6 @@ export function BatchesPanel() {
 
   return (
     <>
-      <TabPanelHeader subtitle="Imported leads become a batch you review, approve and schedule" />
-
       <div className="flex flex-wrap gap-2 mb-4">
         <select
           aria-label="Filter by state"
