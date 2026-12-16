@@ -37,6 +37,8 @@ export function BrandProvider({ children, pendingShell = null }: {
 }) {
   const pathname = usePathname()
   const generation = useRef(0)
+  // Brands fetch started before the session resolves (see effect below).
+  const earlyBrands = useRef<Promise<{ data: BrandSummary[] | null; error: string | null }> | null>(null)
   const { user, isAdmin, loading: authLoading } = useAuth()
   const [brands, setBrands] = useState<BrandSummary[]>([])
   const [selectedId, setSelectedId] = useState('__none__')
@@ -55,7 +57,10 @@ export function BrandProvider({ children, pendingShell = null }: {
     const version = ++generation.current
     // The summary view: exactly what the selector and brand pickers need, in one
     // query, without the per-brand record counts the full view computes.
-    const result = await apiRequest<BrandSummary[]>('GET', '/api/brands?view=summary')
+    const result = await (earlyBrands.current ?? apiRequest<BrandSummary[]>('GET', '/api/brands?view=summary'))
+    // A failed early fetch (e.g. signed out at first paint) must not be
+    // reused after sign-in; only a successful one is worth keeping.
+    if (result.error || !result.data) earlyBrands.current = null
     if (version !== generation.current) return
     if (result.error || !result.data) { setError(result.error ?? 'Could not load brands'); return }
     const available = result.data
@@ -68,6 +73,18 @@ export function BrandProvider({ children, pendingShell = null }: {
     setError(null)
     setLoadedFor(user.id)
   }, [user, key, isAdmin, choose])
+  // Start the brands request at first paint on dashboard routes, in parallel
+  // with `/api/auth/me`, instead of waiting for the session to resolve first.
+  // The request is cookie-authenticated server-side, so it does not need the
+  // user object; `refresh` still applies selection/remembered-brand logic
+  // once the user is known. This removes one sequential round-trip stage
+  // (auth -> brands -> page data becomes auth+brands -> page data).
+  useEffect(() => {
+    if (!isPublicPath(pathname) && !earlyBrands.current) {
+      earlyBrands.current = apiRequest<BrandSummary[]>('GET', '/api/brands?view=summary')
+    }
+  }, [pathname])
+
   useEffect(() => {
     setRequestBrand('__none__')
     setLoadedFor(null)

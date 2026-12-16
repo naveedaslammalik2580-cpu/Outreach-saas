@@ -131,5 +131,6 @@ test('grouping uses a fixed number of queries, not a set per user', async () => 
     }
   }
   await perf.performanceForWorkspace('ws1')
-  assert.ok(calls <= 14, `expected a fixed query count, got ${calls}`)
+  // Outcome-split groupBy replaced five separate counts (2026-12-16 speed pass).
+  assert.ok(calls <= 12, `expected a fixed query count, got ${calls}`)
 })

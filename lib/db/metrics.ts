@@ -82,6 +82,33 @@ const DELIVERED = { ...SENT, bouncedAt: null } as const
 
 const percent = (part: number, whole: number) => (whole > 0 ? Math.min(100, (part / whole) * 100) : 0)
 
+/**
+ * Sent/delivered/opened/clicked/bounced in two aggregate reads instead of
+ * five counts. `_count: { openedAt: true }` counts non-null values, so one
+ * aggregate over the SENT set yields sent + clicked + bounced, and one over
+ * the DELIVERED set yields delivered + opened — the exact same definitions
+ * the five separate counts used, in two round trips.
+ */
+async function emailCounts(scope: Record<string, unknown>) {
+  const [sentAgg, deliveredAgg] = await Promise.all([
+    prisma.emailLog.aggregate({
+      where: { ...scope, ...SENT },
+      _count: { _all: true, clickedAt: true, bouncedAt: true },
+    }),
+    prisma.emailLog.aggregate({
+      where: { ...scope, ...DELIVERED },
+      _count: { _all: true, openedAt: true },
+    }),
+  ])
+  return {
+    sent: sentAgg._count._all,
+    clicked: sentAgg._count.clickedAt,
+    bounced: sentAgg._count.bouncedAt,
+    delivered: deliveredAgg._count._all,
+    opened: deliveredAgg._count.openedAt,
+  }
+}
+
 async function workspaceTimeZone(workspaceId: string): Promise<string> {
   const row = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { timezone: true } })
   return row?.timezone || 'UTC'
@@ -108,19 +135,14 @@ export async function getUserMetrics(userId: string, workspaceId: string, brandI
 
   const [
     totalLeads,
-    totalEmailsSent,
-    delivered,
-    opened,
+    { sent: totalEmailsSent, delivered, opened, clicked },
     repliedLeads,
-    clicked,
     stageGroups,
     followUpsDue,
     followUpsOverdue,
   ] = await Promise.all([
     prisma.lead.count({ where: { ownerId: userId, workspaceId, brandId: { in: brandIds } } }),
-    prisma.emailLog.count({ where: { ...sentByUser, ...SENT } }),
-    prisma.emailLog.count({ where: { ...sentByUser, ...DELIVERED } }),
-    prisma.emailLog.count({ where: { ...sentByUser, ...DELIVERED, openedAt: { not: null } } }),
+    emailCounts(sentByUser),
     // Leads, not messages: a lead who replies three times has replied once.
     // Includes replies recorded by hand, which set no flag on any EmailLog.
     prisma.leadReply.findMany({
@@ -128,7 +150,6 @@ export async function getUserMetrics(userId: string, workspaceId: string, brandI
       select: { leadId: true },
       distinct: ['leadId'],
     }),
-    prisma.emailLog.count({ where: { ...sentByUser, ...SENT, clickedAt: { not: null } } }),
     prisma.lead.groupBy({
       by: ['stage'],
       where: { ownerId: userId, workspaceId, brandId: { in: brandIds } },
@@ -179,9 +200,9 @@ export async function getUserMetrics(userId: string, workspaceId: string, brandI
  *
  * Two things shape this function.
  *
- * **Everything independent is read together.** These twelve reads do not depend
- * on one another, so they are issued as one batch. Against a remote database the
- * round trip dominates, and twelve sequential reads cost twelve of them.
+ * **Everything independent is read together.** These reads do not depend
+ * on one another, so they are issued in two waves (see the concurrency note
+ * above). Against a remote database the round trip dominates.
  *
  * **Per-campaign figures are aggregated, not looped.** The previous version ran
  * three counts for every campaign, so a workspace with a hundred campaigns issued
@@ -191,34 +212,27 @@ export async function getUserMetrics(userId: string, workspaceId: string, brandI
 export async function getAdminMetrics(workspaceId: string, brandIds: string[]): Promise<AdminMetrics> {
   const scope = { workspaceId, brandId: { in: brandIds } } as const
 
-  // Two independent instants, derived before any query runs, with "today" in
-  // the workspace's own time zone. See `followUpWindows` for the mutation bug
-  // this shape exists to prevent.
-  const { due: now, overdue: startOfToday } = followUpWindows(new Date(), await workspaceTimeZone(workspaceId))
-
-  // Wave 1 of 3. See MAX-concurrency note above `followUpWindows`.
-  const [totalLeads, totalUsers, totalEmailsSent, delivered] = await Promise.all([
+  // The workspace timezone read runs alongside the first wave instead of
+  // before it: only the follow-up windows need it, so it should not add a
+  // sequential round trip in front of every other figure.
+  const [timeZone, totalLeads, totalUsers, email, repliedLeads] = await Promise.all([
+    workspaceTimeZone(workspaceId),
     prisma.lead.count({ where: scope }),
     prisma.user.count({ where: { workspaceId } }),
-    prisma.emailLog.count({ where: { ...scope, ...SENT } }),
-    prisma.emailLog.count({ where: { ...scope, ...DELIVERED } }),
-  ])
-
-  const [opened, repliedLeads, clicked, bounced, followUpsDue] = await Promise.all([
-    prisma.emailLog.count({ where: { ...scope, ...DELIVERED, openedAt: { not: null } } }),
+    emailCounts(scope),
     prisma.leadReply.findMany({
       where: { workspaceId, brandId: { in: brandIds } },
       select: { leadId: true },
       distinct: ['leadId'],
     }),
-    prisma.emailLog.count({ where: { ...scope, ...SENT, clickedAt: { not: null } } }),
-    prisma.emailLog.count({ where: { ...scope, ...SENT, bouncedAt: { not: null } } }),
+  ])
+  const { sent: totalEmailsSent, delivered, opened, clicked, bounced } = email
+  const { due: now, overdue: startOfToday } = followUpWindows(new Date(), timeZone)
+
+  const [followUpsDue, followUpsOverdue, stageGroups, users, campaigns, senderAccounts] = await Promise.all([
     prisma.followUp.count({
       where: { lead: { workspaceId }, brandId: { in: brandIds }, done: false, scheduledAt: { lte: now } },
     }),
-  ])
-
-  const [followUpsOverdue, stageGroups, users, campaigns, senderAccounts] = await Promise.all([
     prisma.followUp.count({
       where: {
         lead: { workspaceId },
@@ -286,39 +300,33 @@ export async function getAdminMetrics(workspaceId: string, brandIds: string[]): 
   }
   if (topPerformer && topPerformer.emailCount === 0) topPerformer = null
 
-  // Three aggregates covering every campaign, in place of three counts each.
-  // The filters match the previous per-campaign queries exactly — scoped by
-  // campaign id only, deliberately: a campaign already belongs to one brand and
-  // the campaign list above is brand-scoped, so adding a brand filter here would
-  // change the numbers rather than preserve them.
+  // One aggregate covering every campaign, in place of three counts each.
+  // `_count: { openedAt: true }` counts non-null values, so a single groupBy
+  // yields opened/replied/bounced per campaign. The filter matches the
+  // previous per-campaign queries exactly — scoped by campaign id only,
+  // deliberately: a campaign already belongs to one brand and the campaign
+  // list above is brand-scoped, so adding a brand filter here would change
+  // the numbers rather than preserve them.
   const campaignIds = campaigns.map((c) => c.id)
-  const byCampaign = async (field: 'openedAt' | 'repliedAt' | 'bouncedAt') => {
-    if (campaignIds.length === 0) return new Map<string, number>()
-    const groups = await prisma.emailLog.groupBy({
-      by: ['campaignId'],
-      where: { campaignId: { in: campaignIds }, [field]: { not: null } },
-      _count: { _all: true },
-    })
-    return new Map(
-      groups
-        .filter((g): g is typeof g & { campaignId: string } => g.campaignId !== null)
-        .map((g) => [g.campaignId, g._count._all]),
-    )
-  }
-
-  const [openedByCampaign, repliedByCampaign, bouncedByCampaign] = await Promise.all([
-    byCampaign('openedAt'),
-    byCampaign('repliedAt'),
-    byCampaign('bouncedAt'),
-  ])
+  const campaignGroups = campaignIds.length === 0 ? [] : await prisma.emailLog.groupBy({
+    by: ['campaignId'],
+    where: { campaignId: { in: campaignIds } },
+    _count: { _all: true, openedAt: true, repliedAt: true, bouncedAt: true },
+  })
+  type CampaignCount = { _all: number; openedAt: number; repliedAt: number; bouncedAt: number }
+  const byCampaignId = new Map<string, CampaignCount>(
+    (campaignGroups as Array<{ campaignId: string | null; _count: CampaignCount }>)
+      .filter((g): g is { campaignId: string; _count: CampaignCount } => g.campaignId !== null)
+      .map((g) => [g.campaignId, g._count] as [string, CampaignCount]),
+  )
 
   const campaignStats = campaigns.map((campaign) => ({
     campaignId: campaign.id,
     name: campaign.name,
     sent: campaign._count.emailLogs,
-    opened: openedByCampaign.get(campaign.id) ?? 0,
-    replied: repliedByCampaign.get(campaign.id) ?? 0,
-    bounced: bouncedByCampaign.get(campaign.id) ?? 0,
+    opened: byCampaignId.get(campaign.id)?.openedAt ?? 0,
+    replied: byCampaignId.get(campaign.id)?.repliedAt ?? 0,
+    bounced: byCampaignId.get(campaign.id)?.bouncedAt ?? 0,
   }))
 
   const senderAccountStats = senderAccounts.map((sa) => ({

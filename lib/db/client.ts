@@ -10,10 +10,14 @@ const globalForPrisma = globalThis as unknown as {
 const rawPrisma =
   globalForPrisma.prisma ??
   new PrismaClient({
+    // Query logging is opt-in even in development: printing every query
+    // floods the terminal (hiding real errors) and adds per-query overhead
+    // on top of an already remote database. Set PRISMA_QUERY_LOG=true to
+    // turn it back on while debugging.
     log:
-      process.env.NODE_ENV === 'development'
+      process.env.PRISMA_QUERY_LOG === 'true'
         ? ['query', 'error', 'warn']
-        : ['error'],
+        : ['error', 'warn'],
   })
 
 // C-04: always cache on globalThis regardless of environment.

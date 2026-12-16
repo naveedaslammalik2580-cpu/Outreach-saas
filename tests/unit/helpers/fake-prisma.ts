@@ -246,7 +246,8 @@ class FakeModel {
     if (by.length === 0) throw new Error('[fake-prisma] groupBy requires at least one `by` field')
 
     const matching = this.rows.filter((r) => matches(r, args['where']))
-    const groups = new Map<string, { key: Row; count: number }>()
+    const countFields = Object.keys((args['_count'] as Row | undefined) ?? {}).filter((f) => f !== '_all')
+    const groups = new Map<string, { key: Row; count: number; fields: Record<string, number> }>()
 
     for (const row of matching) {
       const key: Row = {}
@@ -255,12 +256,28 @@ class FakeModel {
       // collide with a different grouping, and null stays distinct from the
       // string "null".
       const id = JSON.stringify(by.map((f) => row[f] ?? null))
-      const existing = groups.get(id)
-      if (existing) existing.count += 1
-      else groups.set(id, { key, count: 1 })
+      let group = groups.get(id)
+      if (!group) {
+        group = { key, count: 0, fields: Object.fromEntries(countFields.map((f) => [f, 0])) }
+        groups.set(id, group)
+      }
+      group.count += 1
+      // Prisma counts a named field only where it is non-null.
+      for (const field of countFields) if (row[field] != null) group.fields[field]! += 1
     }
 
-    return [...groups.values()].map((g) => ({ ...g.key, _count: { _all: g.count } }))
+    return [...groups.values()].map((g) => ({ ...g.key, _count: { _all: g.count, ...g.fields } }))
+  }
+
+  /** `_count` aggregate: `_all` plus non-null counts per named field. */
+  async aggregate(args: Row = {}): Promise<Row> {
+    const matching = this.rows.filter((r) => matches(r, args['where']))
+    const countFields = Object.keys((args['_count'] as Row | undefined) ?? {}).filter((f) => f !== '_all')
+    const counts: Record<string, number> = { _all: matching.length }
+    for (const field of countFields) {
+      counts[field] = matching.filter((r) => r[field] != null).length
+    }
+    return { _count: counts }
   }
 
   async create(args: Row): Promise<Row> {

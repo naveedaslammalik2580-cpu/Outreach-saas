@@ -81,12 +81,8 @@ export async function performanceForUser(
 
   const [
     leadsOwned,
-    emailsAttempted,
-    emailsAccepted,
+    outcomeGroups,
     contactedLeads,
-    opened,
-    bounced,
-    failed,
     repliedLogs,
     pendingFollowUps,
     activeBatches,
@@ -96,17 +92,17 @@ export async function performanceForUser(
     mailboxRows,
   ] = await Promise.all([
     prisma.lead.count({ where: { ...brandScope, workspaceId, ownerId: user.id } }),
-    prisma.emailLog.count({ where }),
-    prisma.emailLog.count({ where: acceptedWhere }),
+    // Attempted/accepted/opened/bounced/failed from one grouped read:
+    // `_count: { openedAt: true }` counts non-null values per outcome.
+    prisma.emailLog.groupBy({
+      by: ['outcome'], where, _count: { _all: true, openedAt: true, bouncedAt: true },
+    }),
     // Distinct leads is what makes "contacted" a people count, not a send count.
     prisma.emailLog.findMany({
       where: acceptedWhere,
       select: { leadId: true },
       distinct: ['leadId'],
     }),
-    prisma.emailLog.count({ where: { ...acceptedWhere, openedAt: { not: null } } }),
-    prisma.emailLog.count({ where: { ...acceptedWhere, bouncedAt: { not: null } } }),
-    prisma.emailLog.count({ where: { ...where, outcome: SendOutcome.FAILED } }),
     prisma.emailLog.findMany({
       where: { ...acceptedWhere, repliedAt: { not: null } },
       select: { leadId: true },
@@ -133,6 +129,14 @@ export async function performanceForUser(
     }),
   ])
 
+  type OutcomeGroup = { outcome: string; _count: { _all: number; openedAt: number; bouncedAt: number } }
+  const groups = outcomeGroups as OutcomeGroup[]
+  const acceptedGroup = groups.find((g) => g.outcome === SendOutcome.ACCEPTED)
+  const emailsAttempted = groups.reduce((sum: number, g) => sum + g._count._all, 0)
+  const emailsAccepted = acceptedGroup?._count._all ?? 0
+  const opened = acceptedGroup?._count.openedAt ?? 0
+  const bounced = acceptedGroup?._count.bouncedAt ?? 0
+  const failed = groups.find((g) => g.outcome === SendOutcome.FAILED)?._count._all ?? 0
   const uniqueLeadsContacted = contactedLeads.length
   // Distinct leads, so several replies from one person count once.
   const leadsReplied = new Set(repliedLogs.map((r) => r.leadId)).size
@@ -223,12 +227,8 @@ async function performanceGrouped(
 
   const [
     leadsOwned,
-    emailsAttempted,
-    emailsAccepted,
+    outcomeGroups,
     contactedPairs,
-    opened,
-    bounced,
-    failed,
     repliedLogs,
     pendingFollowUps,
     activeBatches,
@@ -240,19 +240,13 @@ async function performanceGrouped(
     countBy(() => prisma.lead.groupBy({
       by: ['ownerId'], where: { ...brandScope, workspaceId, ownerId: { in: ids } }, _count: { _all: true },
     }) as never, 'ownerId'),
-    countBy(() => prisma.emailLog.groupBy({ by: ['sentById'], where, _count: { _all: true } }) as never, 'sentById'),
-    countBy(() => prisma.emailLog.groupBy({ by: ['sentById'], where: acceptedWhere, _count: { _all: true } }) as never, 'sentById'),
+    // Attempted/accepted/opened/bounced/failed per sender from one grouped
+    // read, split by outcome; `_count` field counts are non-null counts.
+    prisma.emailLog.groupBy({
+      by: ['sentById', 'outcome'], where, _count: { _all: true, openedAt: true, bouncedAt: true },
+    }),
     // One row per (sender, lead): the number of rows per sender is the distinct-lead count.
     prisma.emailLog.groupBy({ by: ['sentById', 'leadId'], where: acceptedWhere, _count: { _all: true } }),
-    countBy(() => prisma.emailLog.groupBy({
-      by: ['sentById'], where: { ...acceptedWhere, openedAt: { not: null } }, _count: { _all: true },
-    }) as never, 'sentById'),
-    countBy(() => prisma.emailLog.groupBy({
-      by: ['sentById'], where: { ...acceptedWhere, bouncedAt: { not: null } }, _count: { _all: true },
-    }) as never, 'sentById'),
-    countBy(() => prisma.emailLog.groupBy({
-      by: ['sentById'], where: { ...where, outcome: SendOutcome.FAILED }, _count: { _all: true },
-    }) as never, 'sentById'),
     prisma.emailLog.findMany({
       where: { ...acceptedWhere, repliedAt: { not: null } },
       select: { sentById: true, leadId: true },
@@ -304,6 +298,21 @@ async function performanceGrouped(
       const owner = ownerOf.get(r.leadId)
       if (owner) manualByOwner.set(owner, (manualByOwner.get(owner) ?? 0) + 1)
     }
+  }
+
+  const emailsAttempted = new Map<string, number>()
+  const emailsAccepted = new Map<string, number>()
+  const opened = new Map<string, number>()
+  const bounced = new Map<string, number>()
+  const failed = new Map<string, number>()
+  for (const g of outcomeGroups) {
+    emailsAttempted.set(g.sentById, (emailsAttempted.get(g.sentById) ?? 0) + g._count._all)
+    if (g.outcome === SendOutcome.ACCEPTED) {
+      emailsAccepted.set(g.sentById, g._count._all)
+      opened.set(g.sentById, g._count.openedAt)
+      bounced.set(g.sentById, g._count.bouncedAt)
+    }
+    if (g.outcome === SendOutcome.FAILED) failed.set(g.sentById, g._count._all)
   }
 
   return users.map((user) => {
