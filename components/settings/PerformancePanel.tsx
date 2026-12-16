@@ -8,7 +8,6 @@
  */
 import { useState } from 'react'
 import useSWR from 'swr'
-import { TabPanelHeader } from '@/components/ui/TabLayout'
 import { Spinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Button } from '@/components/ui/Button'
@@ -85,13 +84,6 @@ export function PerformancePanel() {
 
   return (
     <>
-      <TabPanelHeader
-        subtitle={
-          adminView
-            ? 'Per-user outreach results across this workspace'
-            : 'Your own outreach results'
-        }
-      />
 
       {adminView && (
         <div className="flex flex-wrap items-end gap-2 mb-4">
@@ -142,7 +134,7 @@ export function PerformancePanel() {
           {error}
         </div>
       ) : rows.length === 0 ? (
-        <EmptyState icon="📊" title="No results" description="No activity matched these filters." />
+        <EmptyState icon="📊" title="No results" />
       ) : (
         <div className="rounded-xl border border-border bg-bg2 overflow-x-auto">
           <table className="w-full text-xs">

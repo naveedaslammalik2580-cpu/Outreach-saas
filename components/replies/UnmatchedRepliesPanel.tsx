@@ -105,7 +105,6 @@ export function UnmatchedRepliesPanel() {
         <EmptyState
           icon="📭"
           title="Nothing to review"
-          description="Every inbound message that could be placed has been matched to a conversation."
         />
       ) : (
         <div className="overflow-x-auto rounded-card border border-border bg-bg2">

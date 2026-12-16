@@ -1,12 +1,12 @@
 'use client'
 import { useBrands } from '@/lib/context/brand-context'
 
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import useSWR from 'swr'
 import { format } from 'date-fns'
 import { Pagination } from '@/components/ui/Pagination'
-import { TabPanelHeader } from '@/components/ui/TabLayout'
+import { useTabActions } from '@/components/ui/TabLayout'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Badge } from '@/components/ui/Badge'
@@ -79,10 +79,17 @@ export function CampaignsPanel() {
   const senderAccounts = (sendersData?.data?.items ?? []).filter(sender => sender.brandId === formBrandId)
   const templates = (templatesData?.data?.items ?? []).filter(template => template.brandId === formBrandId)
 
-  const openCreate = () => {
+  const openCreate = useCallback(() => {
     if (!activeBrand) { toast.error('Select an active brand before creating a campaign'); return }
     setEditingId(null); setForm(emptyForm); setFieldErrors({}); setModalOpen(true)
-  }
+  }, [activeBrand])
+
+  // The button lives at the right end of the tabs row, not in its own row.
+  const newCampaignButton = useMemo(
+    () => <Button onClick={openCreate}>+ New Campaign</Button>,
+    [openCreate],
+  )
+  useTabActions(newCampaignButton)
 
   const openEdit = (campaign: Campaign) => {
     setEditingId(campaign.id)
@@ -203,14 +210,6 @@ export function CampaignsPanel() {
 
   return (
     <>
-      <TabPanelHeader
-        subtitle={`${data?.data?.pagination?.total ?? 0} total`}
-        actions={
-          <Button onClick={openCreate}>
-            + New Campaign
-          </Button>
-        }
-      />
 
       {error && <p className="text-danger text-sm mb-4">Failed to load campaigns.</p>}
 
@@ -218,7 +217,6 @@ export function CampaignsPanel() {
         <EmptyState
           icon="📨"
           title="No campaigns yet"
-          description="Create your first campaign to start reaching out to your leads."
         />
       ) : (
         <Table

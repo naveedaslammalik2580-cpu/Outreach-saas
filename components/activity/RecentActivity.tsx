@@ -10,7 +10,6 @@ import { ActivityRowSkeleton } from '@/components/ui/Skeleton'
 import { apiRequest } from '@/lib/client/api'
 import { API_ROUTES } from '@/lib/api/routes'
 import { readItems } from '@/lib/client/shape'
-import { useAuth } from '@/lib/context/auth-context'
 import { STATUS_POLLING } from '@/lib/client/polling'
 
 type ActivityKind =
@@ -52,7 +51,6 @@ const PREVIEW_COUNT = 10
  * scrolls inside the card so the dashboard itself stays short.
  */
 export function RecentActivity() {
-  const { isAdmin } = useAuth()
   const [expanded, setExpanded] = useState(false)
   const { data, isLoading, error } = useSWR(
     'activity-feed',
@@ -68,15 +66,10 @@ export function RecentActivity() {
   const hasMore = entries.length > PREVIEW_COUNT
 
   return (
-    <section aria-labelledby="recent-activity-heading" className="mt-8">
+    <section aria-labelledby="recent-activity-heading" className="mt-4">
       <div className="flex items-end justify-between gap-3 mb-3">
         <div>
           <h2 id="recent-activity-heading" className="text-lg font-semibold tracking-tight text-ink">Recent Activity</h2>
-          <p className="text-xs text-muted mt-0.5">
-            {isAdmin
-              ? 'Emails sent, replies and status changes across your workspace'
-              : 'Your emails sent, replies and status changes'}
-          </p>
         </div>
         {hasMore && (
           <button
@@ -103,7 +96,6 @@ export function RecentActivity() {
         <EmptyState
           icon="📋"
           title="No activity yet"
-          description="Emails you send, replies you receive and changes such as opens and bounces will appear here."
         />
       )}
 

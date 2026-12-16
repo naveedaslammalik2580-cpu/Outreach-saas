@@ -1,9 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import useSWR from 'swr'
 import { format } from 'date-fns'
-import { TabPanelHeader } from '@/components/ui/TabLayout'
+import { useTabActions } from '@/components/ui/TabLayout'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Table, type Column } from '@/components/ui/Table'
@@ -86,7 +86,7 @@ export function TemplatesPanel() {
     )
   }
 
-  const openCreate = () => {
+  const openCreate = useCallback(() => {
     toast.remove('template-result')
     setEditingId(null)
     // Preselect whatever brand the top bar is filtered to, when that is a single
@@ -95,7 +95,14 @@ export function TemplatesPanel() {
     setForm({ ...emptyForm, brandId: preset })
     setFieldErrors({})
     setModalOpen(true)
-  }
+  }, [activeBrand])
+
+  // The button lives at the right end of the tabs row, not in its own row.
+  const newTemplateButton = useMemo(
+    () => <Button onClick={openCreate}>+ New Template</Button>,
+    [openCreate],
+  )
+  useTabActions(newTemplateButton)
   const openEdit = (t: Template) => {
     toast.remove('template-result')
     setEditingId(t.id)
@@ -201,10 +208,6 @@ export function TemplatesPanel() {
 
   return (
     <>
-      <TabPanelHeader
-        subtitle={`${data?.data?.pagination?.total ?? 0} templates`}
-        actions={<Button onClick={openCreate}>+ New Template</Button>}
-      />
 
       {error && <p className="text-danger text-sm mb-4">Failed to load templates.</p>}
 
@@ -212,8 +215,6 @@ export function TemplatesPanel() {
         <EmptyState
           icon="📝"
           title="No templates yet"
-          description="Build a reusable email template to use across your campaigns."
-          action={{ label: 'Create Template', onClick: openCreate }}
         />
       ) : (
         <Table columns={isAdmin ? ADMIN_COLUMNS : COLUMNS} data={tableRows} loading={isLoading} emptyMessage="No templates found." />

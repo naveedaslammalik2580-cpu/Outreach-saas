@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import useSWR from 'swr'
 import { format } from 'date-fns'
 import { Button } from '@/components/ui/Button'
@@ -10,7 +10,7 @@ import { Table, type Column } from '@/components/ui/Table'
 import { Modal } from '@/components/ui/Modal'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { TabPanelHeader } from '@/components/ui/TabLayout'
+import { TabPanelHeader, useTabActions } from '@/components/ui/TabLayout'
 import { useBrands } from '@/lib/context/brand-context'
 import { useAuth } from '@/lib/context/auth-context'
 import { MemberSenderSelect } from '@/components/settings/MemberSenderSelect'
@@ -80,11 +80,18 @@ export function TeamPanel() {
     )
   }
 
-  const openAdd = () => {
+  const openAdd = useCallback(() => {
     setForm(emptyForm)
     setFieldErrors({})
     setModalOpen(true)
-  }
+  }, [])
+
+  // The button lives at the right end of the tabs row, not in its own row.
+  const addMemberButton = useMemo(
+    () => <Button onClick={openAdd}>+ Add Member</Button>,
+    [openAdd],
+  )
+  useTabActions(addMemberButton)
 
   const handleAddMember = async () => {
     const newErrors: Record<string, string> = {}
@@ -164,15 +171,12 @@ export function TeamPanel() {
     <>
       <TabPanelHeader
         subtitle={`${membersData?.data?.length ?? 0} member${membersData?.data?.length !== 1 ? 's' : ''}`}
-        actions={<Button onClick={openAdd}>+ Add Member</Button>}
       />
 
       {!membersLoading && memberRows.length === 0 ? (
         <EmptyState
           icon="👥"
           title="No team members yet"
-          description="Add your first team member to collaborate on leads and campaigns."
-          action={{ label: '+ Add Member', onClick: openAdd }}
         />
       ) : (
         <Table

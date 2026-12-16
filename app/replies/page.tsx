@@ -93,7 +93,8 @@ export default function RepliesPage() {
           : `${pagination?.total ?? 0} ${handled ? 'handled' : 'unhandled'} ${pagination?.total === 1 ? 'reply' : 'replies'}. Marking one handled records that you have dealt with it — it never sends anything.`}
       />
 
-      <div role="tablist" aria-label="Reply views" className="flex gap-1 mb-6 border-b border-border">
+      <div className="flex items-center justify-between gap-3 mb-4 border-b border-border">
+      <div role="tablist" aria-label="Reply views" className="flex gap-1 overflow-x-auto overflow-y-hidden">
         {([
           { value: 'attention' as Tab, label: 'Needs attention' },
           { value: 'handled' as Tab, label: 'Handled' },
@@ -113,10 +114,8 @@ export default function RepliesPage() {
           </button>
         ))}
       </div>
-
-      {activeTab === 'unmatched' ? <UnmatchedRepliesPanel /> : (<>
-      {isAdmin && (
-        <label className="flex items-center gap-3 text-xs font-medium uppercase tracking-wide text-muted mb-4">
+      {isAdmin && activeTab !== 'unmatched' && (
+        <label className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted shrink-0 pb-1.5">
           Responsible user
           <select className="h-9 rounded-lg border border-border bg-bg2 px-2.5 text-sm normal-case tracking-normal text-ink"
             value={ownerId} onChange={(event) => { setOwnerId(event.target.value); setPage(1) }}>
@@ -125,13 +124,15 @@ export default function RepliesPage() {
           </select>
         </label>
       )}
+      </div>
+
+      {activeTab === 'unmatched' ? <UnmatchedRepliesPanel /> : (<>
       {loadError && <p className="text-danger text-sm mb-4">Failed to load replies.</p>}
 
       {!isLoading && !loadError && items.length === 0 ? (
         <EmptyState
           icon="✅"
           title={handled ? 'No handled replies' : "You're all caught up"}
-          description={handled ? 'Replies you mark handled appear here. Reopen one to return it to the attention queue.' : 'No replies waiting for attention. A new reply puts its lead back in this list, even if an earlier one was handled.'}
         />
       ) : (
         <div className="flex flex-col gap-3">

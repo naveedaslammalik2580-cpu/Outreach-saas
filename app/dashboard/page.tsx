@@ -32,7 +32,7 @@ function MetricsContent({ metrics, isAdmin, adminMetrics }: {
   const totalLeads = leadsPerStage.reduce((sum, [, v]) => sum + v, 0)
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-4">
       {/* KPI cards. No Click Rate: nothing records clicks (no tracked links and
           no provider click events), so it could only ever read 0.0%. */}
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
@@ -59,12 +59,10 @@ function MetricsContent({ metrics, isAdmin, adminMetrics }: {
       </div>
 
       {/* Leads by Stage */}
-      <div className="bg-bg2 border border-border rounded-card p-6">
-        <h2 className="text-lg font-semibold tracking-tight text-ink mb-5">Leads by Stage</h2>
+      <div className="bg-bg2 border border-border rounded-card p-4">
+        <h2 className="text-lg font-semibold tracking-tight text-ink mb-3">Leads by Stage</h2>
         {totalLeads === 0 ? (
-          <p className="text-sm text-muted py-4 text-center">
-            No leads yet — add or import your first lead to see pipeline data.
-          </p>
+          <p className="text-sm text-muted py-2 text-center">No leads yet</p>
         ) : (
           <div className="space-y-4">
             {leadsPerStage.map(([stage, count]) => {
@@ -91,8 +89,8 @@ function MetricsContent({ metrics, isAdmin, adminMetrics }: {
 
       {/* Admin section */}
       {isAdmin && adminMetrics && (
-        <div className="bg-bg2 border border-border rounded-card p-6">
-          <h2 className="text-lg font-semibold tracking-tight text-ink mb-5">Workspace (Admin)</h2>
+        <div className="bg-bg2 border border-border rounded-card p-4">
+          <h2 className="text-lg font-semibold tracking-tight text-ink mb-3">Workspace (Admin)</h2>
           <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
             <StatCard label="Total Users" value={adminMetrics.totalUsers ?? 0} accentColor="rgb(var(--color-gold))" />
             <StatCard label="Bounce Rate" value={`${(adminMetrics.bounceRate ?? 0).toFixed(1)}%`} accentColor="rgb(var(--color-danger))" />

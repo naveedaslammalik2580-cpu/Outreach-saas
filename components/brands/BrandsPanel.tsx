@@ -3,7 +3,6 @@
 import { useState } from 'react'
 import useSWR from 'swr'
 import toast from 'react-hot-toast'
-import { TabPanelHeader } from '@/components/ui/TabLayout'
 import { Input } from '@/components/ui/Input'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
@@ -93,12 +92,6 @@ export function BrandsPanel() {
 
   return (
     <>
-      <TabPanelHeader
-        subtitle={isAdmin
-          ? 'Each brand is a permanent business identity. Campaigns and outreach belong to one brand; archiving preserves its history.'
-          : undefined}
-      />
-
       {!isAdmin ? (
         <p className="text-sm text-muted">Brand management is available to workspace administrators.</p>
       ) : (

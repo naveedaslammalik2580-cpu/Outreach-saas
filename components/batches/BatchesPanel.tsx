@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import Link from 'next/link'
 import type { Route } from 'next'
 import useSWR from 'swr'
@@ -12,6 +12,11 @@ import { BatchStateBadge } from '@/components/batches/BatchStateBadge'
 import { listBatches } from '@/lib/client/batches'
 import { getMembers, MEMBERS_KEY } from '@/lib/client/workspace'
 import { useAuth } from '@/lib/context/auth-context'
+import { useBrands } from '@/lib/context/brand-context'
+import { useTabActions } from '@/components/ui/TabLayout'
+import { Button } from '@/components/ui/Button'
+import { XlsxImportModal } from '@/components/leads/import/XlsxImportModal'
+import toast from 'react-hot-toast'
 import { BATCH_STATES } from '@/lib/workflow/types'
 
 const SELECT_STYLE: React.CSSProperties = {
@@ -28,14 +33,28 @@ const SELECT_STYLE: React.CSSProperties = {
 /** The Batches tab of the Outreach page. */
 export function BatchesPanel() {
   const { isAdmin } = useAuth()
+  const { activeBrand } = useBrands()
+  const [importOpen, setImportOpen] = useState(false)
   const [page, setPage] = useState(1)
   const [state, setState] = useState('')
   const [userId, setUserId] = useState('')
 
-  const { data, isLoading } = useSWR(['batches', page, state, userId], () =>
+  const { data, isLoading, mutate } = useSWR(['batches', page, state, userId], () =>
     listBatches({ page, limit: 20, state: state || undefined, userId: userId || undefined }),
   )
   const { data: membersRes } = useSWR(isAdmin ? MEMBERS_KEY : null, getMembers)
+
+  // Importing leads is how a batch is created, so the action lives here in
+  // the tabs row — the same import modal the Leads page uses.
+  const openImport = useCallback(() => {
+    if (!activeBrand) { toast.error('Select an active brand before importing'); return }
+    setImportOpen(true)
+  }, [activeBrand])
+  const importButton = useMemo(
+    () => <Button onClick={openImport}>Import Excel</Button>,
+    [openImport],
+  )
+  useTabActions(importButton)
 
   const batches = data?.data?.items ?? []
   const pagination = data?.data?.pagination
@@ -84,7 +103,6 @@ export function BatchesPanel() {
         <EmptyState
           icon="🗂"
           title="No batches yet"
-          description="Import leads from an Excel workbook to create your first review batch."
         />
       ) : (
         <div className="rounded-xl border border-border bg-bg2 overflow-x-auto">
@@ -123,6 +141,12 @@ export function BatchesPanel() {
           </table>
         </div>
       )}
+
+      <XlsxImportModal
+        isOpen={importOpen}
+        onClose={() => setImportOpen(false)}
+        onSuccess={() => void mutate()}
+      />
 
       {pagination && pagination.totalPages > 1 && (
         <div className="mt-4">

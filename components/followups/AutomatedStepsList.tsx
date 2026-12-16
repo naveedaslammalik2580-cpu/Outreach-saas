@@ -179,9 +179,8 @@ export function AutomatedStepsList() {
           {Array.from({ length: 4 }).map((_, i) => <FollowUpRowSkeleton key={i} />)}
         </div>
       ) : steps.length === 0 ? (
-        <div className="rounded-xl border border-border bg-bg2 px-4 py-8 text-center">
+        <div className="rounded-xl border border-border bg-bg2 px-4 py-6 text-center">
           <p className="text-sm font-semibold text-ink">No follow-up emails here</p>
-          <p className="text-xs text-muted mt-1">Approve a batch and its sequence steps will appear here, with the time each one is due.</p>
         </div>
       ) : (
         <ul className="flex flex-col gap-2">

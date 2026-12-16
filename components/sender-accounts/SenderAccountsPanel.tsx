@@ -277,7 +277,6 @@ export function SenderAccountsPanel() {
         <EmptyState
           icon="📧"
           title="No sender accounts"
-          description="Add a sender identity, then connect its Gmail mailbox to send from your own account."
         />
       ) : (
         <Table

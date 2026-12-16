@@ -308,8 +308,6 @@ export default function LeadsPage() {
         <EmptyState
           icon="👤"
           title="No leads yet"
-          description="Add your first lead to start managing your pipeline."
-          action={{ label: '+ New Lead', onClick: openCreate }}
         />
       ) : (
         <Table

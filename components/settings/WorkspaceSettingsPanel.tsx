@@ -50,6 +50,7 @@ export function WorkspaceSettingsPanel() {
   return (
     <div className="max-w-lg space-y-5">
       {workspaceError && <p role="alert" className="text-sm text-danger">Failed to load workspace settings.</p>}
+      {workspaceLoading && <p role="status" className="text-sm text-muted">Loading workspace settings…</p>}
       <Input
         label="Workspace Name"
         required

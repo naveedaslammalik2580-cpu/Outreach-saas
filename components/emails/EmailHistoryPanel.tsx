@@ -161,14 +161,9 @@ export function EmailHistoryPanel() {
           ))}
         </div>
       ) : visible.length === 0 ? (
-        <div className="rounded-xl border border-border bg-bg2 px-4 py-8 text-center">
+        <div className="rounded-xl border border-border bg-bg2 px-4 py-6 text-center">
           <p className="text-sm font-semibold text-ink">
             {emails.length === 0 ? 'No emails yet' : 'No emails match'}
-          </p>
-          <p className="text-xs text-muted mt-1">
-            {emails.length === 0
-              ? 'Emails sent through campaigns and manual sends will appear here.'
-              : 'Try a different filter or search.'}
           </p>
         </div>
       ) : (

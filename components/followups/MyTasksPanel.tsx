@@ -122,7 +122,7 @@ export function MyTasksPanel() {
   }
 
   return (
-    <section className="bg-bg2 border border-border rounded-card p-6 mt-8">
+    <section className="bg-bg2 border border-border rounded-card p-4 mt-4">
       <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
         <h2 className="text-lg font-semibold tracking-tight text-ink">
           My tasks
@@ -133,7 +133,7 @@ export function MyTasksPanel() {
         <Button onClick={openCreate}>+ New task</Button>
       </div>
 
-      <div role="tablist" aria-label="Task status" className="flex gap-1 mb-6 border-b border-border">
+      <div role="tablist" aria-label="Task status" className="flex gap-1 mb-4 border-b border-border">
         {(['pending', 'completed'] as Tab[]).map((t) => (
           <button
             key={t}
@@ -168,8 +168,6 @@ export function MyTasksPanel() {
             <EmptyState
               icon="🔔"
               title="No pending follow-ups"
-              description="Schedule a follow-up and it will appear here when it's due."
-              action={{ label: '+ New Follow-up', onClick: openCreate }}
             />
           )}
           {!pendingLoading && pendingFollowUps.length > 0 && (
@@ -202,7 +200,6 @@ export function MyTasksPanel() {
             <EmptyState
               icon="✓"
               title="No completed follow-ups yet"
-              description="Follow-ups you mark as done will appear here."
             />
           )}
           {!completedLoading && completedFollowUps.length > 0 && (

@@ -46,7 +46,7 @@ export function Table<T extends Record<string, unknown>>({
             </div>
           ))
         ) : data.length === 0 ? (
-          <p className="text-center text-muted text-sm py-10">{emptyMessage}</p>
+          <p className="text-center text-muted text-sm py-6">{emptyMessage}</p>
         ) : (
           data.map((row) => (
             <div

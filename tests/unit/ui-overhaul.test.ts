@@ -80,6 +80,45 @@ test('follow-ups is one automated list; manual tasks live on the dashboard', () 
   assert.match(dashboard, /<MyTasksPanel \/>/)
 })
 
+test('primary buttons live in the tabs row; no duplicate empty-state buttons or counts', () => {
+  const templates = read('components', 'templates', 'TemplatesPanel.tsx')
+  assert.match(templates, /useTabActions\(newTemplateButton\)/, '+ New Template lives in the tabs row')
+  assert.ok(!/Create Template|templates`}/.test(templates), 'duplicate template button or count is still there')
+  const campaigns = read('components', 'campaigns', 'CampaignsPanel.tsx')
+  assert.match(campaigns, /useTabActions\(newCampaignButton\)/, '+ New Campaign lives in the tabs row')
+  assert.ok(!/ total`}/.test(campaigns), 'the campaign count line is still there')
+  const team = read('components', 'settings', 'TeamPanel.tsx')
+  assert.match(team, /useTabActions\(addMemberButton\)/, '+ Add Member lives in the tabs row')
+  const batches = read('components', 'batches', 'BatchesPanel.tsx')
+  assert.match(batches, /useTabActions\(importButton\)/, 'Batches has an Import Excel action in the tabs row')
+  assert.match(batches, /<XlsxImportModal/, 'Batches import opens the real import modal')
+  const leads = read('app', 'leads', 'page.tsx')
+  assert.ok(!/action=\{\{ label: '\+ New Lead'/.test(leads), 'duplicate New Lead empty-state button is still there')
+  const tasks = read('components', 'followups', 'MyTasksPanel.tsx')
+  assert.ok(!/\+ New Follow-up/.test(tasks), 'duplicate New Follow-up empty-state button is still there')
+})
+
+test('no explanatory empty-state lines; settings explains its disabled fields', () => {
+  const files: Array<[string, string]> = [
+    ['app', 'leads/page.tsx'], ['app', 'replies/page.tsx'], ['app', 'dashboard/page.tsx'],
+    ['components', 'batches/BatchesPanel.tsx'], ['components', 'campaigns/CampaignsPanel.tsx'],
+    ['components', 'templates/TemplatesPanel.tsx'], ['components', 'sender-accounts/SenderAccountsPanel.tsx'],
+    ['components', 'activity/RecentActivity.tsx'], ['components', 'followups/MyTasksPanel.tsx'],
+    ['components', 'followups/AutomatedStepsList.tsx'], ['components', 'emails/EmailHistoryPanel.tsx'],
+    ['components', 'replies/UnmatchedRepliesPanel.tsx'], ['components', 'brands/BrandsPanel.tsx'],
+    ['components', 'settings/PerformancePanel.tsx'], ['components', 'settings/TeamPanel.tsx'],
+  ]
+  for (const [dir, file] of files) {
+    const source = read(dir, ...file.split('/'))
+    assert.ok(!/description=/.test(source), `${file}: an explanatory description line is still there`)
+  }
+  const replies = read('app', 'replies', 'page.tsx')
+  assert.match(replies, /justify-between[^>]*>\s*<div role="tablist" aria-label="Reply views"/, 'Responsible user filter is not in the tabs row')
+  const settings = read('components', 'settings', 'WorkspaceSettingsPanel.tsx')
+  assert.match(settings, /Loading workspace settings/, 'disabled settings fields have no explanation')
+  assert.match(settings, /disabled=\{workspaceLoading\}/, 'settings fields are disabled for a reason other than loading')
+})
+
 test('every dashboard page shows its title exactly once, through PageHeader', () => {
   const pages = ['dashboard', 'leads', 'replies', 'outreach', 'resources', 'notifications', 'settings']
   for (const p of pages) {
