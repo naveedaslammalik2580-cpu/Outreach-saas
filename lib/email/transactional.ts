@@ -1,5 +1,5 @@
 /**
- * Account email: password reset, address verification, welcome.
+ * Account email: password reset, address verification, welcome, team invites.
  *
  * Deliberately separate from outreach. It is not gated by
  * `EMAIL_DELIVERY_ENABLED` — see `isTransactionalEmailEnabled` for why — it
@@ -56,6 +56,46 @@ function getResend(): Resend {
 }
 
 /**
+ * Which transport account email leaves through.
+ *
+ * `resend` is the only implemented transport today. `smtp` is reserved for
+ * the planned free mailbox on the owner's own domain (reset and invite mail
+ * from that mailbox instead of verifying a domain in Resend): selecting it
+ * before that sender exists fails clearly in the log and to the caller,
+ * rather than silently falling back to a path the owner did not choose.
+ * Adding it later means implementing one branch in `sendAndCount` — callers
+ * and templates do not change.
+ */
+export type TransactionalTransport = 'resend' | 'smtp'
+
+export function transactionalTransport(): TransactionalTransport {
+  return process.env.TRANSACTIONAL_EMAIL_TRANSPORT?.trim().toLowerCase() === 'smtp'
+    ? 'smtp'
+    : 'resend'
+}
+
+/**
+ * Whether account email can actually reach an arbitrary recipient right now.
+ *
+ * False when account email is switched off, the selected transport is not
+ * implemented/configured, or Resend would send from its sandbox address
+ * (which only delivers to the Resend account owner). Invite creation uses
+ * this to warn the admin immediately instead of letting them believe an
+ * invite is on its way when it cannot arrive.
+ */
+export function isTransactionalEmailConfigured(): boolean {
+  if (!isTransactionalEmailEnabled()) return false
+  if (transactionalTransport() === 'smtp') {
+    // Reserved, not yet implemented: until the domain-mailbox sender lands,
+    // selecting smtp means account email cannot be delivered, and saying so
+    // plainly beats pretending the SMTP_* values alone make it work.
+    return false
+  }
+  const from = process.env.RESEND_FROM_EMAIL?.trim()
+  return Boolean(process.env.RESEND_API_KEY?.trim() && from && from !== RESEND_SANDBOX_FROM)
+}
+
+/**
  * Sends through Resend and counts an accepted message against Resend's allowance.
  *
  * Account email shares Resend's daily and monthly limits with outreach routed to
@@ -65,6 +105,14 @@ function getResend(): Resend {
  * where the SDK's error result was ignored by callers.
  */
 async function sendAndCount(payload: Parameters<Resend['emails']['send']>[0]): Promise<boolean> {
+  if (transactionalTransport() === 'smtp') {
+    console.error(
+      '[transactional:send] TRANSACTIONAL_EMAIL_TRANSPORT=smtp is selected but the SMTP ' +
+        'domain-mailbox sender is not implemented yet; account email was NOT sent.',
+    )
+    return false
+  }
+
   let resend: Resend
   try {
     resend = getResend()
@@ -243,6 +291,50 @@ export async function sendWelcomeEmail({
     to,
     // Plain text subject — no HTML escaping needed
     subject: `Welcome to Outreach, ${name}!`,
+    html,
+    text,
+  })
+}
+
+export async function sendInviteEmail({
+  to,
+  inviteUrl,
+  workspaceName,
+  inviterName,
+  role,
+}: {
+  to: string
+  inviteUrl: string
+  workspaceName: string
+  inviterName: string
+  role: string
+}): Promise<boolean> {
+  const safeWorkspaceName = escapeHtml(workspaceName)
+  const safeInviterName = escapeHtml(inviterName)
+  const roleLabel = role === 'ADMIN' ? 'an admin' : 'a member'
+  const html = emailWrapper(`
+    <h2 style="margin:0 0 8px;font-size:20px;color:#1a1a2e;">Join ${safeWorkspaceName} on Outreach</h2>
+    <p style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;">
+      ${safeInviterName} invited you to join the <strong>${safeWorkspaceName}</strong>
+      workspace as ${roleLabel}.
+    </p>
+    <p style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;">
+      Click below to set your name and password. This link expires in <strong>7 days</strong>
+      and can be used once.
+    </p>
+    ${ctaButton(inviteUrl, 'Accept Invite')}
+    <p style="margin:24px 0 0;font-size:13px;color:#888;line-height:1.5;">
+      If you weren't expecting this invite, you can safely ignore this email.
+      No account will be created.
+    </p>
+  `)
+
+  const text = `${inviterName} invited you to join the ${workspaceName} workspace on Outreach as ${roleLabel}.\n\nSet your name and password by visiting:\n${inviteUrl}\n\nThis link expires in 7 days and can be used once. If you weren't expecting this invite, ignore this email.`
+
+  return sendAndCount({
+    from: `Outreach <${fromAddress()}>`,
+    to,
+    subject: `Join ${workspaceName} on Outreach`,
     html,
     text,
   })

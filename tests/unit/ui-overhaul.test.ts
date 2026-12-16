@@ -88,7 +88,7 @@ test('primary buttons live in the tabs row; no duplicate empty-state buttons or 
   assert.match(campaigns, /useTabActions\(newCampaignButton\)/, '+ New Campaign lives in the tabs row')
   assert.ok(!/ total`}/.test(campaigns), 'the campaign count line is still there')
   const team = read('components', 'settings', 'TeamPanel.tsx')
-  assert.match(team, /useTabActions\(addMemberButton\)/, '+ Add Member lives in the tabs row')
+  assert.match(team, /useTabActions\(inviteButton\)/, '+ Invite Member lives in the tabs row')
   const batches = read('components', 'batches', 'BatchesPanel.tsx')
   assert.match(batches, /useTabActions\(importButton\)/, 'Batches has an Import Leads action in the tabs row')
   assert.match(batches, /<XlsxImportModal/, 'Batches import opens the real import modal')

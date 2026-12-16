@@ -17,8 +17,12 @@ import { MemberSenderSelect } from '@/components/settings/MemberSenderSelect'
 import { listSenderAccounts } from '@/lib/client/senderAccounts'
 import {
   getMembers,
+  getInvites,
   inviteMember,
+  resendInvite,
+  revokeInvite,
   deleteMember,
+  type WorkspaceInvite,
   type WorkspaceMember,
 } from '@/lib/client/workspace'
 import toast from 'react-hot-toast'
@@ -32,20 +36,17 @@ const MEMBER_COLUMNS: Column<Record<string, unknown>>[] = [
   { key: 'actions', header: '' },
 ]
 
-interface AddMemberForm {
-  name: string
+interface InviteForm {
   email: string
-  password: string
   brandIds: string[]
   role: 'USER' | 'ADMIN'
 }
 
-const emptyForm: AddMemberForm = { name: '', email: '', password: '', role: 'USER', brandIds: [] }
+const emptyForm: InviteForm = { email: '', role: 'USER', brandIds: [] }
 
 function validateField(name: string, value: string): string {
   if (!value.trim()) return 'Required'
   if (name === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return 'Invalid email address'
-  if (name === 'password' && value.length < 8) return 'At least 8 characters required'
   return ''
 }
 
@@ -54,9 +55,10 @@ export function TeamPanel() {
   const { brands } = useBrands()
   const { user, isAdmin } = useAuth()
   const [modalOpen, setModalOpen] = useState(false)
-  const [form, setForm] = useState<AddMemberForm>(emptyForm)
+  const [form, setForm] = useState<InviteForm>(emptyForm)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
-  const [addingMember, setAddingMember] = useState(false)
+  const [sendingInvite, setSendingInvite] = useState(false)
+  const [inviteBusyId, setInviteBusyId] = useState<string | null>(null)
   const [confirmState, setConfirmState] = useState<{
     open: boolean; id: string | null; name: string; loading: boolean
   }>({ open: false, id: null, name: '', loading: false })
@@ -73,6 +75,12 @@ export function TeamPanel() {
     getMembers,
   )
 
+  const { data: invitesData, mutate: mutateInvites } = useSWR(
+    isAdmin ? 'workspace/invites' : null,
+    getInvites,
+  )
+  const pendingInvites = invitesData?.data ?? []
+
   const blurField = (name: string, value: string) => {
     const err = validateField(name, value)
     setFieldErrors((prev) =>
@@ -80,40 +88,59 @@ export function TeamPanel() {
     )
   }
 
-  const openAdd = useCallback(() => {
+  const openInvite = useCallback(() => {
     setForm(emptyForm)
     setFieldErrors({})
     setModalOpen(true)
   }, [])
 
   // The button lives at the right end of the tabs row, not in its own row.
-  const addMemberButton = useMemo(
-    () => <Button onClick={openAdd}>+ Add Member</Button>,
-    [openAdd],
+  const inviteButton = useMemo(
+    () => <Button onClick={openInvite}>+ Invite Member</Button>,
+    [openInvite],
   )
-  useTabActions(addMemberButton)
+  useTabActions(inviteButton)
 
-  const handleAddMember = async () => {
-    const newErrors: Record<string, string> = {}
-    ;(['name', 'email', 'password'] as const).forEach((f) => {
-      const err = validateField(f, form[f])
-      if (err) newErrors[f] = err
-    })
-    if (Object.keys(newErrors).length > 0) {
-      setFieldErrors(newErrors)
+  const handleInvite = async () => {
+    const emailError = validateField('email', form.email)
+    if (emailError) {
+      setFieldErrors({ email: emailError })
+      return
+    }
+    if (form.role === 'USER' && !form.brandIds.length) {
+      toast.error('Select at least one active brand')
       return
     }
 
-    setAddingMember(true)
-    if (form.role === 'USER' && !form.brandIds.length) { setAddingMember(false); toast.error('Select at least one active brand'); return }
-    const { error } = await inviteMember(form)
-    setAddingMember(false)
+    setSendingInvite(true)
+    const { data, error } = await inviteMember(form)
+    setSendingInvite(false)
     if (error) { setFieldErrors({ _form: error }); return }
-    toast.success(`${form.name} added to workspace`)
+    if (data?.warning) toast.error(data.warning)
+    else toast.success(`Invite sent to ${form.email}`)
     setModalOpen(false)
     setForm(emptyForm)
     setFieldErrors({})
-    void mutateMembers()
+    void mutateInvites()
+  }
+
+  const handleResendInvite = async (invite: WorkspaceInvite) => {
+    setInviteBusyId(invite.id)
+    const { data, error } = await resendInvite(invite.id)
+    setInviteBusyId(null)
+    if (error) { toast.error(error); return }
+    if (data?.warning) toast.error(data.warning)
+    else toast.success(`Invite resent to ${invite.email}`)
+    void mutateInvites()
+  }
+
+  const handleRevokeInvite = async (invite: WorkspaceInvite) => {
+    setInviteBusyId(invite.id)
+    const { error } = await revokeInvite(invite.id)
+    setInviteBusyId(null)
+    if (error) { toast.error(error); return }
+    toast.success(`Invite to ${invite.email} revoked`)
+    void mutateInvites()
   }
 
   const handleConfirmRemoveMember = async () => {
@@ -187,20 +214,55 @@ export function TeamPanel() {
         />
       )}
 
+      {pendingInvites.length > 0 && (
+        <div className="mt-6">
+          <h3 className="text-sm font-semibold text-ink mb-2">Pending invites</h3>
+          <div className="space-y-2">
+            {pendingInvites.map((invite) => {
+              const expired = new Date(invite.expiresAt) <= new Date()
+              return (
+                <div
+                  key={invite.id}
+                  className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-bg2 px-4 py-3"
+                >
+                  <span className="text-muted font-mono text-xs">{invite.email}</span>
+                  <Badge variant={invite.role === 'ADMIN' ? 'warning' : 'info'} label={invite.role} />
+                  <span className="text-xs text-muted">
+                    {expired
+                      ? `Expired ${format(new Date(invite.expiresAt), 'MMM d, yyyy')}`
+                      : `Expires ${format(new Date(invite.expiresAt), 'MMM d, yyyy')}`}
+                  </span>
+                  <span className="ml-auto flex gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      loading={inviteBusyId === invite.id}
+                      onClick={() => void handleResendInvite(invite)}
+                    >
+                      Resend
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      loading={inviteBusyId === invite.id}
+                      onClick={() => void handleRevokeInvite(invite)}
+                    >
+                      Revoke
+                    </Button>
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
       <Modal
         isOpen={modalOpen}
         onClose={() => { setModalOpen(false); setFieldErrors({}) }}
-        title="Add Team Member"
+        title="Invite Team Member"
       >
         <div className="space-y-4">
-          <Input
-            label="Full Name"
-            required
-            value={form.name}
-            onChange={(v) => setForm((f) => ({ ...f, name: v }))}
-            onBlur={() => blurField('name', form.name)}
-            error={fieldErrors.name}
-          />
           <Input
             label="Email"
             type="email"
@@ -209,15 +271,6 @@ export function TeamPanel() {
             onChange={(v) => setForm((f) => ({ ...f, email: v }))}
             onBlur={() => blurField('email', form.email)}
             error={fieldErrors.email}
-          />
-          <Input
-            label="Password"
-            type="password"
-            required
-            value={form.password}
-            onChange={(v) => setForm((f) => ({ ...f, password: v }))}
-            onBlur={() => blurField('password', form.password)}
-            error={fieldErrors.password}
           />
 
           <div className="flex flex-col gap-1.5">
@@ -244,8 +297,8 @@ export function TeamPanel() {
             <Button variant="ghost" onClick={() => { setModalOpen(false); setFieldErrors({}) }} className="flex-1">
               Cancel
             </Button>
-            <Button loading={addingMember} onClick={() => void handleAddMember()} className="flex-1">
-              Add Member
+            <Button loading={sendingInvite} onClick={() => void handleInvite()} className="flex-1">
+              Send Invite
             </Button>
           </div>
         </div>

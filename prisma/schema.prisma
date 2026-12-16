@@ -112,6 +112,7 @@ model Workspace {
   signatureAssets  SignatureAsset[]
   mailboxConnections MailboxConnection[]
   emailUsage        EmailUsage[]
+  invites           WorkspaceInvite[]
 }
 
 model User {
@@ -156,6 +157,9 @@ model User {
   /// see `listAccessibleBrandIds` in lib/server/brandAccess.ts.
   brandMemberships           BrandMembership[]
   mailboxConnections         MailboxConnection[]
+  /// Invitations this admin has sent. Composite-keyed below, so an invite can
+  /// only ever name an inviter from its own workspace.
+  sentInvites                WorkspaceInvite[]         @relation("InviteSentBy")
   resetToken                 String?
   resetTokenExpiry           DateTime?
   /// Monotonic session generation.
@@ -1644,4 +1648,49 @@ model UnprocessedInboundEmail {
   @@index([reviewedById])
   @@index([provider, receivedAt])
   @@index([workspaceId])
+}
+
+/// A pending invitation to join one workspace.
+///
+/// The admin never sets the invitee's password: the invite carries a random
+/// token to the invited mailbox, and whoever proves control of that mailbox
+/// by opening the link sets their own name and password. Only the SHA-256
+/// hash of the token is stored, so a database leak does not hand out usable
+/// invite links. The token itself exists in exactly one place — the email.
+///
+/// State is derived from the timestamps: pending while `acceptedAt` and
+/// `revokedAt` are both null and `expiresAt` is in the future. Accepting is a
+/// conditional update out of the pending state, so one token can create at
+/// most one account even under concurrent submissions.
+///
+/// `brandIds` is the assignment the admin chose at invite time. It is
+/// re-validated against active brands in this workspace when the invite is
+/// accepted — a brand archived or removed in the meantime is dropped rather
+/// than granted.
+model WorkspaceInvite {
+  id          String    @id @default(uuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// Normalized (trimmed, lowercased) at invite time; the account is created
+  /// with exactly this address, so acceptance cannot be redirected to a
+  /// different email than the one that was invited.
+  email       String
+  role        Role      @default(USER)
+  brandIds    String[]  @default([])
+  /// SHA-256 hex of the invite token. Unique, so token lookup is one row.
+  tokenHash   String    @unique
+  /// Composite: the inviting admin must belong to this same workspace.
+  invitedById String
+  invitedBy   User      @relation("InviteSentBy", fields: [invitedById, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  /// Pending-invite lookup and the admin list: one workspace, newest first.
+  @@index([workspaceId, createdAt])
+  /// "Is there already a pending invite for this address in this workspace?"
+  @@index([workspaceId, email])
+  @@index([expiresAt])
 }

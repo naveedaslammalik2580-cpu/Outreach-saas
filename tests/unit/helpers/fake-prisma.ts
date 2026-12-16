@@ -396,6 +396,7 @@ export interface FakePrisma {
   emailSignature: FakeModel
   signatureAsset: FakeModel
   activityLog: FakeModel
+  workspaceInvite: FakeModel
   $transaction: (arg: unknown) => Promise<unknown>
   $queryRaw: (query: TemplateStringsArray, ...values: unknown[]) => Promise<unknown>
 }
@@ -482,6 +483,10 @@ export function createFakePrisma(): FakePrisma {
     emailSignature: new FakeModel('emailSignature', { unique: [['bannerToken']], defaults: { renderVersion: 0, hotspots: null, layoutManifest: null, youtubeUrl: null } }),
     signatureAsset: new FakeModel('signatureAsset', { unique: [['token'], ['signatureId', 'version', 'pieceIndex']] }),
     activityLog: new FakeModel('activityLog'),
+    workspaceInvite: new FakeModel('workspaceInvite', {
+      unique: [['tokenHash']],
+      defaults: { role: 'USER', brandIds: [], acceptedAt: null, revokedAt: null },
+    }),
   } as unknown as FakePrisma
   registry = db as unknown as Record<string, FakeModel>
 

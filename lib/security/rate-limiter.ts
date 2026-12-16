@@ -42,6 +42,9 @@ type DbLimiterConfig = {
 const DB_LIMITER_CONFIGS: Record<string, DbLimiterConfig> = {
   auth: { points: 10, durationSec: 60, blockDurationSec: 300 },
   'password-reset': { points: 3, durationSec: 900, blockDurationSec: 900 },
+  // Invite sending is an email cannon in admin hands: cap it per admin so a
+  // compromised admin session cannot flood arbitrary mailboxes.
+  invite: { points: 20, durationSec: 3600, blockDurationSec: 3600 },
 }
 
 async function consumeDbRateLimit(
@@ -119,7 +122,7 @@ const IN_MEMORY_LIMITERS = {
 
 const DB_LIMITER_NAMES = new Set(Object.keys(DB_LIMITER_CONFIGS))
 
-export type LimiterName = 'auth' | 'api' | 'email-send' | 'webhook' | 'password-reset'
+export type LimiterName = 'auth' | 'api' | 'email-send' | 'webhook' | 'password-reset' | 'invite'
 
 export interface RateLimitResult {
   allowed: boolean

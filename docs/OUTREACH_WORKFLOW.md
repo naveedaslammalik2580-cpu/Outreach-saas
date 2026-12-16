@@ -487,8 +487,10 @@ including an admin.
 - **Manual replies** stay distinguishable (`source: MANUAL`) from
   provider-confirmed inbound mail. Inbound ingestion needs Resend inbound
   configured; without it, replies are recorded by hand.
-- **Members:** there is no emailed invite flow and no 2FA — an admin creates
-  the member and sets their initial password in Settings → Team.
+- **Members:** admins invite by email (Settings → Team) with a role and brand
+  assignment; the invitee sets their own password from a single-use,
+  7-day link (only its hash is stored, it is never returned by the API).
+  Pending invites can be resent (rotates the token) or revoked. No 2FA.
 - **Billing:** `Plan` (`FREE`/`PRO`/`ENTERPRISE`) is a label only — no Stripe,
   no enforced limits. Internal tool vs sellable SaaS is undecided.
 

@@ -584,14 +584,14 @@ test('admin-only endpoints answer 403 for members', async () => {
   setActor('owner1')
 
   const planRoute = h.load<typeof import('@/app/api/workspace/plan/route')>('app/api/workspace/plan/route.js')
-  const membersRoute = h.load<typeof import('@/app/api/workspace/members/route')>('app/api/workspace/members/route.js')
+  const invitesRoute = h.load<typeof import('@/app/api/workspace/invites/route')>('app/api/workspace/invites/route.js')
   const memberSenderRoute = h.load<typeof import('@/app/api/workspace/members/[id]/sender/route')>(
     'app/api/workspace/members/[id]/sender/route.js',
   )
 
   assert.equal((await callJson(planRoute.PATCH, 'PATCH', '/api/workspace/plan', { plan: 'FREE' })).status, 403)
   assert.equal(
-    (await callJson(membersRoute.POST, 'POST', '/api/workspace/members', { name: 'x', email: 'x@example.com', password: 'password123' })).status,
+    (await callJson(invitesRoute.POST, 'POST', '/api/workspace/invites', { email: 'x@example.com', brandIds: ['brand1'] })).status,
     403,
   )
   assert.equal(

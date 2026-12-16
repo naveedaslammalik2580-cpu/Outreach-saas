@@ -140,6 +140,7 @@ export const API_ROUTES = {
     update: '/api/workspace',
     plan: '/api/workspace/plan',
     members: '/api/workspace/members',
+    invites: '/api/workspace/invites',
   },
   jobs: {
     run: '/api/jobs/run',

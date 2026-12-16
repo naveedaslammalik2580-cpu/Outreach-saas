@@ -316,12 +316,18 @@ tests/browser/         Playwright specs (4 files) — manual, no CI
   external scheduler / always-on worker before deploying.
 - **Gmail connections expire.** The Google app is in Testing mode (100 test
   users, 7-day refresh-token expiry). Publishing/verifying the app is the fix.
-- **Password reset mail** only reaches the Resend account owner (sandbox
-  sender). Planned fix: free domain mailbox + SMTP (see env notes). Not built.
+- **Password reset and invite mail** only reaches the Resend account owner
+  (sandbox sender). Planned fix: free domain mailbox + SMTP — the transport
+  switch (`TRANSACTIONAL_EMAIL_TRANSPORT`) is in place, the SMTP sender is
+  not built. Until then invites are created and listed as pending, the admin
+  is warned the email could not be delivered, and Resend works once mail is
+  configured.
 - **No billing.** `Plan` is a label; no Stripe, no enforced limits.
-- **No invite flow, no 2FA.** An admin creates a member and sets their initial
-  password directly (Settings → Team); there is no emailed invite and no
-  two-factor auth.
+- **Team invites, no 2FA.** An admin invites by email with a role and brand
+  assignment (Settings → Team); the invitee sets their own name and password
+  from a single-use link that expires in 7 days. Only the token hash is
+  stored and the link is never returned by the API. There is no two-factor
+  auth.
 - **Replies inbound** needs Resend inbound configured (receiving domain,
   webhook, `RESEND_INBOUND_*`); without it, replies must be recorded manually.
 - **Housekeeping:** the old Sydney Supabase project still needs shutting down;

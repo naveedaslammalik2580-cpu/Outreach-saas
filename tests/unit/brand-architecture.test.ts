@@ -53,21 +53,20 @@ test('archiving preserves readable history but refuses starting new work', async
   assert.deepEqual(await access.listAccessibleBrandIds(member, { includeArchived: true }), ['brand1'])
 })
 
-test('member creation validates unique active assignments and rolls back failed membership writes', async () => {
+test('inviting a member validates unique active brand assignments', async () => {
   const h = await setup()
-  const users = h.load<typeof import('@/lib/db/users')>('lib/db/users.js')
-  const data = { name: 'New Member', email: 'new@example.invalid', passwordHash: 'fabricated-test-hash', role: Role.USER, workspaceId: 'ws1' }
-  await assert.rejects(users.createMemberWithBrands(data, [], 'admin1'), /at least one/)
-  await assert.rejects(users.createMemberWithBrands(data, ['brand1', 'brand1'], 'admin1'), /Duplicate/)
-  await assert.rejects(users.createMemberWithBrands(data, ['brand3'], 'admin1'), /active brands/)
-  const before = h.prisma.user.rows.length
-  const original = h.prisma.brandMembership.createMany
-  h.prisma.brandMembership.createMany = async () => { throw new Error('membership write failed') }
-  await assert.rejects(users.createMemberWithBrands(data, ['brand1'], 'admin1'), /membership write failed/)
-  assert.equal(h.prisma.user.rows.length, before)
-  h.prisma.brandMembership.createMany = original
-  const created = await users.createMemberWithBrands(data, ['brand1', 'brand2'], 'admin1')
-  assert.equal(h.prisma.brandMembership.rows.filter(r => r.userId === created.id).length, 2)
+  const invites = h.load<typeof import('@/lib/db/invites')>('lib/db/invites.js')
+  const base = { adminId: 'admin1', workspaceId: 'ws1', email: 'new@example.invalid', role: Role.USER }
+  await assert.rejects(invites.createOrRotateInvite({ ...base, brandIds: [] }), /at least one/)
+  await assert.rejects(invites.createOrRotateInvite({ ...base, brandIds: ['brand1', 'brand1'] }), /Duplicate/)
+  await assert.rejects(invites.createOrRotateInvite({ ...base, brandIds: ['brand3'] }), /active brands/)
+  const { invite, token } = await invites.createOrRotateInvite({ ...base, brandIds: ['brand1', 'brand2'] })
+  assert.equal(invite.email, 'new@example.invalid')
+  assert.deepEqual(invite.brandIds, ['brand1', 'brand2'])
+  // Only the hash is stored; the raw token never lands in the row.
+  const row = h.prisma.workspaceInvite.rows[0]
+  assert.equal(row?.tokenHash, invites.hashInviteToken(token))
+  assert.ok(!JSON.stringify(row).includes(token))
 })
 
 test('lead unique key separates brands and owners but rejects duplicate relationships', async () => {

@@ -91,23 +91,6 @@ export async function createUser(data: CreateUserInput) {
   }
 }
 
-/** Existing direct member-creation flow, with access grants in the same commit. */
-export async function createMemberWithBrands(data: CreateUserInput, brandIds: string[], adminId: string) {
-  if (new Set(brandIds).size !== brandIds.length) throw new Error('Duplicate brand assignments')
-  if (data.role !== 'ADMIN' && brandIds.length === 0) throw new Error('Select at least one active brand')
-  return prisma.$transaction(async (tx) => {
-    const admin = await tx.user.findFirst({ where: { id: adminId, workspaceId: data.workspaceId, role: 'ADMIN' } })
-    if (!admin) throw new Error('Administrator access required')
-    const brands = await tx.brand.count({ where: { id: { in: brandIds }, workspaceId: data.workspaceId, status: 'ACTIVE' } })
-    if (brands !== brandIds.length) throw new Error('Select active brands in this workspace')
-    const user = await tx.user.create({ data, select: USER_SAFE_SELECT })
-    if (brandIds.length) await tx.brandMembership.createMany({
-      data: brandIds.map((brandId) => ({ brandId, workspaceId: data.workspaceId, userId: user.id })),
-    })
-    return { ...user, brandIds }
-  })
-}
-
 export async function updateUser(id: string, data: UpdateUserInput) {
   try {
     return await prisma.user.update({

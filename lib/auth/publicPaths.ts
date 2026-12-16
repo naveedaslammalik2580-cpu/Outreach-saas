@@ -13,6 +13,7 @@ const PUBLIC_PATHS = [
   '/forgot-password',
   '/reset-password',
   '/verify-email',
+  '/accept-invite',
   '/terms',
   '/privacy',
   '/unsubscribed',

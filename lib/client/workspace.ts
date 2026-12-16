@@ -15,14 +15,6 @@ export interface WorkspaceMember {
   updatedAt: string
 }
 
-export interface InviteMemberData {
-  brandIds?: string[]
-  name: string
-  email: string
-  password: string
-  role?: 'USER' | 'ADMIN'
-}
-
 /**
  * The one SWR key for the workspace member list.
  *
@@ -36,8 +28,45 @@ export function getMembers(): Promise<ApiResponse<WorkspaceMember[]>> {
   return apiRequest<WorkspaceMember[]>('GET', API_ROUTES.workspace.members)
 }
 
-export function inviteMember(data: InviteMemberData): Promise<ApiResponse<WorkspaceMember>> {
-  return apiRequest<WorkspaceMember>('POST', API_ROUTES.workspace.members, data)
+export interface InviteMemberData {
+  brandIds?: string[]
+  email: string
+  role?: 'USER' | 'ADMIN'
+}
+
+/** A pending workspace invite, as the admin Team tab lists it. No token: the
+ *  link exists only in the invite email. */
+export interface WorkspaceInvite {
+  id: string
+  email: string
+  role: string
+  brandIds: string[]
+  expiresAt: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface InviteResult {
+  invite: WorkspaceInvite
+  resent?: boolean
+  emailDelivered: boolean
+  warning?: string
+}
+
+export function getInvites(): Promise<ApiResponse<WorkspaceInvite[]>> {
+  return apiRequest<WorkspaceInvite[]>('GET', API_ROUTES.workspace.invites)
+}
+
+export function inviteMember(data: InviteMemberData): Promise<ApiResponse<InviteResult>> {
+  return apiRequest<InviteResult>('POST', API_ROUTES.workspace.invites, data)
+}
+
+export function resendInvite(id: string): Promise<ApiResponse<InviteResult>> {
+  return apiRequest<InviteResult>('POST', `${API_ROUTES.workspace.invites}/${id}/resend`)
+}
+
+export function revokeInvite(id: string): Promise<ApiResponse<{ revoked: boolean }>> {
+  return apiRequest<{ revoked: boolean }>('DELETE', `${API_ROUTES.workspace.invites}/${id}`)
 }
 
 /** Admin-only: assign or clear a member's default sender. '' clears it. */
