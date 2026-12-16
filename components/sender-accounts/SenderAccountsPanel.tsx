@@ -80,25 +80,14 @@ export function SenderAccountsPanel() {
   const [confirmState, setConfirmState] = useState<{ open: boolean; id: string | null; loading: boolean }>({
     open: false, id: null, loading: false,
   })
-  // Set when the create form was opened from the "connect your Gmail" banner:
-  // after the sender is created we go straight into the Gmail consent flow.
+  // The one add button creates the signed-in person's own sender: after it is
+  // created we go straight into the Gmail consent flow.
   const [connectAfterCreate, setConnectAfterCreate] = useState(false)
 
   const { data, error, isLoading, mutate } = useSWR(
     ['sender-accounts', page],
     () => listSenderAccounts(page),
   )
-
-  // The connect button only exists on rows the signed-in person owns (nobody
-  // can connect another person's mailbox), so an admin viewing other users'
-  // senders sees no button at all and can think the feature is missing. This
-  // check looks past the current page so we can offer them their own sender.
-  const { data: ownCheck } = useSWR(
-    user ? ['sender-accounts-own-check', user.id] : null,
-    () => listSenderAccounts(1, 100),
-  )
-  const hasOwnSender = (ownCheck?.data?.items ?? []).some((a) => a.ownerId === user?.id)
-  const showConnectBanner = Boolean(user && ownCheck && !hasOwnSender)
 
   const blurField = (name: string, value: string) => {
     const err = validateField(name, value)
@@ -107,18 +96,9 @@ export function SenderAccountsPanel() {
     )
   }
 
-  const openCreate = () => {
-    setEditingId(null)
-    setConnectAfterCreate(false)
-    // Preselect whatever brand the top bar is filtered to, when that is a single
-    // active brand. On "All Brands" it stays empty and the person picks one.
-    const preset = activeBrand && activeBrand.status === 'ACTIVE' ? activeBrand.id : ''
-    setForm({ ...emptyForm, brandId: preset })
-    setFieldErrors({}); setModalOpen(true)
-  }
-
-  // From the banner: prefill the signed-in person's own identity, because the
-  // Gmail account they connect must match the sender email exactly.
+  // The single top-right button: prefill the signed-in person's own identity,
+  // because the Gmail account they connect must match the sender email exactly.
+  // Works whether or not they already own a sender (they may add another).
   const openCreateOwn = () => {
     setEditingId(null)
     setConnectAfterCreate(true)
@@ -158,7 +138,7 @@ export function SenderAccountsPanel() {
     setSaving(false)
     if (err) { toast.error(err); return }
     toast.success(editingId ? 'Sender account updated' : `Sender account "${form.name.trim() || form.email}" added`)
-    // Banner flow: the sender now exists and is owned by this person, so go
+    // Own-sender flow: the sender now exists and is owned by this person, so go
     // straight to Google consent instead of making them find the button.
     if (!editingId && connectAfterCreate && saved?.id) {
       window.location.href = gmailConnectUrl(saved.id)
@@ -286,21 +266,8 @@ export function SenderAccountsPanel() {
     <>
       <TabPanelHeader
         subtitle={`${data?.data?.pagination?.total ?? 0} accounts`}
-        actions={<Button onClick={openCreate}>+ Add Sender Account</Button>}
+        actions={<Button onClick={openCreateOwn}>Add my sender &amp; connect Gmail</Button>}
       />
-
-      {showConnectBanner && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-card border border-border bg-bg2 px-4 py-3">
-          <div>
-            <p className="font-semibold text-ink">Connect your Gmail to send from your own mailbox</p>
-            <p className="text-sm text-muted">
-              You don&apos;t have a sender account of your own yet. Add one with your email
-              ({user?.email}) and connect Gmail — you can send yourself and still monitor everyone in Performance.
-            </p>
-          </div>
-          <Button onClick={openCreateOwn}>Add my sender &amp; connect Gmail</Button>
-        </div>
-      )}
 
       {error && <p className="text-danger text-sm mb-4">Failed to load sender accounts.</p>}
 
@@ -309,7 +276,6 @@ export function SenderAccountsPanel() {
           icon="📧"
           title="No sender accounts"
           description="Add a sender identity, then connect its Gmail mailbox to send from your own account."
-          action={{ label: 'Add Sender Account', onClick: openCreate }}
         />
       ) : (
         <Table
