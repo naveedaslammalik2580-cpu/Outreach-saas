@@ -271,8 +271,6 @@ export function SenderAccountsPanel() {
 
   return (
     <>
-      <p className="text-sm text-muted mb-3">{data?.data?.pagination?.total ?? 0} accounts</p>
-
       {error && <p className="text-danger text-sm mb-4">Failed to load sender accounts.</p>}
 
       {!isLoading && !error && tableRows.length === 0 ? (
