@@ -7,7 +7,7 @@ import { saveRefreshToken } from '@/lib/auth/session'
 import { consumeRateLimit } from '@/lib/security/rate-limiter'
 import { applySecurityHeaders } from '@/lib/security/headers'
 import { generateCsrfToken, setCsrfCookie } from '@/lib/security/csrf'
-import { getClientIp } from '@/lib/utils/request'
+import { getClientIp } from '@/lib/api/request'
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {

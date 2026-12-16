@@ -1,5 +1,5 @@
 import type { NextRequest } from 'next/server'
-import { BANNER_MAX_BYTES, BANNER_TYPES, signatureSchema, type SignatureInput } from '@/lib/signatures/validation'
+import { BANNER_MAX_BYTES, BANNER_TYPES, signatureSchema, type SignatureInput } from '@/lib/templates/signatureValidation'
 
 export type SignatureBanner = { bytes: Buffer; mimeType: string }
 export class SignatureInputError extends Error {}

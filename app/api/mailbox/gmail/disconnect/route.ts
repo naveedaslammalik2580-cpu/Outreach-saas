@@ -4,7 +4,7 @@ import type { AuthContext } from '@/lib/auth/withAuth'
 import { errorResponse, notFoundResponse, successResponse } from '@/lib/api/response'
 import { resolveActor } from '@/lib/server/authz'
 import { readJson, str } from '@/lib/server/route'
-import { disconnectGmail, loadOwnedSender } from '@/lib/mailbox/gmail'
+import { disconnectGmail, loadOwnedSender } from '@/lib/email/mailbox/gmail'
 
 /** Disconnects the caller's own sender mailbox. Owner only. */
 export async function POST(request: NextRequest): Promise<NextResponse> {

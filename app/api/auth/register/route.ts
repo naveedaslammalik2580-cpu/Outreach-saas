@@ -16,7 +16,7 @@ import { sendVerificationEmail, sendWelcomeEmail } from '@/lib/email/transaction
 import { appBaseUrl } from '@/lib/config/appUrl'
 import { generateCsrfToken, setCsrfCookie } from '@/lib/security/csrf'
 import { validatePasswordComplexity } from '@/lib/auth/password-policy'
-import { getClientIp } from '@/lib/utils/request'
+import { getClientIp } from '@/lib/api/request'
 import crypto from 'crypto'
 
 /**

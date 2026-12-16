@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import crypto from 'crypto'
 import { suppressAddress, resolveWorkspacesForEmail } from '@/lib/email/suppression'
-import { verifyResendWebhook } from '@/lib/webhooks/verifyResend'
+import { verifyResendWebhook } from '@/lib/email/inbound/verifyResend'
 import { markEmailOpenedByProviderMessageId } from '@/lib/db/emails'
 import { consumeRateLimit } from '@/lib/security/rate-limiter'
 

@@ -12,7 +12,7 @@
  */
 import { LeadQualification, ReplySource, Stage } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
-import { leadDisplayName } from '@/lib/leads/name'
+import { leadDisplayName } from '@/lib/names/leadName'
 import { stopSequencesForLead } from './batches'
 import { notifyOwnerAndAdmins } from './notifications'
 

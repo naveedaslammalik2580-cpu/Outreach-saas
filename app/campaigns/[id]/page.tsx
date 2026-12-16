@@ -19,7 +19,7 @@ import {
 } from '@/lib/client/campaigns'
 import { listLeads } from '@/lib/client/leads'
 import { listEmails } from '@/lib/client/emails'
-import { leadDisplayName } from '@/lib/leads/name'
+import { leadDisplayName } from '@/lib/names/leadName'
 import toast from 'react-hot-toast'
 
 const statusBadge = (status: string) => {

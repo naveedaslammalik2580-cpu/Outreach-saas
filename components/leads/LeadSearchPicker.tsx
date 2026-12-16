@@ -13,7 +13,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import useSWR from 'swr'
 import { listLeads, type Lead } from '@/lib/client/leads'
-import { leadDisplayName } from '@/lib/leads/name'
+import { leadDisplayName } from '@/lib/names/leadName'
 import { Spinner } from '@/components/ui/Spinner'
 
 export const LEAD_SEARCH_DEBOUNCE_MS = 300

@@ -7,7 +7,7 @@ import { prisma } from '@/lib/db/client'
 import { assertDatabaseOperationsEnabled } from '@/lib/safety/controls'
 import { createTemplate, updateTemplate, getTemplatesPage } from '@/lib/db/templates'
 import { saveSignature, deleteSignature } from '@/lib/server/signatures'
-import { signatureSchema } from '@/lib/signatures/validation'
+import { signatureSchema } from '@/lib/templates/signatureValidation'
 import type { Actor } from '@/lib/server/authz'
 
 test('real database: template signature modes, tenant constraints, deactivation, deletion and legacy defaults', async () => {

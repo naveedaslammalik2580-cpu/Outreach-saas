@@ -1,8 +1,8 @@
 import { z } from 'zod'
 import { Stage, CampaignStatus, WarmupStatus } from '@/lib/db/types'
 import { sanitiseString, stripHtml } from '@/lib/security/sanitiser'
-import { splitLeadName } from '@/lib/leads/name'
-import { templateNameFromSubject } from '@/lib/templates/name'
+import { splitLeadName } from '@/lib/names/leadName'
+import { templateNameFromSubject } from '@/lib/names/templateName'
 import { templateSignatureModeSchema, validTemplateSignature, templateSignatureError } from '@/lib/templates/signature'
 
 export function sanitiseBody<T extends z.ZodTypeAny>(

@@ -5,7 +5,7 @@ import { consumeRateLimit } from '@/lib/security/rate-limiter'
 import { applySecurityHeaders } from '@/lib/security/headers'
 import { sendPasswordResetEmail } from '@/lib/email/transactional'
 import { appBaseUrl } from '@/lib/config/appUrl'
-import { getClientIp } from '@/lib/utils/request'
+import { getClientIp } from '@/lib/api/request'
 import crypto from 'crypto'
 
 export async function POST(request: NextRequest): Promise<NextResponse> {

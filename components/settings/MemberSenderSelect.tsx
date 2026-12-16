@@ -12,7 +12,7 @@ import { useState } from 'react'
 import toast from 'react-hot-toast'
 import { setMemberSender } from '@/lib/client/workspace'
 import type { SenderAccount } from '@/lib/client/senderAccounts'
-import { senderLabel } from '@/lib/senders/name'
+import { senderLabel } from '@/lib/names/senderName'
 
 const SELECT_STYLE: React.CSSProperties = {
   background: 'rgb(var(--color-bg2))',

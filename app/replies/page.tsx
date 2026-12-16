@@ -24,7 +24,7 @@ import { QUALIFICATION_META, type LeadQualification } from '@/lib/workflow/types
 import { useAuth } from '@/lib/context/auth-context'
 import toast from 'react-hot-toast'
 import { getMembers, MEMBERS_KEY } from '@/lib/client/workspace'
-import { leadDisplayName } from '@/lib/leads/name'
+import { leadDisplayName } from '@/lib/names/leadName'
 import { STATUS_POLLING } from '@/lib/client/polling'
 
 type Tab = 'attention' | 'handled' | 'unmatched'

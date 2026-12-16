@@ -2,7 +2,7 @@ import { prisma } from './client'
 import type { Actor } from '@/lib/server/authz'
 import { principalBrandAccessWithin } from '@/lib/server/brandAccess'
 import { normalizeProviderMessageId } from '@/lib/email/messageId'
-import { leadDisplayName } from '@/lib/leads/name'
+import { leadDisplayName } from '@/lib/names/leadName'
 import { notifyUser } from '@/lib/server/notifications'
 import type { CreateEmailLogInput } from './types'
 

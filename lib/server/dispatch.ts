@@ -29,7 +29,7 @@ import { generateReplyToken, inboundReplyAddressForToken } from '@/lib/email/rep
 import { openPixelHtml } from '@/lib/email/openTracking'
 import { formatFromHeader } from '@/lib/email/fromAddress'
 import { appBaseUrl } from '@/lib/config/appUrl'
-import { leadDisplayName } from '@/lib/leads/name'
+import { leadDisplayName } from '@/lib/names/leadName'
 import { notifyUser, notifyOwnerAndAdmins } from './notifications'
 import {
   EMAIL_DELIVERY_DISABLED_MESSAGE,

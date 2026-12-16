@@ -25,7 +25,7 @@
  */
 import { escapeHtml } from '@/lib/security/sanitiser'
 import type { LayoutManifest, LayoutNode } from '@/lib/server/signatureSlicer'
-import { hotspotAltLabel, isValidSocialUrl, type HotspotKind } from '@/lib/signatures/validation'
+import { hotspotAltLabel, isValidSocialUrl, type HotspotKind } from '@/lib/templates/signatureValidation'
 
 export interface SignatureForRender {
   bannerToken: string

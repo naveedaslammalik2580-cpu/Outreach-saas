@@ -18,7 +18,7 @@ import { SignJWT } from 'jose'
 import { Role } from '@prisma/client'
 
 import { createHarness, type Harness } from './helpers/service-harness'
-import { isPublicPath } from '@/lib/routing/publicPaths'
+import { isPublicPath } from '@/lib/auth/publicPaths'
 
 /** Repository root (tests run from .test-build/tests/unit). */
 const ROOT = path.resolve(__dirname, '..', '..', '..')

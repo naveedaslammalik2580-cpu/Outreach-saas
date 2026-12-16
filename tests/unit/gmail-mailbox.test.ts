@@ -30,7 +30,7 @@ function stub(rel: string, exports: object) {
   require.cache[file] = { id: file, filename: file, loaded: true, exports } as NodeJS.Module
 }
 
-type Mailbox = typeof import('@/lib/mailbox/gmail')
+type Mailbox = typeof import('@/lib/email/mailbox/gmail')
 type GmailProvider = typeof import('@/lib/email/providers/gmail')
 type SendEmail = typeof import('@/lib/email/sendEmail')
 
@@ -51,7 +51,7 @@ test('encryption roundtrip protects the stored refresh token', () => {
 
 test('oauth state is signed, bound to user+sender, and tamper-evident', () => {
   const h = createHarness()
-  const mailbox = h.load<Mailbox>('lib/mailbox/gmail.js')
+  const mailbox = h.load<Mailbox>('lib/email/mailbox/gmail.js')
   const state = mailbox.createOAuthState('u1', 's1')
   assert.equal(mailbox.verifyOAuthState(state)?.senderAccountId, 's1')
   assert.equal(mailbox.verifyOAuthState(state.replace(/.$/, 'x')), null)
@@ -65,7 +65,7 @@ test('oauth state is signed, bound to user+sender, and tamper-evident', () => {
 
 test('connected email must match the sender address', () => {
   const h = createHarness()
-  const mailbox = h.load<Mailbox>('lib/mailbox/gmail.js')
+  const mailbox = h.load<Mailbox>('lib/email/mailbox/gmail.js')
   assert.equal(mailbox.emailMatchesSender('Ann@Example.invalid', 'ann@example.invalid'), true)
   assert.equal(mailbox.emailMatchesSender('other@example.invalid', 'ann@example.invalid'), false)
 })
@@ -73,7 +73,7 @@ test('connected email must match the sender address', () => {
 test('only the sender owner may connect or disconnect — not even an admin', async () => {
   const h = createHarness()
   await seedSender(h)
-  const mailbox = h.load<Mailbox>('lib/mailbox/gmail.js')
+  const mailbox = h.load<Mailbox>('lib/email/mailbox/gmail.js')
   assert.ok(await mailbox.loadOwnedSender('s1', 'u1', 'ws1'))
   assert.equal(await mailbox.loadOwnedSender('s1', 'admin', 'ws1'), null)
   assert.equal(await mailbox.loadOwnedSender('s1', 'u1', 'other-ws'), null)
@@ -82,7 +82,7 @@ test('only the sender owner may connect or disconnect — not even an admin', as
 test('stored connection keeps the token encrypted and status view hides it', async () => {
   const h = createHarness()
   await seedSender(h)
-  const mailbox = h.load<Mailbox>('lib/mailbox/gmail.js')
+  const mailbox = h.load<Mailbox>('lib/email/mailbox/gmail.js')
   const sender = (await mailbox.loadOwnedSender('s1', 'u1', 'ws1'))!
   await mailbox.storeGmailConnection({
     sender, connectedEmail: 'ann@example.invalid', refreshToken: 'rt-123', scope: 'openid email',

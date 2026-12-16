@@ -8,7 +8,7 @@ import {
   gmailConfig,
   storeGmailConnection,
   verifyOAuthState,
-} from '@/lib/mailbox/gmail'
+} from '@/lib/email/mailbox/gmail'
 
 function back(status: string): NextResponse {
   return NextResponse.redirect(`${appBaseUrl()}/resources?mailbox=${encodeURIComponent(status)}`)

@@ -3,7 +3,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { signatureSchema, hotspotsSchema, isValidSocialUrl } from '@/lib/signatures/validation'
+import { signatureSchema, hotspotsSchema, isValidSocialUrl } from '@/lib/templates/signatureValidation'
 
 const validBase = {
   brandId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict'
 
 import { createHarness, seedBasics, type Harness } from './helpers/service-harness'
 import { formatFromHeader, parseFromHeader } from '@/lib/email/fromAddress'
-import { senderLabel } from '@/lib/senders/name'
+import { senderLabel } from '@/lib/names/senderName'
 import { createSenderAccountSchema, updateSenderAccountSchema } from '@/lib/api/validation'
 import { sendViaBrevo } from '@/lib/email/providers/brevo'
 

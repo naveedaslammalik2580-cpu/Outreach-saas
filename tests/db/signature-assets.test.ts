@@ -21,7 +21,7 @@ import { createTenant } from './fixtures'
 import { prisma } from '@/lib/db/client'
 import { assertDatabaseOperationsEnabled } from '@/lib/safety/controls'
 import { saveSignature, deleteSignature } from '@/lib/server/signatures'
-import { signatureSchema, type Hotspot } from '@/lib/signatures/validation'
+import { signatureSchema, type Hotspot } from '@/lib/templates/signatureValidation'
 import { GET as getAsset } from '@/app/api/signature-assets/[token]/route'
 import type { Actor } from '@/lib/server/authz'
 

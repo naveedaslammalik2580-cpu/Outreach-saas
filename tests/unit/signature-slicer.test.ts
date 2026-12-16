@@ -10,7 +10,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { sliceBanner, SliceError } from '@/lib/server/signatureSlicer'
-import type { Hotspot } from '@/lib/signatures/validation'
+import type { Hotspot } from '@/lib/templates/signatureValidation'
 
 async function solid(width: number, height: number, colour: { r: number; g: number; b: number; alpha?: number } = { r: 250, g: 250, b: 250 }, format: 'png' | 'jpeg' = 'jpeg') {
   const image = sharp({ create: { width, height, channels: colour.alpha != null ? 4 : 3, background: colour } })

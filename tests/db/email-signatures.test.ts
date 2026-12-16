@@ -7,7 +7,7 @@ import { createTenant } from './fixtures'
 import { prisma } from '@/lib/db/client'
 import { assertDatabaseOperationsEnabled } from '@/lib/safety/controls'
 import { saveSignature, deleteSignature, listSignatures } from '@/lib/server/signatures'
-import { signatureSchema } from '@/lib/signatures/validation'
+import { signatureSchema } from '@/lib/templates/signatureValidation'
 import { GET as getBanner } from '@/app/api/signature-banners/[token]/route'
 import type { Actor } from '@/lib/server/authz'
 

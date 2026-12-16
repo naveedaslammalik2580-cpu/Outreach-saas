@@ -4,7 +4,7 @@ import { prisma } from '@/lib/db/client'
 import { appBaseUrl } from '@/lib/config/appUrl'
 import { principalBrandAccessWithin, resolveBrandContext, scopedBrandIds } from './brandAccess'
 import type { Actor } from './authz'
-import { hotspotLinkField, isValidSocialUrl, type SignatureInput } from '@/lib/signatures/validation'
+import { hotspotLinkField, isValidSocialUrl, type SignatureInput } from '@/lib/templates/signatureValidation'
 import type { SignatureBanner } from './signatureUpload'
 import { sliceBanner, SliceError } from './signatureSlicer'
 

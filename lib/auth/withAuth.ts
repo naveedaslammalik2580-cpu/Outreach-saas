@@ -5,7 +5,7 @@ import { prisma } from '@/lib/db/client'
 import { consumeRateLimit } from '@/lib/security/rate-limiter'
 import { applySecurityHeaders } from '@/lib/security/headers'
 import { validateCsrfToken } from '@/lib/security/csrf'
-import { getOrCreateRequestId } from '@/lib/utils/request'
+import { getOrCreateRequestId } from '@/lib/api/request'
 
 export type AuthContext = {
   userId: string

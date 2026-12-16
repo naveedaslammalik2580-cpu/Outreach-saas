@@ -15,7 +15,7 @@ import { listUnsubscribeHeaders } from '@/lib/email/listUnsubscribe'
 import { isAmbiguousProviderError } from '@/lib/email/providerAmbiguity'
 import { prisma } from '@/lib/db/client'
 import { decrypt } from '@/lib/security/encryption'
-import { gmailConfig } from '@/lib/mailbox/gmail'
+import { gmailConfig } from '@/lib/email/mailbox/gmail'
 import type { ProviderSendOptions, ProviderSendResult } from './brevo'
 
 export interface GmailSendOptions extends ProviderSendOptions {

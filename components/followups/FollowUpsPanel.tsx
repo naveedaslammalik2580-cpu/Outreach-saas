@@ -21,7 +21,7 @@ import {
   type CreateFollowUpData,
 } from '@/lib/client/followups'
 import { LeadSearchPicker } from '@/components/leads/LeadSearchPicker'
-import { leadDisplayName } from '@/lib/leads/name'
+import { leadDisplayName } from '@/lib/names/leadName'
 import { AutomatedStepsList } from '@/components/followups/AutomatedStepsList'
 import toast from 'react-hot-toast'
 

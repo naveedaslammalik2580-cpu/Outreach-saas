@@ -16,7 +16,7 @@ import { apiRequest } from '@/lib/client/api'
 import {
   BANNER_MAX_BYTES, BANNER_TYPES, hotspotLinkField, isSignatureUrl, isValidSocialUrl,
   signaturePreviewUrl, signatureSchema, type Hotspot, type SignatureSummary,
-} from '@/lib/signatures/validation'
+} from '@/lib/templates/signatureValidation'
 import { HotspotEditor } from './HotspotEditor'
 
 const emptyForm = {

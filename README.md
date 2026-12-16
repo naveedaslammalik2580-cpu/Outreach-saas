@@ -262,7 +262,7 @@ lib/
 ├── db/                Prisma client and the data-access layer
 ├── email/             Providers, rendering, suppression, transactional
 ├── jobs/              Cron definitions and locking (never started)
-├── retry/  safety/  security/  server/  utils/  webhooks/  workflow/  xlsx/
+├── names/  retry/  safety/  security/  server/  templates/  workflow/  xlsx/
 
 prisma/
 ├── schema.prisma      31 models, 15 enums

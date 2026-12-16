@@ -6,7 +6,7 @@ import { SWRConfig } from 'swr'
 import { useAuth } from './auth-context'
 import { apiRequest } from '@/lib/client/api'
 import { setRequestBrand, type BrandSummary } from '@/lib/client/brands'
-import { isPublicPath } from '@/lib/routing/publicPaths'
+import { isPublicPath } from '@/lib/auth/publicPaths'
 
 type BrandContextValue = {
   brands: BrandSummary[]

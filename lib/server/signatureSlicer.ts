@@ -21,7 +21,7 @@ import {
   MAX_BANNER_PIXELS,
   type Hotspot,
   type HotspotKind,
-} from '@/lib/signatures/validation'
+} from '@/lib/templates/signatureValidation'
 
 const TARGET_IMAGE_WIDTH = SIGNATURE_DISPLAY_WIDTH * SIGNATURE_PIECE_SCALE // 1200
 

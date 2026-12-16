@@ -12,7 +12,7 @@ import useSWR from 'swr'
 import toast from 'react-hot-toast'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { senderLabel } from '@/lib/senders/name'
+import { senderLabel } from '@/lib/names/senderName'
 import {
   cancelBatch,
   changeBatchSender,

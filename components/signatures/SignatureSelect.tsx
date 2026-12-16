@@ -3,7 +3,7 @@
 import { useId } from 'react'
 import useSWR from 'swr'
 import { apiRequest } from '@/lib/client/api'
-import type { SignatureSummary } from '@/lib/signatures/validation'
+import type { SignatureSummary } from '@/lib/templates/signatureValidation'
 
 /**
  * The active signatures of one brand.

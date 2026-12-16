@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/Button'
-import { HOTSPOT_KINDS, hotspotAltLabel, type Hotspot, type HotspotKind } from '@/lib/signatures/validation'
+import { HOTSPOT_KINDS, hotspotAltLabel, type Hotspot, type HotspotKind } from '@/lib/templates/signatureValidation'
 
 /**
  * Manual hotspot editor for Phase A. The user draws rectangles over the banner

@@ -20,8 +20,8 @@ import { sendOneOffEmail, type Lead } from '@/lib/client/leads'
 import type { Template } from '@/lib/client/templates'
 import { renderEmailTemplate } from '@/lib/email/renderTemplate'
 import { useAuth } from '@/lib/context/auth-context'
-import { joinLeadName, leadDisplayName } from '@/lib/leads/name'
-import { senderLabel } from '@/lib/senders/name'
+import { joinLeadName, leadDisplayName } from '@/lib/names/leadName'
+import { senderLabel } from '@/lib/names/senderName'
 import toast from 'react-hot-toast'
 
 interface Props {

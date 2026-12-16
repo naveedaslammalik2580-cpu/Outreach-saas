@@ -18,7 +18,7 @@ import type {
 } from '@/lib/workflow/types'
 import { isFormulaCell, type ParsedWorksheet } from './parseWorkbook'
 import { cellToText, guessImportField, safeLinkedInUrl, validateEmailCell } from './normalize'
-import { splitLeadName } from '@/lib/leads/name'
+import { splitLeadName } from '@/lib/names/leadName'
 
 /**
  * Column position -> lead field, or '' to ignore that column.

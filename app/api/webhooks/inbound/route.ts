@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/client'
-import { verifyResendWebhook } from '@/lib/webhooks/verifyResend'
+import { verifyResendWebhook } from '@/lib/email/inbound/verifyResend'
 import { fetchReceivedEmail } from '@/lib/email/inbound/resendReceiving'
 import { extractReplyTokens } from '@/lib/email/replyAddress'
 import {
