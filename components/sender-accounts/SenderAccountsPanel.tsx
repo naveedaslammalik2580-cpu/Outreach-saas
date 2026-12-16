@@ -1,8 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import useSWR from 'swr'
-import { TabPanelHeader } from '@/components/ui/TabLayout'
+import { useTabActions } from '@/components/ui/TabLayout'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Badge } from '@/components/ui/Badge'
@@ -99,13 +99,20 @@ export function SenderAccountsPanel() {
   // The single top-right button: prefill the signed-in person's own identity,
   // because the Gmail account they connect must match the sender email exactly.
   // Works whether or not they already own a sender (they may add another).
-  const openCreateOwn = () => {
+  const openCreateOwn = useCallback(() => {
     setEditingId(null)
     setConnectAfterCreate(true)
     const preset = activeBrand && activeBrand.status === 'ACTIVE' ? activeBrand.id : ''
     setForm({ ...emptyForm, brandId: preset, email: user?.email ?? '', name: user?.name ?? '' })
     setFieldErrors({}); setModalOpen(true)
-  }
+  }, [activeBrand, user])
+
+  // The button lives at the right end of the tabs row, not in its own row.
+  const addSenderButton = useMemo(
+    () => <Button onClick={openCreateOwn}>Add my sender &amp; connect Gmail</Button>,
+    [openCreateOwn],
+  )
+  useTabActions(addSenderButton)
 
   const openEdit = (account: SenderAccount) => {
     setEditingId(account.id)
@@ -264,10 +271,7 @@ export function SenderAccountsPanel() {
 
   return (
     <>
-      <TabPanelHeader
-        subtitle={`${data?.data?.pagination?.total ?? 0} accounts`}
-        actions={<Button onClick={openCreateOwn}>Add my sender &amp; connect Gmail</Button>}
-      />
+      <p className="text-sm text-muted mb-3">{data?.data?.pagination?.total ?? 0} accounts</p>
 
       {error && <p className="text-danger text-sm mb-4">Failed to load sender accounts.</p>}
 

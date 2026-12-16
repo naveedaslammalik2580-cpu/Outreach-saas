@@ -33,7 +33,7 @@ export function PendingDashboardShell() {
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="md:ml-[220px] flex flex-col min-h-screen">
         <TopBar title={titleFor(pathname)} menuOpen={sidebarOpen} onMenuClick={() => setSidebarOpen(true)} />
-        <main className="flex-1 p-4 md:p-8">
+        <main className="flex-1 px-4 py-4 md:px-8 md:py-5">
           <div role={error ? 'alert' : 'status'} aria-live="polite" className="flex items-center gap-3 text-sm text-muted">
             {error ? (
               <>

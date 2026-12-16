@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useCallback, useEffect, useMemo } from 'react'
+import { Suspense, createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import type { Route } from 'next'
 
@@ -20,6 +20,20 @@ interface TabLayoutProps {
   storageKey: string
   /** Shown when the URL names no tab (or one this viewer cannot see) and none is remembered. Defaults to the first tab. */
   defaultTab?: string
+}
+
+/** Slot for the active tab's primary action, rendered at the right end of
+ *  the tabs row so it needs no row of its own below the tabs. */
+const TabActionsSlotContext = createContext<((actions: React.ReactNode) => void) | null>(null)
+
+/** Register this tab's primary action button into the tabs row (top-right). */
+export function useTabActions(actions: React.ReactNode) {
+  const register = useContext(TabActionsSlotContext)
+  useEffect(() => {
+    if (!register) return
+    register(actions)
+    return () => register(null)
+  }, [register, actions])
 }
 
 function readStoredTab(key: string): string | null {
@@ -83,11 +97,17 @@ function TabLayoutInner({ tabs, ariaLabel, storageKey, defaultTab }: TabLayoutPr
     router.push(`${pathname}?${params.toString()}` as Route, { scroll: false })
   }, [activeId, pathname, router, searchParams])
 
+  const [tabActions, setTabActions] = useState<React.ReactNode>(null)
+  const registerTabActions = useCallback((actions: React.ReactNode) => {
+    setTabActions(actions)
+  }, [])
+
   const active = tabs.find((t) => t.id === activeId)
 
   return (
     <>
-      <div role="tablist" aria-label={ariaLabel} className="flex gap-1 mb-6 border-b border-border overflow-x-auto">
+      <div className="flex items-center justify-between gap-3 mb-4 border-b border-border">
+      <div role="tablist" aria-label={ariaLabel} className="flex gap-1 overflow-x-auto overflow-y-hidden">
         {tabs.map((tab) => {
           const selected = tab.id === activeId
           return (
@@ -99,7 +119,7 @@ function TabLayoutInner({ tabs, ariaLabel, storageKey, defaultTab }: TabLayoutPr
               aria-selected={selected}
               aria-controls={`tabpanel-${tab.id}`}
               onClick={() => select(tab.id)}
-              className={`px-4 py-2.5 text-sm font-medium whitespace-nowrap transition-colors border-b-2 -mb-px ${
+              className={`px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors border-b-2 -mb-px ${
                 selected ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-ink'
               }`}
             >
@@ -108,10 +128,14 @@ function TabLayoutInner({ tabs, ariaLabel, storageKey, defaultTab }: TabLayoutPr
           )
         })}
       </div>
+      {tabActions && <div className="flex items-center gap-2 shrink-0 pb-1.5">{tabActions}</div>}
+      </div>
 
       {active && (
         <div role="tabpanel" id={`tabpanel-${active.id}`} aria-labelledby={`tab-${active.id}`}>
-          {active.render()}
+          <TabActionsSlotContext.Provider value={registerTabActions}>
+            {active.render()}
+          </TabActionsSlotContext.Provider>
         </div>
       )}
     </>
@@ -122,7 +146,7 @@ function TabLayoutInner({ tabs, ariaLabel, storageKey, defaultTab }: TabLayoutPr
 export function TabPanelHeader({ subtitle, actions }: { subtitle?: React.ReactNode; actions?: React.ReactNode }) {
   if (!subtitle && !actions) return null
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
+    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
       {subtitle ? <p className="text-sm text-muted">{subtitle}</p> : <span />}
       {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
     </div>

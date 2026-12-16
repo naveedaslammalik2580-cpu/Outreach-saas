@@ -4,19 +4,24 @@ import { BrandSelector } from '@/components/brands/BrandSelector'
 import { useBrands } from '@/lib/context/brand-context'
 import { UserMenu } from './UserMenu'
 import { NotificationBell } from '@/components/notifications/NotificationBell'
+import type { PageHeaderContent } from './page-header-context'
 
 interface TopBarProps {
-  /** Kept for callers; the page title is rendered by each page's PageHeader. */
+  /** Fallback title until the page's PageHeader registers its own. */
   title?: string
+  /** Title/subtitle registered by the page's PageHeader, shown in this row. */
+  pageHeader?: PageHeaderContent | null
   onMenuClick: () => void
   menuOpen?: boolean
 }
 
-export function TopBar({ onMenuClick, menuOpen = false }: TopBarProps) {
+export function TopBar({ title, pageHeader, onMenuClick, menuOpen = false }: TopBarProps) {
   const { ready: brandsReady } = useBrands()
+  const heading = pageHeader?.title ?? title
+  const subtitle = pageHeader?.subtitle
 
   return (
-    <header className="flex items-center justify-between gap-3 px-4 md:px-8 h-16 border-b border-border bg-bg/90 backdrop-blur-sm">
+    <header className="flex items-center justify-between gap-3 px-4 md:px-8 h-14 border-b border-border bg-bg/90 backdrop-blur-sm">
       <div className="flex items-center gap-3 min-w-0">
         {/* Hamburger — visible only below md */}
         <button
@@ -35,11 +40,19 @@ export function TopBar({ onMenuClick, menuOpen = false }: TopBarProps) {
             />
           </svg>
         </button>
-        {/* No title here. Each page shows its title once, as the <h1> in
-            PageHeader; repeating it in the bar printed every title twice. */}
+        {/* The page name lives in this top row, registered by the page's
+            PageHeader, so content starts immediately under the bar. */}
+        {heading && (
+          <div className="flex items-baseline gap-3 min-w-0">
+            <h1 className="text-lg md:text-xl font-semibold tracking-tight text-ink truncate">{heading}</h1>
+            {subtitle && (
+              <p className="hidden xl:block text-sm text-muted truncate" title={subtitle}>{subtitle}</p>
+            )}
+          </div>
+        )}
       </div>
 
-      <div className="flex items-center gap-2 md:gap-3">
+      <div className="flex items-center gap-2 md:gap-3 shrink-0">
         <BrandSelector />
         {/* The bell polls brand-scoped counts, so it waits for a brand. */}
         {brandsReady && <NotificationBell />}

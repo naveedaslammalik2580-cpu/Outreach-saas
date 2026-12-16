@@ -33,7 +33,7 @@ test('Inter is loaded by next/font and is the default sans font', () => {
 })
 
 test('page titles, buttons and table headers use the typography scale', () => {
-  assert.match(read('components', 'ui', 'PageHeader.tsx'), /<h1 className="text-2xl font-semibold/)
+  assert.match(read('components', 'layout', 'TopBar.tsx'), /<h1 className="text-lg md:text-xl font-semibold/)
   const button = read('components', 'ui', 'Button.tsx')
   assert.match(button, /rounded-lg font-medium/)
   assert.ok(!/text-xs/.test(button), 'every button size uses 14px text')
@@ -52,10 +52,11 @@ test('page titles, buttons and table headers use the typography scale', () => {
 
 // ── 2 & 4. top bar and headings ─────────────────────────────────────────────
 
-test('the top bar has no Live indicator, no page title and an unlabeled brand dropdown', () => {
+test('the top bar has no Live indicator, carries the page title and an unlabeled brand dropdown', () => {
   const topBar = read('components', 'layout', 'TopBar.tsx')
   assert.ok(!/Live/.test(topBar), 'the Live indicator is still there')
-  assert.ok(!/\{title\}/.test(topBar), 'the top bar still prints the page title')
+  assert.match(topBar, /<h1/, 'the page title lives in the top bar row')
+  assert.match(read('components', 'ui', 'PageHeader.tsx'), /usePageHeaderSlot/, 'PageHeader registers its title into the top bar')
   assert.match(topBar, /<UserMenu \/>/)
   const selector = read('components', 'brands', 'BrandSelector.tsx')
   assert.ok(!/<label/.test(selector) && !/>\s*Brand\s*</.test(selector), 'the visible "Brand" label is still there')
