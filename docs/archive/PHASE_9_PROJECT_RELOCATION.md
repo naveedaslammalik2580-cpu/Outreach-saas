@@ -126,7 +126,7 @@ state the old one did, and §5 closed it.
 
 ## 5. Security posture applied
 
-`prisma/sql/phase7/02_supabase_security.sql` applied **once**, unmodified.
+`docs/archive/phase7-sql/02_supabase_security.sql` applied **once**, unmodified.
 
 | | |
 | --- | --- |

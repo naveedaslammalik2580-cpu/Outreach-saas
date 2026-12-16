@@ -20,7 +20,7 @@ Implemented on 2026-09-19. This phase contains signature management only.
 | `tests/unit/helpers/fake-prisma.ts` | Signature model for the existing test harness |
 | `tests/unit/email-signatures.test.ts` | Validation, isolation, defaults, rollback and image lifecycle tests |
 | `tests/db/email-signatures.test.ts` | Real PostgreSQL isolation, concurrent defaults, constraints, grants and image route checks |
-| `scripts/verify-signature-ui.cjs` | Isolated desktop/mobile browser smoke test with fixture API responses |
+| `scripts/manual/verify-signature-ui.cjs` | Isolated desktop/mobile browser smoke test with fixture API responses |
 | `docs/archive/EMAIL_SIGNATURES_PHASE_1.md` | Completion report and verification steps |
 
 ## 2. Database changes
@@ -97,7 +97,7 @@ $env:TRANSACTIONAL_EMAIL_ENABLED='false'
 node --require dotenv/config --require ./tests/unit/register-aliases.cjs --test .test-build/tests/db/email-signatures.test.js
 ```
 
-To repeat the UI smoke test, first build with `NEXT_DIST_DIR=.next-signatures-build`, with database/jobs/email disabled in the build process, then run `node scripts/verify-signature-ui.cjs`. Use a fresh terminal afterward rather than carrying test-only environment overrides into a normal development session.
+To repeat the UI smoke test, first build with `NEXT_DIST_DIR=.next-signatures-build`, with database/jobs/email disabled in the build process, then run `node scripts/manual/verify-signature-ui.cjs`. Use a fresh terminal afterward rather than carrying test-only environment overrides into a normal development session.
 
 ## 8. Issues and limitations
 

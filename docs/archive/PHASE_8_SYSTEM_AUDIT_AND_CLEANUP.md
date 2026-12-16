@@ -137,8 +137,8 @@ far higher than the benefit of a smaller repository.
 | **`lib/mock/production.ts`** | Nothing imports it — but `next.config.js` swaps it in by **string match** via `NormalModuleReplacementPlugin`, replacing `@/lib/mock/fetch` and `@/lib/mock/store` in production builds. **This is a production safety control.** Deleting it would silently ship the development mock into production. |
 | `lib/security/encryption.ts` | Category 9 — uncertain. A correct AES-256-GCM implementation with no current caller. Encrypting stored sender credentials is a plausible near-term need, and deleting a working security primitive to save 40 lines is the wrong trade. Its *validation* defect was fixed instead (§6). |
 | `prisma/seed.ts` | Never executed, but it is the intentional development seed and a Phase 8B input. |
-| `prisma/sql/phase7/*.sql` | Operator scripts invoked by path, not imported. |
-| `scripts/email-diagnostic.ts`, `scripts/test-send.ts` | Operator CLIs behind capability guards. |
+| `docs/archive/phase7-sql/*.sql` | Operator scripts invoked by path, not imported. |
+| `scripts/manual/email-diagnostic.ts`, `scripts/manual/test-send.ts` | Operator CLIs behind capability guards. |
 | `tests/browser/*.spec.ts` | Playwright specs for the manual Phase 8C checklist. |
 | `lib/jobs/*` | Never started, but the real background entry points. |
 | ~180 exported types across 70 files | Mostly interfaces used as signature types within their own module. Removing them would be churn with real risk and no benefit. Reported, not touched. |

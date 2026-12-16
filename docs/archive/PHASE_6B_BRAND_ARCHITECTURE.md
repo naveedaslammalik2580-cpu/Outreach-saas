@@ -462,7 +462,7 @@ Unchanged from Phase 6A, plus:
 
 - Every constraint and index in this document exists only in
   `migration.sql`. **None has been applied.**
-- The brand integrity queries in `prisma/sql/phase7/03_verify.sql` (§"Phase 6B
+- The brand integrity queries in `docs/archive/phase7-sql/03_verify.sql` (§"Phase 6B
   Brand integrity") have never been run. Each must return zero rows.
 - Real-database concurrency remains unproven. The unit fakes run transactions
   inline, so they do **not** demonstrate that the atomic member-plus-membership

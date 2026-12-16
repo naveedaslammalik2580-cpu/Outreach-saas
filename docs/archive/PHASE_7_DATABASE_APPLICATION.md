@@ -86,7 +86,7 @@ present in no Supabase-provisioned schema.
 ## 3. Reset
 
 ```
-prisma db execute --file prisma/sql/phase7/01_reset_application_objects.sql --schema <scratch datasource on DIRECT_URL>
+prisma db execute --file docs/archive/phase7-sql/01_reset_application_objects.sql --schema <scratch datasource on DIRECT_URL>
 ```
 
 SHA-256 `7915a4f5bc8d17a656f684b1a0617613a21d6463e8cb2333cf35cf9a004f4da3`
@@ -145,7 +145,7 @@ migration, nothing pending, no drift reported.
 ## 5. Security configuration
 
 ```
-prisma db execute --file prisma/sql/phase7/02_supabase_security.sql --schema <scratch datasource on DIRECT_URL>
+prisma db execute --file docs/archive/phase7-sql/02_supabase_security.sql --schema <scratch datasource on DIRECT_URL>
 ```
 
 SHA-256 as applied:
@@ -418,11 +418,11 @@ at run time, so no connection string ever appears on a command line.
 
 ```
 node node_modules/prisma/build/index.js --version
-node node_modules/prisma/build/index.js db execute --file prisma/sql/phase7/00_inventory.sql  --schema <scratch>
-node node_modules/prisma/build/index.js db execute --file prisma/sql/phase7/01_reset_application_objects.sql --schema <scratch>
+node node_modules/prisma/build/index.js db execute --file docs/archive/phase7-sql/00_inventory.sql  --schema <scratch>
+node node_modules/prisma/build/index.js db execute --file docs/archive/phase7-sql/01_reset_application_objects.sql --schema <scratch>
 node node_modules/prisma/build/index.js migrate deploy
 node node_modules/prisma/build/index.js migrate status
-node node_modules/prisma/build/index.js db execute --file prisma/sql/phase7/02_supabase_security.sql --schema <scratch>
+node node_modules/prisma/build/index.js db execute --file docs/archive/phase7-sql/02_supabase_security.sql --schema <scratch>
 npm run typecheck && npm run lint && npm run test:unit
 git diff --check
 ```

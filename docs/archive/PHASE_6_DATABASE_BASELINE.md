@@ -35,7 +35,7 @@ found in an unusual state:
 Read-only inspection through the Supabase MCP connector was attempted and
 refused with a permissions error, so the table list above is taken from the
 repository's own git history rather than from the live project. That is why
-`prisma/sql/phase7/00_inventory.sql` exists and why Phase 7 begins by running
+`docs/archive/phase7-sql/00_inventory.sql` exists and why Phase 7 begins by running
 it: the reset must be justified by what the database actually contains, not by
 what this document assumes it contains.
 
@@ -58,11 +58,11 @@ Four artefacts, deliberately separate:
 | # | File | Kind | Applied by |
 | --- | --- | --- | --- |
 | 1 | `prisma/migrations/20260909120000_baseline_empty_application_schema/migration.sql` | Portable schema + CHECK constraints | `prisma migrate deploy` |
-| 2 | `prisma/sql/phase7/02_supabase_security.sql` | Roles, grants, RLS — Supabase-specific | `psql`, by hand |
-| 3 | `prisma/sql/phase7/03_verify.sql` | Read-only verification | `psql`, by hand |
-| 4 | `prisma/sql/phase7/01_reset_application_objects.sql` | Destructive reset | `psql`, by hand, **once** |
+| 2 | `docs/archive/phase7-sql/02_supabase_security.sql` | Roles, grants, RLS — Supabase-specific | `psql`, by hand |
+| 3 | `docs/archive/phase7-sql/03_verify.sql` | Read-only verification | `psql`, by hand |
+| 4 | `docs/archive/phase7-sql/01_reset_application_objects.sql` | Destructive reset | `psql`, by hand, **once** |
 
-Plus `prisma/sql/phase7/00_inventory.sql`, read-only, run first.
+Plus `docs/archive/phase7-sql/00_inventory.sql`, read-only, run first.
 
 Why the split: roles and grants are properties of one deployment, not of the
 application schema. A developer's local Postgres has no `anon` or
@@ -671,20 +671,20 @@ ALLOW_DATABASE_SEED=false           # true only for the optional seed step
 
 ```bash
 # 1 — read-only. Read the output before continuing.
-psql "$DIRECT_URL" -f prisma/sql/phase7/00_inventory.sql
+psql "$DIRECT_URL" -f docs/archive/phase7-sql/00_inventory.sql
 
 # 2 — DESTRUCTIVE, once. Refuses if any listed table holds rows.
-psql "$DIRECT_URL" -v ON_ERROR_STOP=1 -f prisma/sql/phase7/01_reset_application_objects.sql
+psql "$DIRECT_URL" -v ON_ERROR_STOP=1 -f docs/archive/phase7-sql/01_reset_application_objects.sql
 
 # 3 — confirm the reset. Query 1 should list no application table.
-psql "$DIRECT_URL" -f prisma/sql/phase7/00_inventory.sql
+psql "$DIRECT_URL" -f docs/archive/phase7-sql/00_inventory.sql
 
 # 4 — the baseline.
 npm run db:migrate:status     # before Phase 7: one migration found, not yet applied
 npm run db:migrate:deploy
 
 # 5 — roles, grants, RLS.
-psql "$DIRECT_URL" -v ON_ERROR_STOP=1 -f prisma/sql/phase7/02_supabase_security.sql
+psql "$DIRECT_URL" -v ON_ERROR_STOP=1 -f docs/archive/phase7-sql/02_supabase_security.sql
 
 # 6 — passwords, by hand, from a secure session. Never committed.
 #     ALTER ROLE outreach_app    WITH LOGIN PASSWORD '…';
@@ -692,11 +692,11 @@ psql "$DIRECT_URL" -v ON_ERROR_STOP=1 -f prisma/sql/phase7/02_supabase_security.
 #     Then point DATABASE_URL at outreach_app.
 
 # 7 — read-only verification.
-psql "$DIRECT_URL" -f prisma/sql/phase7/03_verify.sql
+psql "$DIRECT_URL" -f docs/archive/phase7-sql/03_verify.sql
 
 # 8 — optional, development only.
 ALLOW_DATABASE_SEED=true npm run db:seed
-psql "$DIRECT_URL" -f prisma/sql/phase7/03_verify.sql   # section 14
+psql "$DIRECT_URL" -f docs/archive/phase7-sql/03_verify.sql   # section 14
 ```
 
 `prisma migrate deploy` is used, never `migrate dev`, `db push` or
