@@ -4,6 +4,7 @@ import type { AuthContext } from '@/lib/auth/withAuth'
 import { getUserById } from '@/lib/db'
 import { Role } from '@/lib/db/types'
 import { sendCampaignsJob } from '@/lib/jobs/send-campaigns'
+import { sequenceWorkerJob } from '@/lib/jobs/sequence-worker'
 import { resetDailyLimitsJob } from '@/lib/jobs/reset-daily-limits'
 import { warmupCheckerJob } from '@/lib/jobs/warmup-checker'
 import { retryEmailsJob } from '@/lib/jobs/retry-emails'
@@ -16,7 +17,7 @@ import {
 } from '@/lib/safety/controls'
 
 const jobSchema = z.object({
-  job: z.enum(['send-campaigns', 'reset-daily', 'warmup-checker', 'retry-emails']),
+  job: z.enum(['send-campaigns', 'sequence-worker', 'reset-daily', 'warmup-checker', 'retry-emails']),
 })
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -45,6 +46,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       switch (parsed.data.job) {
         case 'send-campaigns':
           result = await sendCampaignsJob(jobCtx)
+          break
+        case 'sequence-worker':
+          result = await sequenceWorkerJob(jobCtx)
           break
         case 'reset-daily':
           result = await resetDailyLimitsJob(jobCtx)

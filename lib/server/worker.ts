@@ -1,15 +1,18 @@
 /**
  * The sending worker.
  *
- * Implemented but never started in this phase: nothing here registers a timer,
- * a cron entry or a background loop. `runSendWorker` is an ordinary function
- * that a Phase 6 process (or the existing job runner, once enabled) calls.
+ * Started by the jobs scheduler (`lib/jobs/sequence-worker.ts`, every five
+ * minutes) whenever `BACKGROUND_JOBS_ENABLED` is on; the manual "send due"
+ * button remains as the on-demand path and is not gated on that flag.
  *
  * Concurrency safety comes from the database, not from process memory:
  *
  *   - claiming is a **conditional update** guarded by state and lease expiry,
  *     so two workers cannot hold the same item;
  *   - a lease expires, so an item is recovered if a worker dies mid-flight;
+ *   - finishing is also conditional on still holding the claim, so a worker
+ *     whose lease lapsed mid-send cannot overwrite the item another worker
+ *     has since reclaimed;
  *   - `idempotencyKey` is unique on both the work item and the email log, so a
  *     recovered item cannot produce a second message.
  *
@@ -33,13 +36,84 @@ import {
 /** How long a claim is valid before another worker may take over. */
 export const LEASE_MS = 2 * 60 * 1000
 
+/** Rounds of enqueue → send in one call, so a 0-day follow-up goes out too. */
+const SEND_DUE_ROUNDS = 5
+
 export interface WorkerResult {
   claimed: number
   sent: number
   failed: number
   skipped: number
   uncertain: number
+  /** Items this worker lost to lease expiry/reclaim before it could finish. */
+  stale: number
   message?: string
+}
+
+const emptyResult = (): WorkerResult => ({
+  claimed: 0,
+  sent: 0,
+  failed: 0,
+  skipped: 0,
+  uncertain: 0,
+  stale: 0,
+})
+
+/**
+ * A claim token unique to one run.
+ *
+ * Conditional finishing compares `claimedBy`, so the token must never repeat
+ * across runs: a stale worker from an earlier run must not match a fresh
+ * claim that happens to carry the same worker name.
+ */
+function mintWorkerId(prefix: string): string {
+  const unique =
+    globalThis.crypto?.randomUUID?.() ??
+    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+  return `${prefix}:${unique}`
+}
+
+/**
+ * Extends a claim this worker still holds. Returns false when the item has
+ * been reclaimed or finished by someone else — the caller must then stop
+ * without sending or writing any outcome.
+ */
+export async function renewWorkItemLease(id: string, workerId: string): Promise<boolean> {
+  const renewed = await prisma.sendWorkItem.updateMany({
+    where: { id, claimedBy: workerId, state: WorkItemState.CLAIMED },
+    data: { leaseExpiresAt: new Date(Date.now() + LEASE_MS) },
+  })
+  return renewed.count === 1
+}
+
+/**
+ * Writes an outcome only if this worker still holds the claim.
+ *
+ * This is the fence against the lease-expiry race: if processing outlived
+ * the lease and another worker reclaimed (or already finished) the item,
+ * this update matches zero rows and the newer owner's state stands.
+ */
+/** The outcome fields a finishing worker may write. */
+export interface WorkItemOutcome {
+  state: WorkItemState
+  lastError?: string | null
+  emailLogId?: string | null
+  attempts?: number
+  runAfter?: Date
+  claimedBy?: string | null
+  leaseExpiresAt?: Date | null
+}
+
+export async function finishClaimedWorkItem(
+  id: string,
+  workerId: string,
+  data: WorkItemOutcome,
+): Promise<boolean> {
+  const updated = await prisma.sendWorkItem.updateMany({
+    where: { id, claimedBy: workerId, state: WorkItemState.CLAIMED },
+    data,
+  })
+  return updated.count === 1
 }
 
 /**
@@ -95,20 +169,110 @@ export async function runSendWorker(options: {
   max?: number
   now?: Date
 }): Promise<WorkerResult> {
-  const result: WorkerResult = { claimed: 0, sent: 0, failed: 0, skipped: 0, uncertain: 0 }
+  const result = emptyResult()
 
   if (!isBackgroundJobsEnabled()) {
     return { ...result, message: BACKGROUND_JOBS_DISABLED_MESSAGE }
   }
 
-  const now = options.now ?? new Date()
-  const max = options.max ?? 25
+  await claimAndProcess(mintWorkerId(options.workerId), options.max ?? 25, result, options.now)
+  return result
+}
 
-  for (let i = 0; i < max; i++) {
-    const id = await claimOne(options.workerId, now)
+/** Claims and processes due items until none are left or `max` is reached. */
+async function claimAndProcess(
+  workerId: string,
+  max: number,
+  result: WorkerResult,
+  now: Date = new Date(),
+): Promise<void> {
+  while (result.claimed < max) {
+    const id = await claimOne(workerId, now)
     if (!id) break
     result.claimed += 1
-    await processItem(id, result)
+    await processItem(id, workerId, result)
+  }
+}
+
+export interface SequenceWorkerResult extends WorkerResult {
+  /** Work items newly queued from due sequence steps during this run. */
+  enqueued: number
+}
+
+/** Batches whose due steps are queued per tick; the next tick takes the rest. */
+const SEQUENCE_ENQUEUE_BATCH_LIMIT = 50
+
+/**
+ * Queues work items for every sequence step that has come due.
+ *
+ * Approving a batch only queues the steps due at that moment, and a
+ * follow-up's due time is set when the previous step sends — so without
+ * this sweep a scheduled worker would never see follow-ups at all.
+ * `enqueueDueWork` re-checks batch state, approval version and step order
+ * per batch, and its idempotency keys make re-queueing a no-op.
+ */
+export async function enqueueDueSequenceWork(now: Date = new Date()): Promise<number> {
+  const dueSteps = await prisma.batchRecipientStep.findMany({
+    where: { state: RecipientStepState.PENDING, dueAt: { lte: now } },
+    orderBy: { dueAt: 'asc' },
+    take: 500,
+    select: { recipientId: true },
+  })
+  if (dueSteps.length === 0) return 0
+
+  const recipientIds = [...new Set(dueSteps.map((s: { recipientId: string }) => s.recipientId))]
+  const recipients = await prisma.batchRecipient.findMany({
+    where: { id: { in: recipientIds } },
+    select: { batchId: true },
+  })
+  const batchIds = [...new Set(recipients.map((r: { batchId: string }) => r.batchId))].slice(
+    0,
+    SEQUENCE_ENQUEUE_BATCH_LIMIT,
+  )
+  if (batchIds.length === 0) return 0
+
+  const batches = await prisma.outreachBatch.findMany({
+    where: {
+      id: { in: batchIds },
+      state: { in: [BatchState.SCHEDULED, BatchState.SENDING] },
+    },
+    select: { id: true, workspaceId: true },
+  })
+
+  let enqueued = 0
+  for (const ref of batches) {
+    const batch = await loadBatch(ref.id, ref.workspaceId)
+    if (batch) enqueued += await enqueueDueWork(batch, now)
+  }
+  return enqueued
+}
+
+/**
+ * One scheduled sequence pass: queue newly due steps, then send due work.
+ *
+ * Rounds repeat enqueue → send so a 0-day follow-up made due by a send in
+ * this same pass goes out now rather than on the next tick. Refuses to run
+ * while background jobs are disabled, exactly like `runSendWorker`.
+ */
+export async function runSequenceWorker(options: {
+  workerId: string
+  max?: number
+}): Promise<SequenceWorkerResult> {
+  const result: SequenceWorkerResult = { ...emptyResult(), enqueued: 0 }
+
+  if (!isBackgroundJobsEnabled()) {
+    return { ...result, message: BACKGROUND_JOBS_DISABLED_MESSAGE }
+  }
+
+  const workerId = mintWorkerId(options.workerId)
+  const max = options.max ?? 25
+
+  for (let round = 0; round < SEND_DUE_ROUNDS && result.claimed < max; round++) {
+    result.enqueued += await enqueueDueSequenceWork()
+    const before = result.claimed
+    await claimAndProcess(workerId, max, result)
+    // Nothing was claimable (or everything due is deferred): stop here.
+    if (result.claimed === before) break
   }
 
   return result
@@ -126,9 +290,6 @@ export interface SendDueResult {
   /** Of `remaining`, how many are already due — non-zero after hitting `max`. */
   dueRemaining: number
 }
-
-/** Rounds of enqueue → send in one call, so a 0-day follow-up goes out too. */
-const SEND_DUE_ROUNDS = 5
 
 /**
  * Sends a batch's due steps now, at a user's request.
@@ -154,9 +315,9 @@ export async function sendDueForBatch(input: {
   actorId: string
   max?: number
 }): Promise<SendDueResult> {
-  const result: WorkerResult = { claimed: 0, sent: 0, failed: 0, skipped: 0, uncertain: 0 }
+  const result = emptyResult()
   const max = input.max ?? 50
-  const workerId = `manual:${input.actorId}:${Date.now()}`
+  const workerId = mintWorkerId(`manual:${input.actorId}`)
   const attempted: string[] = []
 
   for (let round = 0; round < SEND_DUE_ROUNDS && attempted.length < max; round++) {
@@ -171,7 +332,7 @@ export async function sendDueForBatch(input: {
       attempted.push(id)
       result.claimed += 1
       const counts = { ...result }
-      await processItem(id, result)
+      await processItem(id, workerId, result)
       await logAttempt(id, batch, counts, result, input.actorId)
     }
     // Nothing new was sendable, or a send paused the batch: stop here.
@@ -231,33 +392,83 @@ async function logAttempt(
  * Every precondition is re-checked here rather than trusted from enqueue time:
  * approval, suppression, ownership, sender eligibility, schedule and quota can
  * all have changed while the item sat in the queue.
+ *
+ * The lease is renewed while processing runs, and every outcome write is
+ * conditional on still holding the claim (`finishClaimedWorkItem`). If the
+ * lease lapsed anyway and another worker reclaimed the item, this worker
+ * writes nothing, counts the item stale, and leaves step state to the new
+ * owner — it cannot overwrite a reclaimed item or double-mark a step.
  */
-async function processItem(id: string, result: WorkerResult): Promise<void> {
+async function processItem(id: string, workerId: string, result: WorkerResult): Promise<void> {
   const item = await prisma.sendWorkItem.findUnique({ where: { id } })
   if (!item) return
+  if (item.claimedBy !== workerId || item.state !== WorkItemState.CLAIMED) {
+    // Reclaimed (or finished) between claiming and loading.
+    result.stale += 1
+    return
+  }
+
+  // Keep the lease alive through slow checks and the provider call, so a
+  // long send is not reclaimed underneath us. Renewal failure is not acted
+  // on here: the pre-send fence and conditional finish below are the guards.
+  const renewTimer = setInterval(() => {
+    void renewWorkItemLease(id, workerId).catch(() => undefined)
+  }, Math.floor(LEASE_MS / 3))
+  renewTimer.unref?.()
+
+  try {
+    await processClaimedItem(item, workerId, result)
+  } finally {
+    clearInterval(renewTimer)
+  }
+}
+
+type ClaimedItem = NonNullable<Awaited<ReturnType<typeof prisma.sendWorkItem.findUnique>>>
+
+async function processClaimedItem(
+  item: ClaimedItem,
+  workerId: string,
+  result: WorkerResult,
+): Promise<void> {
+  const id = item.id
+
+  /**
+   * Conditional outcome write. False means the claim was lost: count the
+   * item stale once and let the caller skip its side effects (step marks,
+   * notifications, counters) — the new owner performs them.
+   */
+  const transition = async (data: WorkItemOutcome): Promise<boolean> => {
+    const held = await finishClaimedWorkItem(id, workerId, data)
+    if (!held) {
+      console.warn(`[worker] Lost claim on work item ${id}; leaving it to its new owner`)
+      result.stale += 1
+    }
+    return held
+  }
 
   const finish = (state: WorkItemState, error?: string) =>
-    prisma.sendWorkItem.update({
-      where: { id },
-      data: { state, lastError: error ?? null, claimedBy: null, leaseExpiresAt: null },
-    })
+    transition({ state, lastError: error ?? null, claimedBy: null, leaseExpiresAt: null })
 
   // ── re-check the batch's approval, state and content version ───────────
   if (item.batchId) {
     const batch = await loadBatch(item.batchId, item.workspaceId)
     if (!batch) {
-      await finish(WorkItemState.CANCELLED, 'Batch no longer exists')
-      result.skipped += 1
+      if (await finish(WorkItemState.CANCELLED, 'Batch no longer exists')) result.skipped += 1
       return
     }
     if (batch.state === BatchState.PAUSED_BY_USER || batch.state === BatchState.CANCELLED) {
-      await finish(WorkItemState.CANCELLED, `Batch ${batch.state}`)
-      result.skipped += 1
+      if (await finish(WorkItemState.CANCELLED, `Batch ${batch.state}`)) result.skipped += 1
       return
     }
     if (batch.approvalVersion !== item.approvalVersion || batchNeedsReapproval(batch)) {
-      await finish(WorkItemState.CANCELLED, 'Sequence changed after approval; re-approval required')
-      result.skipped += 1
+      if (
+        await finish(
+          WorkItemState.CANCELLED,
+          'Sequence changed after approval; re-approval required',
+        )
+      ) {
+        result.skipped += 1
+      }
       return
     }
     // The brand is re-checked against the batch, not trusted from the queued
@@ -265,21 +476,19 @@ async function processItem(id: string, result: WorkerResult): Promise<void> {
     // an identity nobody approved — `batchNeedsReapproval` already covers a
     // changed snapshot, and this covers the row itself being stale.
     if (batch.brandId !== item.brandId) {
-      await finish(WorkItemState.CANCELLED, 'Brand changed after this work was queued')
-      result.skipped += 1
+      if (await finish(WorkItemState.CANCELLED, 'Brand changed after this work was queued')) {
+        result.skipped += 1
+      }
       return
     }
     if (batch.scheduledAt && batch.scheduledAt.getTime() > Date.now()) {
-      await prisma.sendWorkItem.update({
-        where: { id },
-        data: {
-          state: WorkItemState.PENDING,
-          runAfter: batch.scheduledAt,
-          claimedBy: null,
-          leaseExpiresAt: null,
-        },
+      const deferred = await transition({
+        state: WorkItemState.PENDING,
+        runAfter: batch.scheduledAt,
+        claimedBy: null,
+        leaseExpiresAt: null,
       })
-      result.skipped += 1
+      if (deferred) result.skipped += 1
       return
     }
     // A reply stops the sequence (`stopSequencesForLead`), but work claimed
@@ -287,9 +496,10 @@ async function processItem(id: string, result: WorkerResult): Promise<void> {
     // replied after this sequence was approved is never followed up.
     const replied = await prisma.lead.findUnique({ where: { id: item.leadId }, select: { repliedAt: true } })
     if (replied?.repliedAt && batch.approvedAt && replied.repliedAt.getTime() >= batch.approvedAt.getTime()) {
-      await finish(WorkItemState.CANCELLED, 'LEAD_REPLIED')
-      await markStepStopped(item, 'LEAD_REPLIED')
-      result.skipped += 1
+      if (await finish(WorkItemState.CANCELLED, 'LEAD_REPLIED')) {
+        await markStepStopped(item, 'LEAD_REPLIED')
+        result.skipped += 1
+      }
       return
     }
   }
@@ -301,16 +511,18 @@ async function processItem(id: string, result: WorkerResult): Promise<void> {
     brandId: item.brandId,
   })
   if (!leadCheck.ok) {
-    await finish(WorkItemState.CANCELLED, leadCheck.reason)
-    await markStepStopped(item, leadCheck.reason ?? 'LEAD_INVALID')
-    result.skipped += 1
+    if (await finish(WorkItemState.CANCELLED, leadCheck.reason)) {
+      await markStepStopped(item, leadCheck.reason ?? 'LEAD_INVALID')
+      result.skipped += 1
+    }
     return
   }
 
   if (!item.senderAccountId) {
-    await finish(WorkItemState.FAILED, 'SENDER_MISSING')
-    await markStepStopped(item, 'SENDER_MISSING')
-    result.failed += 1
+    if (await finish(WorkItemState.FAILED, 'SENDER_MISSING')) {
+      await markStepStopped(item, 'SENDER_MISSING')
+      result.failed += 1
+    }
     return
   }
 
@@ -329,17 +541,31 @@ async function processItem(id: string, result: WorkerResult): Promise<void> {
   if (!senderCheck.ok) {
     if (senderCheck.reason === 'SENDER_THRESHOLD_REACHED') {
       // Not a failure: the batch pauses and the item waits for capacity.
-      await prisma.sendWorkItem.update({
-        where: { id },
-        data: { state: WorkItemState.PENDING, claimedBy: null, leaseExpiresAt: null },
+      const deferred = await transition({
+        state: WorkItemState.PENDING,
+        claimedBy: null,
+        leaseExpiresAt: null,
       })
-      await pauseForThreshold(item, senderCheck.sender?.name ?? 'This sender')
-      result.skipped += 1
+      if (deferred) {
+        await pauseForThreshold(item, senderCheck.sender?.name ?? 'This sender')
+        result.skipped += 1
+      }
       return
     }
-    await finish(WorkItemState.FAILED, senderCheck.reason)
-    await markStepStopped(item, senderCheck.reason ?? 'SENDER_INACTIVE')
-    result.failed += 1
+    if (await finish(WorkItemState.FAILED, senderCheck.reason)) {
+      await markStepStopped(item, senderCheck.reason ?? 'SENDER_INACTIVE')
+      result.failed += 1
+    }
+    return
+  }
+
+  // ── fence: prove the claim is still ours before sending ───────────────
+  // Renewing here both extends the lease across the provider call and
+  // detects a reclaim that happened during the checks above. A worker that
+  // lost its item must not send: the new owner will.
+  if (!(await renewWorkItemLease(id, workerId))) {
+    console.warn(`[worker] Lost claim on work item ${id} before sending; not sending`)
+    result.stale += 1
     return
   }
 
@@ -360,30 +586,25 @@ async function processItem(id: string, result: WorkerResult): Promise<void> {
 
   if (dispatched.outcome === SendOutcome.UNCERTAIN) {
     // Never retried automatically: the message may already have gone out.
-    await prisma.sendWorkItem.update({
-      where: { id },
-      data: {
-        state: WorkItemState.UNCERTAIN,
-        lastError: dispatched.error ?? 'Provider outcome unknown',
-        emailLogId: dispatched.emailLogId ?? null,
-        claimedBy: null,
-        leaseExpiresAt: null,
-      },
+    const held = await transition({
+      state: WorkItemState.UNCERTAIN,
+      lastError: dispatched.error ?? 'Provider outcome unknown',
+      emailLogId: dispatched.emailLogId ?? null,
+      claimedBy: null,
+      leaseExpiresAt: null,
     })
-    result.uncertain += 1
+    if (held) result.uncertain += 1
     return
   }
 
   if (dispatched.ok && dispatched.emailLogId) {
-    await prisma.sendWorkItem.update({
-      where: { id },
-      data: {
-        state: WorkItemState.SUCCEEDED,
-        emailLogId: dispatched.emailLogId,
-        claimedBy: null,
-        leaseExpiresAt: null,
-      },
+    const held = await transition({
+      state: WorkItemState.SUCCEEDED,
+      emailLogId: dispatched.emailLogId,
+      claimedBy: null,
+      leaseExpiresAt: null,
     })
+    if (!held) return
     if (item.batchId && item.batchStepNumber) {
       const recipient = await prisma.batchRecipient.findFirst({
         where: { batchId: item.batchId, leadId: item.leadId },
@@ -407,32 +628,27 @@ async function processItem(id: string, result: WorkerResult): Promise<void> {
   const attempts = item.attempts + 1
 
   if (classification.retryable && attempts < item.maxAttempts) {
-    await prisma.sendWorkItem.update({
-      where: { id },
-      data: {
-        state: WorkItemState.PENDING,
-        attempts,
-        lastError: dispatched.error ?? classification.reason,
-        runAfter: new Date(Date.now() + classification.backoffMs(attempts)),
-        claimedBy: null,
-        leaseExpiresAt: null,
-      },
+    const held = await transition({
+      state: WorkItemState.PENDING,
+      attempts,
+      lastError: dispatched.error ?? classification.reason,
+      runAfter: new Date(Date.now() + classification.backoffMs(attempts)),
+      claimedBy: null,
+      leaseExpiresAt: null,
     })
-    result.skipped += 1
+    if (held) result.skipped += 1
     return
   }
 
-  await prisma.sendWorkItem.update({
-    where: { id },
-    data: {
-      state: WorkItemState.FAILED,
-      attempts,
-      lastError: dispatched.error ?? classification.reason,
-      emailLogId: dispatched.emailLogId ?? null,
-      claimedBy: null,
-      leaseExpiresAt: null,
-    },
+  const held = await transition({
+    state: WorkItemState.FAILED,
+    attempts,
+    lastError: dispatched.error ?? classification.reason,
+    emailLogId: dispatched.emailLogId ?? null,
+    claimedBy: null,
+    leaseExpiresAt: null,
   })
+  if (!held) return
   await markStepFailed(item, dispatched.error ?? classification.reason)
   result.failed += 1
 }

@@ -1,4 +1,4 @@
-import { acquireJobLock, releaseJobLock } from './lock'
+import { acquireJobLock, releaseJobLock, renewJobLock, DEFAULT_TTL_MS } from './lock'
 import type { JobResult, JobContext } from './types'
 import {
   BACKGROUND_JOBS_DISABLED_MESSAGE,
@@ -14,8 +14,9 @@ import { runAsWorker } from '@/lib/db/context'
  * instances each process had its own Set, causing duplicate campaign sends.
  *
  * The DB-backed lock (JobLock table) ensures exactly one instance runs each
- * named job at a time across the entire fleet. The lock TTL is 2 minutes;
- * if a job crashes without releasing, the next tick can acquire it once the TTL
+ * named job at a time across the entire fleet. The lock TTL is 2 minutes by
+ * default (a job may ask for longer) and is renewed while the job runs; if a
+ * job crashes without releasing, the next tick can acquire it once the TTL
  * has elapsed — see `lock.ts` for the no-DELETE lifecycle and its crash-recovery
  * semantics.
  *
@@ -30,6 +31,7 @@ export async function runJob(
   name: string,
   ctx: JobContext,
   fn: (ctx: JobContext) => Promise<Record<string, unknown>>,
+  options: { lockTtlMs?: number } = {},
 ): Promise<JobResult> {
   const startedAt = new Date()
 
@@ -46,7 +48,8 @@ export async function runJob(
 
   // Everything below runs as `outreach_worker`, lock statements included.
   return runAsWorker(`job:${name}`, async (): Promise<JobResult> => {
-  const lock = await acquireJobLock(name)
+  const lockTtlMs = options.lockTtlMs ?? DEFAULT_TTL_MS
+  const lock = await acquireJobLock(name, lockTtlMs)
   if (!lock) {
     console.warn(`[job:${name}] Skipping tick — another instance holds the lock`)
     return {
@@ -60,6 +63,14 @@ export async function runJob(
   }
 
   console.log(`[job:${name}] Starting — triggered by ${ctx.triggeredBy}`)
+
+  // A job that outlives its lock TTL would be started again by another
+  // instance while still running. Renew while alive; if renewal fails the
+  // lock was lost and the other instance owns the job now.
+  const renewTimer = setInterval(() => {
+    void renewJobLock(lock, lockTtlMs)
+  }, Math.max(10_000, Math.floor(lockTtlMs / 3)))
+  renewTimer.unref?.()
 
   try {
     const data = await fn(ctx)
@@ -92,6 +103,7 @@ export async function runJob(
       error: message,
     }
   } finally {
+    clearInterval(renewTimer)
     await releaseJobLock(lock)
   }
   })

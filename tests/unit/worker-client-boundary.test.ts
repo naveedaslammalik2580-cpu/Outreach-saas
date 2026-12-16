@@ -287,8 +287,9 @@ test('no request-time module outside the job trigger imports job modules', () =>
       if (JOB_TRIGGER_ALLOWLIST.has(relative)) continue
 
       for (const spec of importsOf(file)) {
-        // `types` is a type-only module with no runtime or database reach.
-        if (/@\/lib\/jobs\/(?!types$)/.test(spec)) offenders.push(`${relative} -> ${spec}`)
+        // `types` is a type-only module and `schedule` is import-free data;
+        // neither has any runtime or database reach.
+        if (/@\/lib\/jobs\/(?!types$|schedule$)/.test(spec)) offenders.push(`${relative} -> ${spec}`)
       }
     }
   }

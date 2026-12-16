@@ -473,8 +473,10 @@ including an admin.
   provider integration, webhooks and reply ingestion are all server-side with
   the ownership rules above enforced in the API, not the client.
 - **Scheduling** is `node-cron` inside the server process
-  (`lib/jobs/scheduler.ts`: send-campaigns every 5 min, retries every 15 min,
-  warm-up hourly, daily-limit reset at midnight), gated by
+  (`lib/jobs/scheduler.ts`: send-campaigns every 5 min, sequence-worker
+  every 5 min — queues due follow-up steps and sends them, so approved
+  sequences no longer depend on the manual "send due" button — retries every
+  15 min, warm-up hourly, daily-limit reset at midnight), gated by
   `BACKGROUND_JOBS_ENABLED`. It only runs while a server stays up and **will
   not work on Vercel serverless as-is** — fix before deploying.
 - **Retention:** deleting a lead keeps email logs and replies for attribution

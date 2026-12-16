@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/db/client'
 
-const DEFAULT_TTL_MS = 120_000 // 2 minutes — enough for any single job run
+export const DEFAULT_TTL_MS = 120_000 // 2 minutes — enough for any single job run
 
 /**
  * Distributed job locks that never delete a row.
