@@ -91,7 +91,7 @@ test('auto: a definite Brevo rejection fails over to Resend', async () => {
 test('auto: Brevo at its daily limit is skipped before any attempt', async () => {
   const r = rig()
   env.BREVO_DAILY_LIMIT = '2'
-  r.h.prisma.emailUsage.rows.push({ id: 'u1', provider: 'brevo', periodKey: today(), count: 2 })
+  r.h.prisma.emailUsage.rows.push({ id: 'u1', workspaceId: null, provider: 'brevo', periodKey: today(), count: 2 })
   const out = await r.send(message)
   assert.deepEqual(r.calls, ['resend'], 'Brevo must not be called once its limit is reached')
   assert.equal(out.provider, 'resend')
@@ -109,8 +109,8 @@ test('the default limits are 300 for Brevo and 100 per day for Resend', async ()
 test('Resend at its daily limit is not used even when it is the fallback', async () => {
   const r = rig()
   r.h.prisma.emailUsage.rows.push(
-    { id: 'u1', provider: 'brevo', periodKey: today(), count: 300 },
-    { id: 'u2', provider: 'resend', periodKey: today(), count: 100 },
+    { id: 'u1', workspaceId: null, provider: 'brevo', periodKey: today(), count: 300 },
+    { id: 'u2', workspaceId: null, provider: 'resend', periodKey: today(), count: 100 },
   )
   const out = await r.send(message)
   assert.deepEqual(r.calls, [])
@@ -148,7 +148,7 @@ test('a forced provider is used alone, but its limit is still enforced', async (
   assert.equal(out.success, false)
 
   const r2 = rig()
-  r2.h.prisma.emailUsage.rows.push({ id: 'u1', provider: 'brevo', periodKey: today(), count: 300 })
+  r2.h.prisma.emailUsage.rows.push({ id: 'u1', workspaceId: null, provider: 'brevo', periodKey: today(), count: 300 })
   const out2 = await r2.send({ ...message, forceProvider: 'brevo' })
   assert.deepEqual(r2.calls, [], 'a forced provider at its limit must not be called')
   assert.equal(out2.reason, 'quota_exhausted')

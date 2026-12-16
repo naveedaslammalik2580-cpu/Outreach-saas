@@ -10,8 +10,21 @@
  *
  *   1. eligibility + suppression   (cheap refusals, no side effects)
  *   2. reserve capacity            (short transaction, before any provider call)
- *   3. call the provider           (no transaction held open)
- *   4. commit or release capacity  (short transaction)
+ *   3. claim the send              (EmailLog row, unique idempotency key)
+ *   4. call the provider           (no transaction held open)
+ *   5. finalise the claim          (ACCEPTED / FAILED / UNCERTAIN) and settle
+ *                                   the capacity reservation
+ *
+ * The claim in step 3 is what makes the idempotency key mean something under
+ * concurrency. The row is created *before* the provider is touched, in the
+ * claimed state (`status: SCHEDULED`, `outcome: UNCERTAIN`), so of two
+ * concurrent calls with the same key exactly one creates it and sends; the
+ * other gets the unique-key violation, releases its capacity reservation and
+ * returns the existing row's outcome without sending. A crash after the
+ * provider accepted but before finalisation leaves that claimed/uncertain
+ * row behind, and a retry returns UNCERTAIN rather than blindly duplicating
+ * the message. No new column or status was needed: SCHEDULED + UNCERTAIN is
+ * the claimed state, and finalisation is a conditional update out of it.
  *
  * An ambiguous provider outcome — a timeout after the message may already have
  * been accepted — is recorded as UNCERTAIN and the reservation is *kept*. Such
@@ -133,19 +146,11 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   if (!brandAllowed) return { ok: false, outcome: SendOutcome.FAILED, reason: 'BRAND_ACCESS_DENIED' }
 
   // Replaying the same logical send returns the original result rather than
-  // producing a second message.
-  const existing = await prisma.emailLog.findUnique({
-    where: { idempotencyKey: input.idempotencyKey, workspaceId: input.workspaceId, brandId: input.brandId, leadId: input.leadId, ownerId: input.ownerId },
-    select: { id: true, outcome: true, providerMessageId: true },
-  })
-  if (existing) {
-    return {
-      ok: existing.outcome === SendOutcome.ACCEPTED,
-      outcome: existing.outcome,
-      emailLogId: existing.id,
-      providerMessageId: existing.providerMessageId ?? undefined,
-    }
-  }
+  // producing a second message. This read is only the fast path — the atomic
+  // claim below is what actually decides between concurrent callers, because
+  // two of them can both pass this check.
+  const existing = await findExistingLog(input)
+  if (existing) return existingResult(existing)
 
   const workspace = await prisma.workspace.findUnique({
     where: { id: input.workspaceId },
@@ -293,7 +298,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     }
   }
 
-  // ── 3. render and hand to the provider, with no transaction open ────────
+  // ── 3. render, claim, and hand to the provider, no transaction open ────────
   const variables = {
     ...buildLeadVariables(lead),
     // `{{senderName}}` falls back to the address, so a template that signs off
@@ -348,6 +353,50 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     openPixelHtml(appUrl, rfcMessageId) +
     rewriteLinksForClickTracking(signatureHtml, appUrl, rfcMessageId)
 
+  // ── 3. claim the send atomically, before the provider is touched ────────
+  // Creating the EmailLog row is the claim: `idempotencyKey` is unique, so
+  // exactly one concurrent caller creates it. The loser releases the capacity
+  // it reserved and returns the winner's row as UNCERTAIN (it may still be
+  // in flight) without calling the provider. The claimed row already carries
+  // the unsubscribe/reply tokens and Message-ID, so if this process dies
+  // after the provider accepted, the message that went out is still
+  // recognisable and its List-Unsubscribe link still resolves.
+  let claim: { id: string }
+  try {
+    claim = await writeLog(input, {
+      to: lead.email,
+      subject: renderedSubject,
+      body: renderedBody,
+      status: 'SCHEDULED',
+      outcome: SendOutcome.UNCERTAIN,
+      senderAccountId: sender.id,
+      from: fromHeader,
+      unsubscribeToken,
+      providerMessageId: null,
+      rfcMessageId,
+      replyToken,
+      provider: null,
+      resolvedSignatureId,
+      resolvedSignatureVersion,
+    })
+  } catch (error) {
+    // Nothing was sent. Give the capacity back either way; a release failure
+    // must not mask why the claim failed.
+    await releaseSenderCapacity(quotaKey).catch(() => undefined)
+    if (!isUniqueViolation(error)) throw error
+    const winner = await findExistingLog(input)
+    if (winner) return existingResult(winner)
+    // The key is claimed outside this workspace/brand/lead scope (the unique
+    // index is global). Sending anyway could duplicate that message, so this
+    // is reported as uncertain and nothing goes out.
+    return {
+      ok: false,
+      outcome: SendOutcome.UNCERTAIN,
+      reason: 'IDEMPOTENCY_CONFLICT',
+      error: 'This idempotency key has already been claimed; the message was not sent again.',
+    }
+  }
+
   let providerResult: Awaited<ReturnType<typeof dispatchToProvider>>
   let ambiguous = false
   try {
@@ -386,9 +435,9 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   // the message may have gone out, and it must not be treated as failed.
   if (!ambiguous && providerResult.ambiguous) ambiguous = true
 
-  // ── 4. record the outcome and settle the reservation ────────────────────
+  // ── 5. finalise the claim and settle the reservation ────────────────────
   if (ambiguous) {
-    const log = await writeLog(input, {
+    const log = await finalizeLog(claim.id, {
       to: lead.email,
       subject: renderedSubject,
       body: renderedBody,
@@ -396,7 +445,9 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       outcome: SendOutcome.UNCERTAIN,
       senderAccountId: sender.id,
       from: fromHeader,
-      unsubscribeToken: null,
+      // Kept, unlike a definite failure: the message may have delivered, and
+      // its List-Unsubscribe link must still resolve.
+      unsubscribeToken,
       providerMessageId: null,
       // Recorded even though the outcome is uncertain: if the message did go
       // out, a reply to it must still be recognisable.
@@ -420,7 +471,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   }
 
   if (!providerResult.success) {
-    const log = await writeLog(input, {
+    const log = await finalizeLog(claim.id, {
       to: lead.email,
       subject: renderedSubject,
       body: renderedBody,
@@ -457,7 +508,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     }
   }
 
-  const log = await writeLog(input, {
+  const log = await finalizeLog(claim.id, {
     to: lead.email,
     subject: renderedSubject,
     body: renderedBody,
@@ -563,38 +614,42 @@ async function announceSendOutcome(
   }
 }
 
-function writeLog(
-  input: DispatchInput,
-  fields: {
-    to: string
-    subject: string
-    body: string
-    status: 'SENT' | 'FAILED'
-    outcome: SendOutcome
-    senderAccountId: string
-    /// The literal from-header. Stored because `senderAccountId` is SetNull on
-    /// sender deletion, and a log that no longer says who sent it is not a
-    /// record of anything.
-    from: string
-    unsubscribeToken: string | null
-    providerMessageId: string | null
-    /// Ours, not the provider's. Stored alongside rather than instead of
-    /// `providerMessageId`: the two answer different questions.
-    rfcMessageId: string | null
-    /// The token in this message's Reply-To; the primary reply-matching key.
-    replyToken: string | null
-    provider: string | null
-    /// Frozen attribution, like `from`: which signature was in effect for this
-    /// message. Recorded on failed and uncertain attempts too, because those
-    /// may still have reached the recipient.
-    resolvedSignatureId: string | null
-    /// The `renderVersion` the signature was on at send. Together with the id
-    /// this pins the message to one exact set of `SignatureAsset` pieces even
-    /// after later slice runs replace them. Null on legacy signatures with no
-    /// hotspots.
-    resolvedSignatureVersion: number | null
-  },
-) {
+interface LogFields {
+  to: string
+  subject: string
+  body: string
+  /** SCHEDULED is the claimed/in-flight state; SENT/FAILED are final. */
+  status: 'SCHEDULED' | 'SENT' | 'FAILED'
+  outcome: SendOutcome
+  senderAccountId: string
+  /// The literal from-header. Stored because `senderAccountId` is SetNull on
+  /// sender deletion, and a log that no longer says who sent it is not a
+  /// record of anything.
+  from: string
+  unsubscribeToken: string | null
+  providerMessageId: string | null
+  /// Ours, not the provider's. Stored alongside rather than instead of
+  /// `providerMessageId`: the two answer different questions.
+  rfcMessageId: string | null
+  /// The token in this message's Reply-To; the primary reply-matching key.
+  replyToken: string | null
+  provider: string | null
+  /// Frozen attribution, like `from`: which signature was in effect for this
+  /// message. Recorded on failed and uncertain attempts too, because those
+  /// may still have reached the recipient.
+  resolvedSignatureId: string | null
+  /// The `renderVersion` the signature was on at send. Together with the id
+  /// this pins the message to one exact set of `SignatureAsset` pieces even
+  /// after later slice runs replace them. Null on legacy signatures with no
+  /// hotspots.
+  resolvedSignatureVersion: number | null
+}
+
+/**
+ * Creates the claimed EmailLog row. This insert is the atomic pre-send claim:
+ * the unique `idempotencyKey` admits exactly one caller.
+ */
+function writeLog(input: DispatchInput, fields: LogFields) {
   return prisma.emailLog.create({
     data: {
       brandId: input.brandId,
@@ -628,6 +683,95 @@ function writeLog(
     },
     select: { id: true },
   })
+}
+
+/**
+ * Moves a claimed row to its final state.
+ *
+ * Conditional on the row still being in the claimed state
+ * (SCHEDULED + UNCERTAIN), so a row already finalised — or reconciled by
+ * hand — is never overwritten by a late or duplicate finalisation. If the
+ * update matches nothing the claim id is still returned: the provider
+ * outcome the caller is about to report is unchanged, only the record was
+ * already settled by someone else.
+ */
+async function finalizeLog(claimId: string, fields: LogFields): Promise<{ id: string }> {
+  const { count } = await prisma.emailLog.updateMany({
+    where: { id: claimId, status: 'SCHEDULED', outcome: SendOutcome.UNCERTAIN },
+    data: {
+      to: fields.to,
+      subject: fields.subject,
+      body: fields.body,
+      status: fields.status,
+      outcome: fields.outcome,
+      uncertainAt: fields.outcome === SendOutcome.UNCERTAIN ? new Date() : null,
+      senderAccountId: fields.senderAccountId,
+      from: fields.from,
+      provider: fields.provider,
+      unsubscribeToken: fields.unsubscribeToken,
+      providerMessageId: fields.providerMessageId,
+      rfcMessageId: fields.rfcMessageId,
+      replyToken: fields.replyToken,
+      resolvedSignatureId: fields.resolvedSignatureId,
+      resolvedSignatureVersion: fields.resolvedSignatureVersion,
+    },
+  })
+  if (count === 0) {
+    console.warn(`[dispatch] claim ${claimId} was already finalised; leaving the existing record untouched`)
+  }
+  return { id: claimId }
+}
+
+/** The already-claimed/finalised row for this logical send, if one exists. */
+function findExistingLog(input: DispatchInput) {
+  return prisma.emailLog.findUnique({
+    where: { idempotencyKey: input.idempotencyKey, workspaceId: input.workspaceId, brandId: input.brandId, leadId: input.leadId, ownerId: input.ownerId },
+    select: { id: true, status: true, outcome: true, providerMessageId: true },
+  })
+}
+
+/**
+ * The result for a replay or a claim loser: the original row's outcome,
+ * never a second send. A row still in the claimed state (SCHEDULED +
+ * UNCERTAIN) is in flight or was abandoned by a crash after possible
+ * provider acceptance — either way it is UNCERTAIN and must be reconciled,
+ * not resent.
+ */
+function existingResult(existing: {
+  id: string
+  status: string
+  outcome: SendOutcome
+  providerMessageId: string | null
+}): DispatchResult {
+  if (existing.outcome === SendOutcome.UNCERTAIN) {
+    return {
+      ok: false,
+      outcome: SendOutcome.UNCERTAIN,
+      emailLogId: existing.id,
+      reason: 'PROVIDER_UNCERTAIN',
+      error:
+        existing.status === 'SCHEDULED'
+          ? 'This message is already being sent (or its sender stopped before confirming it). ' +
+            'It is recorded as uncertain and will be reconciled before any resend.'
+          : 'The provider did not confirm this message. It is recorded as uncertain and will be ' +
+            'reconciled before any resend.',
+    }
+  }
+  return {
+    ok: existing.outcome === SendOutcome.ACCEPTED,
+    outcome: existing.outcome,
+    emailLogId: existing.id,
+    providerMessageId: existing.providerMessageId ?? undefined,
+  }
+}
+
+/** Prisma's unique-constraint violation — here, losing the claim race. */
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: unknown }).code === 'P2002'
+  )
 }
 
 /**

@@ -111,6 +111,7 @@ model Workspace {
   emailSignatures  EmailSignature[]
   signatureAssets  SignatureAsset[]
   mailboxConnections MailboxConnection[]
+  emailUsage        EmailUsage[]
 }
 
 model User {
@@ -973,24 +974,38 @@ model EmailDeadLetter {
   @@index([notified])
 }
 
+/// Provider usage counters, in two scopes at once.
+///
+/// A row with a `workspaceId` is that tenant's usage against its
+/// per-workspace cap; the row with `workspaceId = NULL` is the whole
+/// provider account's usage against the global cap, kept as a second guard
+/// so all tenants together (plus account email, which only ever touches the
+/// global row) cannot exceed what the provider allows. Every outreach send
+/// reserves against both rows atomically before the provider is called —
+/// see `reserveProviderUsage` in lib/email/sendEmail.ts.
+///
+/// Postgres treats NULLs as distinct under a unique index, so the
+/// `@@unique` below alone would allow several global rows for one
+/// provider/period. The migration therefore also creates a partial unique
+/// index on (provider, periodKey) WHERE workspaceId IS NULL, which Prisma
+/// cannot model; do not drop it as drift.
 model EmailUsage {
-  id        String   @id @default(uuid())
-  provider  String
-  periodKey String
-  count     Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  // A second, non-unique index on exactly these columns was removed in Phase 8.
-  // The catalog showed the two were identical in every respect that affects
-  // planning — same access method, same column order, same operator classes,
-  // no predicate, no included columns — differing only in uniqueness. A unique
-  // btree offers every access path a non-unique one does, so the duplicate only
-  // cost a second write on each insert and update.
+  id          String     @id @default(uuid())
+  workspaceId String?
+  // Cascade: a deleted workspace takes its usage counters with it. The
+  // global row (NULL) is unaffected.
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  provider    String
+  periodKey   String
+  count       Int        @default(0)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
 
-  /// Enforces one usage row per provider per period, and is also the access
-  /// path for both consumers: `findUnique` and `upsert` in
-  /// lib/email/sendEmail.ts.
-  @@unique([provider, periodKey])
+  /// One usage row per workspace (or global scope) per provider per period.
+  @@unique([workspaceId, provider, periodKey])
+  /// Global-row lookups name provider/period with workspaceId NULL; this is
+  /// their access path, since the unique key above leads with workspaceId.
+  @@index([provider, periodKey])
 }
 
 /// A workspace-wide block on one address.

@@ -446,8 +446,10 @@ export function createFakePrisma(): FakePrisma {
       defaults: { reserved: 0, accepted: 0 },
     }),
     emailUsage: new FakeModel('emailUsage', {
-      unique: [['provider', 'periodKey']],
-      defaults: { count: 0 },
+      // Per-workspace rows plus the global row (workspaceId null), mirroring
+      // the schema unique key and the migration's partial global index.
+      unique: [['workspaceId', 'provider', 'periodKey']],
+      defaults: { count: 0, workspaceId: null },
     }),
     notification: new FakeModel('notification', {
       unique: [['userId', 'dedupeKey']],
