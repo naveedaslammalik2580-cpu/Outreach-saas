@@ -56,11 +56,18 @@ test('the top bar has no Live indicator, carries the page title and an unlabeled
   const topBar = read('components', 'layout', 'TopBar.tsx')
   assert.ok(!/Live/.test(topBar), 'the Live indicator is still there')
   assert.match(topBar, /<h1/, 'the page title lives in the top bar row')
+  assert.ok(!/pageHeader\?\.subtitle/.test(topBar), 'the subtitle beside the page name is still rendered')
   assert.match(read('components', 'ui', 'PageHeader.tsx'), /usePageHeaderSlot/, 'PageHeader registers its title into the top bar')
   assert.match(topBar, /<UserMenu \/>/)
   const selector = read('components', 'brands', 'BrandSelector.tsx')
   assert.ok(!/<label/.test(selector) && !/>\s*Brand\s*</.test(selector), 'the visible "Brand" label is still there')
   assert.match(selector, /aria-label="Brand"/, 'the dropdown still needs an accessible name')
+})
+
+test('the signatures tab puts Add Signature in the tabs row with no description line', () => {
+  const panel = read('components', 'signatures', 'SignaturesPanel.tsx')
+  assert.match(panel, /useTabActions\(addSignatureButton\)/, 'Add Signature lives in the tabs row')
+  assert.ok(!/Manage reusable signature banners/.test(panel), 'the signature description line is still there')
 })
 
 test('every dashboard page shows its title exactly once, through PageHeader', () => {

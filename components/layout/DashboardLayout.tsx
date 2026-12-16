@@ -17,7 +17,7 @@ export function DashboardLayout({ title, children }: DashboardLayoutProps) {
   const { user, loading } = useAuth()
   const router = useRouter()
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  // The page's PageHeader registers its title/subtitle here so the top bar
+  // The page's PageHeader registers its title here so the top bar
   // row carries them and content starts right under the bar.
   const [pageHeader, setPageHeader] = useState<PageHeaderContent | null>(null)
   const registerPageHeader = useCallback((header: PageHeaderContent | null) => {

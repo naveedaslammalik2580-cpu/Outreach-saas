@@ -1,9 +1,9 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import useSWR from 'swr'
 import toast from 'react-hot-toast'
-import { TabPanelHeader } from '@/components/ui/TabLayout'
+import { useTabActions } from '@/components/ui/TabLayout'
 import { Table, type Column } from '@/components/ui/Table'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -101,7 +101,7 @@ export function SignaturesPanel() {
   const preview = file ? localPreview : removed ? '' : editing ? signaturePreviewUrl(editing.bannerImageUrl) : ''
   const change = (fieldKey: keyof typeof emptyForm, value: string | boolean) => setForm(previous => ({ ...previous, [fieldKey]: value }))
 
-  const start = (signature: SignatureSummary | null) => {
+  const start = useCallback((signature: SignatureSummary | null) => {
     toast.remove('signature-result')
     setEditing(signature)
     setForm(signature ? {
@@ -114,7 +114,15 @@ export function SignaturesPanel() {
     } : { ...emptyForm, brandId: brands.find(b => b.id === selectedId && b.status === 'ACTIVE')?.id ?? '' })
     setHotspots((signature?.hotspots ?? []) as Hotspot[])
     setFile(null); setRemoved(false); setFileKey(value => value + 1); setFormError(''); setOpen(true)
-  }
+  }, [brands, selectedId])
+
+  // The button lives at the right end of the tabs row, not in its own row.
+  const addSignatureButton = useMemo(
+    () => <Button onClick={() => start(null)} disabled={!brands.some(b => b.status === 'ACTIVE')}>Add Signature</Button>,
+    [brands, start],
+  )
+  useTabActions(addSignatureButton)
+
   const close = () => { if (!saving) { setOpen(false); setFile(null); setHotspots([]); setImageDims(null) } }
 
   const save = async (event: React.FormEvent) => {
@@ -177,8 +185,6 @@ export function SignaturesPanel() {
   ]
 
   return <>
-    <TabPanelHeader subtitle="Manage reusable signature banners for your brands. Use the brand selector above to filter."
-      actions={<Button onClick={() => start(null)} disabled={!brands.some(b => b.status === 'ACTIVE')}>Add Signature</Button>} />
     {error ? <div role="alert" className="text-sm text-danger mb-4">Could not load signatures. <Button variant="secondary" size="sm" onClick={() => void mutate()}>Retry</Button></div> :
       <Table columns={columns} data={data ?? []} loading={isLoading} emptyMessage="No signatures yet for this brand selection." />}
 

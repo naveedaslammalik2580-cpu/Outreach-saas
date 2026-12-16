@@ -8,7 +8,7 @@ export interface PageHeaderContent {
 }
 
 /**
- * Lets a page's <PageHeader> put its title and subtitle into the top bar
+ * Lets a page's <PageHeader> put its title into the top bar
  * row instead of taking a separate block at the top of the content, so
  * every page's content starts immediately under the bar. DashboardLayout
  * owns the slot; PageHeader registers into it.
