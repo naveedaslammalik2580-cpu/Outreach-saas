@@ -1,3 +1,4 @@
+import crypto from 'crypto'
 import jwt from 'jsonwebtoken'
 
 export type AccessTokenPayload = {
@@ -52,7 +53,14 @@ export function generateAccessToken(payload: AccessTokenPayload): string {
 }
 
 export function generateRefreshToken(payload: RefreshTokenPayload): string {
-  return jwt.sign(payload, REFRESH_SECRET, { expiresIn: REFRESH_TOKEN_TTL })
+  // A unique jti per token: without it, a rotation inside the same second
+  // as the previous mint produces a byte-identical JWT (same payload, same
+  // iat), whose hash collides with the consumed token's tombstone row.
+  // Legacy tokens without a jti still verify; only new mints carry one.
+  return jwt.sign(payload, REFRESH_SECRET, {
+    expiresIn: REFRESH_TOKEN_TTL,
+    jwtid: crypto.randomUUID(),
+  })
 }
 
 export function verifyAccessToken(token: string): VerifiedAccessToken | null {

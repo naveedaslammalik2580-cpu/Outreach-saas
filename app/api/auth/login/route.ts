@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { findUserForAuthentication } from '@/lib/db/users'
 import { DatabaseUnavailableError } from '@/lib/db/availability'
-import { comparePassword } from '@/lib/auth/password'
+import { comparePassword, comparePasswordAgainstDummy } from '@/lib/auth/password'
 import { generateAccessToken, generateRefreshToken, ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS } from '@/lib/auth/jwt'
 import { saveRefreshToken } from '@/lib/auth/session'
-import { consumeRateLimit } from '@/lib/security/rate-limiter'
+import { consumeRateLimit, rateLimitEmailSubject } from '@/lib/security/rate-limiter'
 import { applySecurityHeaders } from '@/lib/security/headers'
 import { generateCsrfToken, setCsrfCookie } from '@/lib/security/csrf'
 import { getClientIp } from '@/lib/api/request'
@@ -32,6 +32,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       )
     }
 
+    // Per-account bucket alongside the per-IP one: stuffing one account from
+    // many IPs is capped even when no single IP trips its own limit. Keyed
+    // by the submitted address whether or not it is registered, so the 429
+    // itself enumerates nothing.
+    const emailRl = await consumeRateLimit('auth-email', rateLimitEmailSubject(email))
+    if (!emailRl.allowed) {
+      const res = NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+      res.headers.set('Retry-After', String(Math.ceil(emailRl.msBeforeNext / 1000)))
+      return applySecurityHeaders(res)
+    }
+
     // A database that will not answer is not a wrong password. Reporting it as
     // one told people their credentials were invalid during an outage and hid the
     // real fault; `findUserForAuthentication` raises instead of returning null so
@@ -53,7 +64,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     if (!user) {
       // Genuinely no such account. Deliberately the same wording and status as a
-      // wrong password, so the response cannot be used to enumerate addresses.
+      // wrong password, so the response cannot be used to enumerate addresses —
+      // and the same bcrypt work, so timing cannot enumerate them either.
+      await comparePasswordAgainstDummy(password)
       return applySecurityHeaders(
         NextResponse.json({ error: 'Invalid credentials' }, { status: 401 }),
       )

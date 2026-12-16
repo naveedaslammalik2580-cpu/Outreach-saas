@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getUserByEmail } from '@/lib/db/users'
 import { prisma } from '@/lib/db/client'
-import { consumeRateLimit } from '@/lib/security/rate-limiter'
+import { consumeRateLimit, rateLimitEmailSubject } from '@/lib/security/rate-limiter'
 import { applySecurityHeaders } from '@/lib/security/headers'
 import { sendPasswordResetEmail } from '@/lib/email/transactional'
 import { appBaseUrl } from '@/lib/config/appUrl'
@@ -27,6 +27,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return applySecurityHeaders(
         NextResponse.json({ error: 'Email is required' }, { status: 400 }),
       )
+    }
+
+    // Per-account bucket alongside the per-IP one, so one mailbox cannot be
+    // bombed with reset mail from rotating IPs. Keyed by the submitted
+    // address whether or not it is registered, so the 429 enumerates nothing.
+    const emailRl = await consumeRateLimit('password-reset-email', rateLimitEmailSubject(email))
+    if (!emailRl.allowed) {
+      const res = NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+      res.headers.set('Retry-After', String(Math.ceil(emailRl.msBeforeNext / 1000)))
+      return applySecurityHeaders(res)
     }
 
     const user = await getUserByEmail(email)

@@ -1,3 +1,4 @@
+import crypto from 'crypto'
 import { Prisma, Role, BrandStatus } from '@prisma/client'
 import { hashAuthToken } from '@/lib/auth/tokenHash'
 
@@ -244,6 +245,9 @@ export async function registerWorkspaceOwner(
           token: hashAuthToken(input.refreshToken),
           userId: user.id,
           expiresAt: input.refreshTokenExpiry,
+          // First token of a new family (reuse detection, refresh route).
+          familyId: crypto.randomUUID(),
+          generation: 0,
         },
       })
 

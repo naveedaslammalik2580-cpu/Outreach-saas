@@ -138,7 +138,7 @@ export function withAuth(handler: ProtectedHandler) {
       }
     }
 
-    const rl = await consumeRateLimit('api', payload.userId)
+    const rl = await consumeRateLimit('api', account.id)
     if (!rl.allowed) {
       const retryAfter = Math.ceil(rl.msBeforeNext / 1000)
       const res = NextResponse.json({ error: 'Too many requests' }, { status: 429 })
@@ -146,10 +146,15 @@ export function withAuth(handler: ProtectedHandler) {
       return withId(res)
     }
 
+    // Context comes from the fresh account row read above, never from the
+    // JWT claims: workspaceId/email in the token are whatever was true when
+    // it was minted (up to 15 minutes ago), so a workspace move or email
+    // change would otherwise leave routes acting on stale identity. The
+    // token proves who; the row says where they belong now.
     const result = await handler(request, {
-      userId: payload.userId,
-      workspaceId: payload.workspaceId,
-      email: payload.email,
+      userId: account.id,
+      workspaceId: account.workspaceId,
+      email: account.email,
       account,
     })
 

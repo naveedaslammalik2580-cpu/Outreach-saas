@@ -86,6 +86,31 @@ export function validateEnv(): void {
     )
   }
 
+  // TRUSTED_PROXY decides whether forwarding headers may name the client IP
+  // for rate limits (lib/api/request.ts). Unset is safe — headers are
+  // ignored and per-email auth buckets still apply — but every client then
+  // shares one IP bucket, which an operator behind a real proxy almost
+  // certainly did not intend. Warn, never block: the fallback direction is
+  // the safe one. A set-but-unrecognised value gets the same warning,
+  // because it silently behaves as unset.
+  const trustedProxy = process.env.TRUSTED_PROXY?.trim().toLowerCase()
+  const trustedProxyKnown =
+    trustedProxy !== undefined &&
+    (['', 'none', 'false', 'true', 'vercel', 'cloudflare'].includes(trustedProxy) ||
+      /^\d+$/.test(trustedProxy))
+  if (prod && process.env.VERCEL !== '1' && !trustedProxy) {
+    console.warn(
+      '[validateEnv] TRUSTED_PROXY is unset: forwarding headers are ignored, so all ' +
+        'clients share one IP rate-limit bucket. Set it to what sits in front of the ' +
+        'app (vercel, cloudflare, a hop count, or true) — see .env.example.',
+    )
+  } else if (trustedProxy && !trustedProxyKnown) {
+    console.warn(
+      `[validateEnv] TRUSTED_PROXY="${trustedProxy}" is not a recognised value ` +
+        '(vercel, cloudflare, a hop count, true, none); forwarding headers will be ignored.',
+    )
+  }
+
   if (missing.length === 0) return
 
   const msg =

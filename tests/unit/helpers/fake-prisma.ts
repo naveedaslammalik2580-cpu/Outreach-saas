@@ -389,6 +389,7 @@ export interface FakePrisma {
   sendWorkItem: FakeModel
   leadImportPreview: FakeModel
   refreshToken: FakeModel
+  rateLimit: FakeModel
   followUp: FakeModel
   campaign: FakeModel
   campaignLead: FakeModel
@@ -475,7 +476,8 @@ export function createFakePrisma(): FakePrisma {
       defaults: { state: 'PENDING', attempts: 0, maxAttempts: 5, claimedBy: null, leaseExpiresAt: null },
     }),
     leadImportPreview: new FakeModel('leadImportPreview'),
-    refreshToken: new FakeModel('refreshToken', { unique: [['token']] }),
+    refreshToken: new FakeModel('refreshToken', { unique: [['token']], defaults: { familyId: null, generation: 0, revokedAt: null } }),
+    rateLimit: new FakeModel('rateLimit', { unique: [['key']] }),
     followUp: new FakeModel('followUp'),
     campaign: new FakeModel('campaign'),
     campaignLead: new FakeModel('campaignLead', { unique: [['campaignId', 'leadId']], defaults: { status: 'PENDING' } }),
@@ -493,7 +495,34 @@ export function createFakePrisma(): FakePrisma {
   // The shared signature/template brand lock. Concurrency semantics are tested
   // against PostgreSQL; refuse any other raw query instead of guessing at SQL.
   db.$queryRaw = async (query, ...values) => {
-    if (query.join('?') !== 'SELECT "id" FROM "Brand" WHERE "id" = ? AND "workspaceId" = ? FOR UPDATE') {
+    const sql = query.join('?')
+    if (sql.includes('INSERT INTO "RateLimit"')) {
+      // Mirror of the atomic upsert in lib/security/rate-limiter.ts. The
+      // fake is single-threaded, so this models the *semantics*; the
+      // atomicity itself is Postgres row locking and is a real-database
+      // gate, like every other concurrency claim in this suite.
+      // Placeholder order: key, durationSec, durationSec, points, blockSec.
+      const [key, durationSec, , limit, blockSec] = values as [string, number, number, number, number]
+      const now = Date.now()
+      const existing = db.rateLimit.rows.find((r) => r['key'] === key)
+      if (!existing) {
+        const row = { key, points: 1, resetAt: new Date(now + durationSec * 1000), updatedAt: new Date(now) }
+        db.rateLimit.rows.push(row)
+        return [{ points: row.points, resetAt: row.resetAt }]
+      }
+      if ((existing['resetAt'] as Date).getTime() <= now) {
+        existing['points'] = 1
+        existing['resetAt'] = new Date(now + durationSec * 1000)
+      } else {
+        existing['points'] = (existing['points'] as number) + 1
+        if (existing['points'] === limit) {
+          existing['resetAt'] = new Date(now + blockSec * 1000)
+        }
+      }
+      existing['updatedAt'] = new Date(now)
+      return [{ points: existing['points'], resetAt: existing['resetAt'] }]
+    }
+    if (sql !== 'SELECT "id" FROM "Brand" WHERE "id" = ? AND "workspaceId" = ? FOR UPDATE') {
       throw new Error('[fake-prisma] unsupported raw query')
     }
     return db.brand.findMany({ where: { id: values[0], workspaceId: values[1] }, select: { id: true } })

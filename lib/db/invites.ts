@@ -407,7 +407,14 @@ export async function acceptInvite(input: {
     }
 
     await tx.refreshToken.create({
-      data: { token: hashAuthToken(input.refreshToken), userId: user.id, expiresAt: input.refreshTokenExpiry },
+      data: {
+        token: hashAuthToken(input.refreshToken),
+        userId: user.id,
+        expiresAt: input.refreshTokenExpiry,
+        // First token of a new family (reuse detection, refresh route).
+        familyId: crypto.randomUUID(),
+        generation: 0,
+      },
     })
 
     // Any other pending invite for this address (another workspace, or a

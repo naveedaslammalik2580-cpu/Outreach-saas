@@ -942,8 +942,18 @@ model RefreshToken {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   expiresAt DateTime
   createdAt DateTime @default(now())
+  /// Token family: one sign-in and every rotation descended from it share a
+  /// familyId. Null only on rows minted before reuse detection existed.
+  familyId  String?
+  /// Position within the family: 0 at sign-in, +1 per rotation.
+  generation Int     @default(0)
+  /// Set when rotation consumes this token. The row is kept as a tombstone
+  /// until it expires so that presenting the token again is recognisable as
+  /// reuse (possible theft) rather than an unknown credential.
+  revokedAt DateTime?
 
   @@index([userId])
+  @@index([familyId])
 }
 
 model EmailRetry {

@@ -409,7 +409,8 @@ test('CONCURRENCY: the same webhook event delivered five times is recorded once'
 
 /**
  * The real refresh-credential liveness test, assembled from the same three
- * checks the refresh route performs: the row still exists and is unexpired, and
+ * checks the refresh route performs: the row still exists, is unexpired and
+ * unconsumed (revokedAt null — a tombstone is not a live credential), and
  * the `sv` the token was signed with still equals the stored `sessionVersion`.
  */
 async function refreshCredentialIsLive(
@@ -424,7 +425,8 @@ async function refreshCredentialIsLive(
     `SELECT u."sessionVersion" AS sv
        FROM public."RefreshToken" rt
        JOIN public."User" u ON u.id = rt."userId"
-      WHERE rt."token" = $1 AND rt."userId" = $2 AND rt."expiresAt" > now()`,
+      WHERE rt."token" = $1 AND rt."userId" = $2 AND rt."expiresAt" > now()
+        AND rt."revokedAt" IS NULL`,
     token,
     userId,
   )
@@ -450,6 +452,8 @@ async function issueRefresh(
       token,
       userId,
       expiresAt: new Date(Date.now() + 3_600_000),
+      familyId: `fam_${rowId}`,
+      generation: 0,
     },
   })
   return { token, sv: user.sessionVersion }
@@ -505,22 +509,26 @@ test('CONCURRENCY: a reset and a refresh rotation cannot both leave a live crede
         // NEW generation and the test failed intermittently. That was the test
         // inventing an unsafe rotation, not the product having one.
         //
-        // The real route does the whole rotation in one transaction: it consumes
-        // the presented row conditionally, re-reads `sessionVersion` inside the
-        // transaction, and aborts unless it still equals the generation the
-        // presented token carries. So a reset can never be overtaken.
+        // The real route does the whole rotation in one transaction: it
+        // re-reads `sessionVersion` inside the transaction and aborts unless
+        // it still equals the generation the presented token carries, then
+        // consumes the presented row conditionally (tombstone update, only
+        // while unconsumed). So a reset can never be overtaken.
         const presented = verifyRefreshToken(issued.token)
         if (!presented) return false
         try {
           return await refreshClient!.$transaction(async (tx) => {
-            const consumed = await tx.refreshToken.deleteMany({ where: { id: rowId } })
-            if (consumed.count !== 1) return false
-
             const fresh = await tx.user.findUnique({
               where: { id: userId },
               select: { sessionVersion: true },
             })
             if (!fresh || fresh.sessionVersion !== presented.sv) return false
+
+            const consumed = await tx.refreshToken.updateMany({
+              where: { id: rowId, revokedAt: null },
+              data: { revokedAt: new Date() },
+            })
+            if (consumed.count !== 1) return false
 
             const replacement = generateRefreshToken({ userId, sv: fresh.sessionVersion })
             await tx.refreshToken.create({
@@ -529,6 +537,8 @@ test('CONCURRENCY: a reset and a refresh rotation cannot both leave a live crede
                 token: replacement,
                 userId,
                 expiresAt: new Date(Date.now() + 3_600_000),
+                familyId: `fam_${rowId}`,
+                generation: 1,
               },
             })
             return true

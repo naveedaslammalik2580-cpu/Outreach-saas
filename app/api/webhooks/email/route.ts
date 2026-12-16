@@ -4,6 +4,7 @@ import { suppressAddress, resolveWorkspacesForEmail } from '@/lib/email/suppress
 import { verifyResendWebhook } from '@/lib/email/inbound/verifyResend'
 import { markEmailOpenedByProviderMessageId } from '@/lib/db/emails'
 import { consumeRateLimit } from '@/lib/security/rate-limiter'
+import { getClientIp } from '@/lib/api/request'
 
 // ─── Signature verification ───────────────────────────────────────────────────
 
@@ -115,10 +116,7 @@ async function handleOpenEvent(provider: string | null, payload: unknown): Promi
 export async function POST(request: NextRequest): Promise<NextResponse> {
   // H-14: rate-limit per IP to prevent webhook endpoint abuse.
   // Legitimate providers send one event per delivery; burst throttling protects the DB.
-  const ip =
-    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
-    request.headers.get('x-real-ip') ??
-    'unknown'
+  const ip = getClientIp(request)
   const rl = await consumeRateLimit('webhook', ip)
   if (!rl.allowed) {
     return NextResponse.json({ error: 'Too many requests' }, { status: 429 })

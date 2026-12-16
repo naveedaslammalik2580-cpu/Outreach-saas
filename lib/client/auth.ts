@@ -13,7 +13,8 @@ export interface AuthUser {
 
 interface LoginResponse {
   user: AuthUser
-  accessToken: string
+  // No accessToken: login/register/refresh are cookie-only (httpOnly), so
+  // the token is never readable by page JavaScript.
 }
 
 interface ApiError {
@@ -33,7 +34,8 @@ export async function login(
     })
     const json = (await res.json()) as LoginResponse & ApiError
     if (!res.ok) return { user: null, error: json.error ?? 'Login failed' }
-    setAccessToken(json.accessToken)
+    // Cookie-only session; drop any stale in-memory Bearer copy.
+    setAccessToken(null)
     return { user: json.user, error: null }
   } catch {
     return { user: null, error: 'Network error' }
@@ -83,15 +85,17 @@ function refreshOnce(): Promise<Response> {
   return inFlightRefresh.then((res) => res.clone())
 }
 
-export async function refreshToken(): Promise<{ accessToken: string | null; error: string | null }> {
+export async function refreshToken(): Promise<{ ok: boolean; error: string | null }> {
   try {
     const res = await refreshOnce()
-    const json = (await res.json()) as { accessToken?: string } & ApiError
-    if (!res.ok) return { accessToken: null, error: json.error ?? 'Refresh failed' }
-    if (json.accessToken) setAccessToken(json.accessToken)
-    return { accessToken: json.accessToken ?? null, error: null }
+    const json = (await res.json()) as ApiError
+    if (!res.ok) return { ok: false, error: json.error ?? 'Refresh failed' }
+    // Cookie-only refresh: a 200 means fresh httpOnly cookies were set.
+    // Clear any stale in-memory Bearer copy so it cannot shadow the cookie.
+    setAccessToken(null)
+    return { ok: true, error: null }
   } catch {
-    return { accessToken: null, error: 'Network error' }
+    return { ok: false, error: 'Network error' }
   }
 }
 
@@ -109,11 +113,9 @@ export async function getMe(): Promise<{ user: AuthUser | null; error: string | 
       if (res.status === 401) {
         const refreshed = await refreshOnce()
         if (refreshed.ok) {
-          const refreshJson = (await refreshed.json()) as { accessToken?: string }
-          if (refreshJson.accessToken) {
-            setAccessToken(refreshJson.accessToken)
-            return getMe()
-          }
+          // Fresh cookies are set; clear the stale Bearer copy and retry.
+          setAccessToken(null)
+          return getMe()
         }
       }
       return { user: null, error: null }
@@ -177,7 +179,8 @@ export async function register(
     })
     const json = (await res.json()) as LoginResponse & ApiError
     if (!res.ok) return { user: null, error: json.error ?? 'Registration failed' }
-    setAccessToken(json.accessToken)
+    // Cookie-only session; drop any stale in-memory Bearer copy.
+    setAccessToken(null)
     return { user: json.user, error: null }
   } catch {
     return { user: null, error: 'Network error' }

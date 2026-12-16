@@ -93,12 +93,12 @@ async function attemptRefresh(): Promise<boolean> {
       credentials: 'include',
     })
     if (!res.ok) return false
-    const json = (await res.json()) as { accessToken?: string }
-    if (json.accessToken) {
-      setAccessToken(json.accessToken)
-      return true
-    }
-    return false
+    // Cookie-only refresh: a 200 means fresh httpOnly cookies were set.
+    // Clear any in-memory Bearer copy — it is the expired token that just
+    // 401'd, and the server prefers a Bearer header over the cookie, so
+    // keeping it would shadow the fresh cookie and loop on 401.
+    setAccessToken(null)
+    return true
   } catch {
     return false
   }
