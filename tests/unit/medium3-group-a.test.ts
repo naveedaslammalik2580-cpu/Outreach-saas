@@ -8,7 +8,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
+// Normalize CRLF/CR to LF: on Windows checkouts source files carry \r\n, and
+// multi-line regexes below (e.g. #35's \n\s* spans) must not depend on that.
+const read = (p: string) =>
+  readFileSync(join(process.cwd(), p), 'utf8').replace(/\r\n?/g, '\n')
 
 test('#32 worker retry uses attempt-scoped idempotency key', () => {
   const worker = read('lib/server/worker.ts')

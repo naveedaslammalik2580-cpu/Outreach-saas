@@ -236,7 +236,7 @@ export function SenderAccountsPanel() {
               ? <Badge variant="warning" label="Reconnect needed" />
               : <Badge variant="neutral" label="Not connected" />}
           {a.ownerId !== user?.id && a.mailboxConnection?.status !== 'CONNECTED' && (
-            <span className="text-[11px] text-muted">Owner connects their Gmail</span>
+            <span className="text-xs text-muted">Owner connects their Gmail</span>
           )}
         </div>
       ),

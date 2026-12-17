@@ -16,7 +16,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 
 import {
@@ -218,6 +218,10 @@ const JOB_TRIGGER_ALLOWLIST = new Set([path.join('app', 'api', 'jobs', 'run', 'r
 
 function sourceFilesUnder(dir: string): string[] {
   const absolute = path.join(REPO_ROOT, dir)
+  // Scan only directories that exist: there is no middleware/ folder (the
+  // middleware is the root middleware.ts, added by requestTimeFiles below),
+  // and a missing dir must not ENOENT the whole boundary scan.
+  if (!existsSync(absolute)) return []
   const out: string[] = []
   const walk = (current: string) => {
     for (const entry of readdirSync(current)) {
@@ -231,6 +235,19 @@ function sourceFilesUnder(dir: string): string[] {
   }
   walk(absolute)
   return out
+}
+
+/**
+ * Request-time source files: app/, components/, and the root middleware.ts
+ * (there is no middleware/ directory; its helper lives in lib/auth). The
+ * middleware runs on every request at the edge, so it is held to the same
+ * boundary as the routes.
+ */
+function requestTimeFiles(extraDirs: string[] = []): string[] {
+  const files = ['app', 'components', ...extraDirs].flatMap(sourceFilesUnder)
+  const middleware = path.join(REPO_ROOT, 'middleware.ts')
+  if (existsSync(middleware)) files.push(middleware)
+  return files
 }
 
 /** Direct import/require specifiers in a file. */
@@ -262,15 +279,13 @@ test('the import scanner actually works (control case)', () => {
 test('no request-time module imports the worker client', () => {
   const offenders: string[] = []
 
-  for (const dir of ['app', 'components', 'middleware']) {
-    for (const file of sourceFilesUnder(dir)) {
-      const relative = path.relative(REPO_ROOT, file)
-      if (JOB_TRIGGER_ALLOWLIST.has(relative)) continue
+  for (const file of requestTimeFiles()) {
+    const relative = path.relative(REPO_ROOT, file)
+    if (JOB_TRIGGER_ALLOWLIST.has(relative)) continue
 
-      for (const spec of importsOf(file)) {
-        if (/(^|\/)lib\/db\/workerClient$/.test(spec) || spec.endsWith('/workerClient')) {
-          offenders.push(`${relative} -> ${spec}`)
-        }
+    for (const spec of importsOf(file)) {
+      if (/(^|\/)lib\/db\/workerClient$/.test(spec) || spec.endsWith('/workerClient')) {
+        offenders.push(`${relative} -> ${spec}`)
       }
     }
   }
@@ -281,16 +296,14 @@ test('no request-time module imports the worker client', () => {
 test('no request-time module outside the job trigger imports job modules', () => {
   const offenders: string[] = []
 
-  for (const dir of ['app', 'components', 'middleware']) {
-    for (const file of sourceFilesUnder(dir)) {
-      const relative = path.relative(REPO_ROOT, file)
-      if (JOB_TRIGGER_ALLOWLIST.has(relative)) continue
+  for (const file of requestTimeFiles()) {
+    const relative = path.relative(REPO_ROOT, file)
+    if (JOB_TRIGGER_ALLOWLIST.has(relative)) continue
 
-      for (const spec of importsOf(file)) {
-        // `types` is a type-only module and `schedule` is import-free data;
-        // neither has any runtime or database reach.
-        if (/@\/lib\/jobs\/(?!types$|schedule$)/.test(spec)) offenders.push(`${relative} -> ${spec}`)
-      }
+    for (const spec of importsOf(file)) {
+      // `types` is a type-only module and `schedule` is import-free data;
+      // neither has any runtime or database reach.
+      if (/@\/lib\/jobs\/(?!types$|schedule$)/.test(spec)) offenders.push(`${relative} -> ${spec}`)
     }
   }
 
@@ -300,13 +313,11 @@ test('no request-time module outside the job trigger imports job modules', () =>
 test('only the runner enters worker identity', () => {
   const offenders: string[] = []
 
-  for (const dir of ['app', 'components', 'middleware', 'lib']) {
-    for (const file of sourceFilesUnder(dir)) {
-      const relative = path.relative(REPO_ROOT, file)
-      if (relative === path.join('lib', 'db', 'context.ts')) continue
-      if (relative === path.join('lib', 'jobs', 'runner.ts')) continue
-      if (readFileSync(file, 'utf8').includes('runAsWorker')) offenders.push(relative)
-    }
+  for (const file of requestTimeFiles(['lib'])) {
+    const relative = path.relative(REPO_ROOT, file)
+    if (relative === path.join('lib', 'db', 'context.ts')) continue
+    if (relative === path.join('lib', 'jobs', 'runner.ts')) continue
+    if (readFileSync(file, 'utf8').includes('runAsWorker')) offenders.push(relative)
   }
 
   assert.deepEqual(
