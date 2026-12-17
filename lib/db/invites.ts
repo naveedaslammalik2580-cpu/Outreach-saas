@@ -80,7 +80,10 @@ export interface PendingInvite {
   updatedAt: Date
 }
 
-async function assertAdmin(tx: typeof prisma, adminId: string, workspaceId: string) {
+/** The interactive-transaction client: same delegates, no $transaction etc. */
+type InviteTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0]
+
+async function assertAdmin(tx: InviteTx, adminId: string, workspaceId: string) {
   const admin = await tx.user.findFirst({
     where: { id: adminId, workspaceId, role: 'ADMIN' },
     select: { id: true, name: true },
@@ -89,7 +92,7 @@ async function assertAdmin(tx: typeof prisma, adminId: string, workspaceId: stri
   return admin
 }
 
-async function assertActiveBrands(tx: typeof prisma, workspaceId: string, brandIds: string[]) {
+async function assertActiveBrands(tx: InviteTx, workspaceId: string, brandIds: string[]) {
   if (new Set(brandIds).size !== brandIds.length) {
     throw new InviteError('DUPLICATE_BRANDS', 'Duplicate brand assignments', 400)
   }

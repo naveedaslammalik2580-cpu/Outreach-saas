@@ -280,9 +280,11 @@ export async function markEmailReplied(id: string) {
  *
  *   - **The first click wins.** `clickedAt` is set only while it is null, so
  *     repeat clicks (and mail-scanner re-checks) change nothing.
- *   - **Status is never downgraded.** It moves to CLICKED only from SENT,
- *     DELIVERED or OPENED. An email already REPLIED or BOUNCED keeps that
- *     status; the click is still recorded in `clickedAt`.
+ *   - **Status is never downgraded.** It moves to CLICKED only from SENT
+ *     or OPENED (there is no DELIVERED status; a delivered email stays
+ *     SENT, matching the provider webhook). An email already REPLIED or
+ *     BOUNCED keeps that status; the click is still recorded in
+ *     `clickedAt`.
  *   - **A click implies an open.** If the pixel never loaded (images blocked)
  *     `openedAt` is filled in too, and the campaign's `opened` counter moves
  *     with it, so open rate never reads lower than click rate.
@@ -298,7 +300,7 @@ export async function recordEmailClick(
     if (first.count === 0) return false
 
     await tx.emailLog.updateMany({
-      where: { ...where, status: { in: ['SENT', 'DELIVERED', 'OPENED'] } },
+      where: { ...where, status: { in: ['SENT', 'OPENED'] } },
       data: { status: 'CLICKED' },
     })
 

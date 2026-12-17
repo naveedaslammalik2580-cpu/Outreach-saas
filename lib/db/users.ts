@@ -153,7 +153,7 @@ export async function deleteUser(id: string) {
         ['importPreviews', tx.leadImportPreview.count({ where: { createdById: id } })],
         ['sentInvites', tx.workspaceInvite.count({ where: { invitedById: id } })],
       ] as const)
-      const counts = Object.fromEntries(entries) as Record<string, number>
+      const counts: Record<string, number> = Object.fromEntries(entries)
       if (Object.values(counts).some((n) => n > 0)) {
         throw new UserHasHistoryError(counts)
       }
