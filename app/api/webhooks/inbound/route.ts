@@ -42,6 +42,8 @@ type UnmatchedReason =
   | 'sender-mismatch'
   | 'auto-reply'
   | 'delivery-status'
+  | 'original-not-found'
+  | 'duplicate-other-conversation'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 

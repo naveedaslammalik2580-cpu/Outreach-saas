@@ -14,6 +14,8 @@
  *                 its audit record stays intact;
  *   - unmatched → the row is refreshed with the real headers, body and reason,
  *                 and stays in the queue;
+ *   - ignored   → auto-reply / sender mismatch / refused recording; the row
+ *                 keeps the real reason and stays in the queue;
  *   - fetch failed → nothing is written.
  *
  * `dryRun` performs the fetch and resolution and writes nothing at all.
@@ -24,7 +26,7 @@ import { extractReplyTokens } from '@/lib/email/replyAddress'
 import {
   attachInboundReply,
   parseThreadingHeaders,
-  resolveOriginatingMessage,
+  previewInboundReply,
   sanitizeBodyText,
 } from './inboundReplies'
 
@@ -33,6 +35,7 @@ export type ReprocessOutcome =
   | { id: string; outcome: 'would-attach'; matchedBy: string; emailLogId: string }
   | { id: string; outcome: 'attached'; matchedBy: string; emailLogId: string; created: boolean }
   | { id: string; outcome: 'still-unmatched'; reason: string }
+  | { id: string; outcome: 'ignored'; reason: string }
   | { id: string; outcome: 'no-workspace' }
   | { id: string; outcome: 'skipped'; reason: string }
 
@@ -80,12 +83,26 @@ export async function reprocessUnmatchedInbound(options: {
     }
 
     if (options.dryRun) {
-      const resolution = await resolveOriginatingMessage(threading, replyTokens)
-      results.push(
-        resolution.matched
-          ? { id: row.id, outcome: 'would-attach', matchedBy: resolution.matchedBy, emailLogId: resolution.originating.id }
-          : { id: row.id, outcome: 'still-unmatched', reason: resolution.reason },
-      )
+      // Preview runs the same guards as attaching — sender, auto-reply and
+      // workspace included — so it cannot promise an attach the real run
+      // would refuse.
+      const preview = await previewInboundReply({
+        fromEmail: row.fromEmail,
+        subject: row.subject,
+        bodyText,
+        threading,
+        replyTokens,
+        headers: received.headers,
+      })
+      if (preview.status === 'would-attach') {
+        results.push({ id: row.id, outcome: 'would-attach', matchedBy: preview.matchedBy, emailLogId: preview.emailLogId })
+      } else if (preview.status === 'unmatched') {
+        results.push({ id: row.id, outcome: 'still-unmatched', reason: preview.reason })
+      } else if (preview.status === 'ignored') {
+        results.push({ id: row.id, outcome: 'ignored', reason: preview.reason })
+      } else {
+        results.push({ id: row.id, outcome: 'no-workspace' })
+      }
       continue
     }
 
@@ -97,6 +114,9 @@ export async function reprocessUnmatchedInbound(options: {
       receivedAt: row.receivedAt,
       threading,
       replyTokens,
+      // Without the fetched headers, header-based auto-reply detection is
+      // lost and an out-of-office can attach as a human reply.
+      headers: received.headers,
     })
 
     if (result.status === 'attached') {
@@ -111,6 +131,14 @@ export async function reprocessUnmatchedInbound(options: {
         data: { ...refreshed, reason: result.reason },
       })
       results.push({ id: row.id, outcome: 'still-unmatched', reason: result.reason })
+    } else if (result.status === 'ignored') {
+      // Ignored is not no-workspace: keep the real reason on the row so the
+      // queue says why this mail was refused.
+      await prisma.unprocessedInboundEmail.update({
+        where: { id: row.id },
+        data: { ...refreshed, reason: result.reason },
+      })
+      results.push({ id: row.id, outcome: 'ignored', reason: result.reason })
     } else {
       await prisma.unprocessedInboundEmail.update({
         where: { id: row.id },

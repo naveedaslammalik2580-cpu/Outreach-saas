@@ -403,13 +403,14 @@ const STAGE_ORDER: Record<string, number> = {
 
 export async function markLeadReplied(id: string) {
   try {
-    const lead = await prisma.lead.findUnique({ where: { id }, select: { stage: true } })
+    const lead = await prisma.lead.findUnique({ where: { id }, select: { stage: true, repliedAt: true } })
     if (!lead) return null
     const shouldUpgradeStage = (STAGE_ORDER[lead.stage] ?? 0) < STAGE_ORDER['REPLIED']!
     return await prisma.lead.update({
       where: { id },
       data: {
-        repliedAt: new Date(),
+        // First reply wins; later marks must not move repliedAt.
+        ...(lead.repliedAt ? {} : { repliedAt: new Date() }),
         replyHandled: false,
         ...(shouldUpgradeStage && { stage: 'REPLIED' as const }),
       },

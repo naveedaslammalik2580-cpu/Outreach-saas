@@ -256,15 +256,16 @@ export async function markEmailReplied(id: string) {
   try {
     const existing = await prisma.emailLog.findUnique({
       where: { id },
-      select: { openedAt: true },
+      select: { openedAt: true, repliedAt: true, status: true },
     })
     if (!existing) return null
 
     return await prisma.emailLog.update({
       where: { id },
       data: {
-        status: 'REPLIED',
-        repliedAt: new Date(),
+        // A bounced log keeps its status; first reply wins for repliedAt.
+        ...(existing.status === 'BOUNCED' ? {} : { status: 'REPLIED' as const }),
+        ...(existing.repliedAt ? {} : { repliedAt: new Date() }),
         openedAt: existing.openedAt ?? new Date(),
       },
     })

@@ -104,92 +104,21 @@ export async function reopenReplies(input: {
 }
 
 /**
- * Registers a provider-confirmed reply.
+ * Stops the lead's remaining outreach and notifies, for a recorded reply.
  *
- * Called by the inbound webhook once it has resolved the event to a specific
- * `EmailLog` through provider identifiers. Stops the lead's remaining cold
- * outreach, because someone who answered should not keep receiving the
- * sequence.
+ * Idempotent by construction: stopping already-stopped work cancels nothing
+ * further, and both notifications carry dedupe keys. That is what lets a
+ * redelivered webhook safely re-run this after a partial failure.
  */
-export async function recordProviderReply(input: {
-  workspaceId: string
-  /** Taken from the EmailLog this reply answers, never from the request. */
-  brandId: string
-  leadId: string
-  emailLogId: string
-  providerMessageId: string
-  fromEmail: string
-  subject: string | null
-  bodyText: string
-  receivedAt: Date
-}): Promise<{ created: boolean }> {
-  // Never trust a caller's tenant, lead or brand attribution, even when that
-  // caller is the inbound webhook. The exact original message owns the reply.
-  const original = await prisma.emailLog.findFirst({ where: {
-    id: input.emailLogId, workspaceId: input.workspaceId, brandId: input.brandId, leadId: input.leadId,
-  } })
-  if (!original) return { created: false }
-
-  // Defence in depth (finding #47), even though the inbound path checks
-  // first: never record an auto-reply/DSN as a reply, and never accept a
-  // sender who is neither the lead nor on the lead's company domain.
-  if (
-    classifyInboundReply({
-      fromEmail: input.fromEmail,
-      subject: input.subject,
-      bodyText: input.bodyText,
-    }) !== 'human'
-  ) {
-    return { created: false }
-  }
-  const leadForSenderCheck = await prisma.lead.findUnique({
-    where: { id: input.leadId },
-    select: { email: true },
-  })
-  if (!leadForSenderCheck || !senderMatchesLead(input.fromEmail, leadForSenderCheck.email)) {
-    return { created: false }
-  }
-  // Deduplicated on the provider's own message id, so a redelivered webhook
-  // does not create a second reply or a second notification.
-  const existing = await prisma.leadReply.findUnique({
-    where: { providerMessageId: input.providerMessageId },
-    select: { id: true },
-  })
-  if (existing) return { created: false }
-
-  await prisma.$transaction([
-    prisma.leadReply.create({
-      data: {
-        workspaceId: input.workspaceId,
-        brandId: input.brandId,
-        leadId: input.leadId,
-        emailLogId: input.emailLogId,
-        providerMessageId: input.providerMessageId,
-        fromEmail: input.fromEmail,
-        subject: input.subject,
-        bodyText: input.bodyText,
-        receivedAt: input.receivedAt,
-        source: ReplySource.PROVIDER,
-        handled: false,
-      },
-    }),
-    // First reply wins for the timestamp; a bounced log keeps its status.
-    prisma.emailLog.updateMany({
-      where: { id: input.emailLogId, repliedAt: null, status: { not: 'BOUNCED' } },
-      data: { repliedAt: input.receivedAt, status: 'REPLIED' },
-    }),
-    prisma.lead.update({
-      where: { id: input.leadId },
-      // A new reply always needs attention, even if an earlier one was handled.
-      data: { repliedAt: input.receivedAt, replyHandled: false },
-    }),
-    // Stage only ever moves forward to REPLIED — never MEETING/CLOSED back.
-    prisma.lead.updateMany({
-      where: { id: input.leadId, stage: { in: [...STAGES_BELOW_REPLIED] as Stage[] } },
-      data: { stage: Stage.REPLIED },
-    }),
-  ])
-
+async function stopAndNotifyProviderReply(
+  input: {
+    workspaceId: string
+    brandId: string
+    leadId: string
+    providerMessageId: string
+  },
+  original: { ownerId: string | null; sentById: string; brandId: string },
+): Promise<void> {
   const stopped = await stopSequencesForLead(input.leadId, input.workspaceId, 'LEAD_REPLIED')
 
   const lead = await prisma.lead.findUnique({
@@ -223,6 +152,133 @@ export async function recordProviderReply(input: {
       })
     }
   }
+}
+
+/**
+ * Registers a provider-confirmed reply.
+ *
+ * Called by the inbound webhook once it has resolved the event to a specific
+ * `EmailLog` through provider identifiers. Stops the lead's remaining cold
+ * outreach, because someone who answered should not keep receiving the
+ * sequence.
+ */
+export async function recordProviderReply(input: {
+  workspaceId: string
+  /** Taken from the EmailLog this reply answers, never from the request. */
+  brandId: string
+  leadId: string
+  emailLogId: string
+  providerMessageId: string
+  fromEmail: string
+  subject: string | null
+  bodyText: string
+  receivedAt: Date
+}): Promise<
+  | { created: true }
+  | {
+      created: false
+      reason:
+        | 'duplicate'
+        | 'duplicate-other-conversation'
+        | 'original-not-found'
+        | 'sender-mismatch'
+        | 'auto-reply'
+        | 'delivery-status'
+    }
+> {
+  // Never trust a caller's tenant, lead or brand attribution, even when that
+  // caller is the inbound webhook. The exact original message owns the reply.
+  const original = await prisma.emailLog.findFirst({ where: {
+    id: input.emailLogId, workspaceId: input.workspaceId, brandId: input.brandId, leadId: input.leadId,
+  } })
+  if (!original) return { created: false, reason: 'original-not-found' }
+
+  // Deduplicated on the provider's own message id, so a redelivered webhook
+  // does not create a second reply. It must still re-run the stop below:
+  // the first attempt may have committed the reply and then failed while
+  // stopping the sequence, and this redelivery is the only retry there is.
+  // Returning early here used to leave the sequence sending to a lead who
+  // had already answered. Notifications carry dedupe keys, so re-running
+  // them cannot double-notify.
+  const existing = await prisma.leadReply.findUnique({
+    where: { providerMessageId: input.providerMessageId },
+    select: { id: true, workspaceId: true, brandId: true, leadId: true, emailLogId: true },
+  })
+  if (existing) {
+    if (
+      existing.workspaceId !== input.workspaceId ||
+      existing.brandId !== input.brandId ||
+      existing.leadId !== input.leadId ||
+      existing.emailLogId !== input.emailLogId
+    ) {
+      return { created: false, reason: 'duplicate-other-conversation' }
+    }
+    await stopAndNotifyProviderReply(input, original)
+    return { created: false, reason: 'duplicate' }
+  }
+
+  // Defence in depth (finding #47), even though the inbound path checks
+  // first: never record an auto-reply/DSN as a reply, and never accept a
+  // sender who is neither the lead nor on the lead's company domain.
+  const classification = classifyInboundReply({
+    fromEmail: input.fromEmail,
+    subject: input.subject,
+    bodyText: input.bodyText,
+  })
+  if (classification !== 'human') {
+    return { created: false, reason: classification }
+  }
+  const leadForSenderCheck = await prisma.lead.findUnique({
+    where: { id: input.leadId },
+    select: { email: true },
+  })
+  if (!leadForSenderCheck || !senderMatchesLead(input.fromEmail, leadForSenderCheck.email)) {
+    return { created: false, reason: 'sender-mismatch' }
+  }
+
+  await prisma.$transaction([
+    prisma.leadReply.create({
+      data: {
+        workspaceId: input.workspaceId,
+        brandId: input.brandId,
+        leadId: input.leadId,
+        emailLogId: input.emailLogId,
+        providerMessageId: input.providerMessageId,
+        fromEmail: input.fromEmail,
+        subject: input.subject,
+        bodyText: input.bodyText,
+        receivedAt: input.receivedAt,
+        source: ReplySource.PROVIDER,
+        handled: false,
+      },
+    }),
+    // First reply wins for the timestamp; a bounced log keeps its status.
+    prisma.emailLog.updateMany({
+      where: { id: input.emailLogId, repliedAt: null, status: { not: 'BOUNCED' } },
+      data: { repliedAt: input.receivedAt, status: 'REPLIED' },
+    }),
+    prisma.lead.update({
+      where: { id: input.leadId },
+      // A new reply always needs attention, even if an earlier one was handled.
+      data: { replyHandled: false },
+    }),
+    // First reply wins: a later reply must not move the lead's repliedAt,
+    // or first-reply ordering/metrics drift with every follow-up answer.
+    prisma.lead.updateMany({
+      where: {
+        id: input.leadId,
+        OR: [{ repliedAt: null }, { repliedAt: { gt: input.receivedAt } }],
+      },
+      data: { repliedAt: input.receivedAt },
+    }),
+    // Stage only ever moves forward to REPLIED — never MEETING/CLOSED back.
+    prisma.lead.updateMany({
+      where: { id: input.leadId, stage: { in: [...STAGES_BELOW_REPLIED] as Stage[] } },
+      data: { stage: Stage.REPLIED },
+    }),
+  ])
+
+  await stopAndNotifyProviderReply(input, original)
 
   return { created: true }
 }
@@ -267,38 +323,53 @@ export async function recordExternalReply(input: {
   })
 
   const receivedAt = input.receivedAt ?? new Date()
-  const created = await prisma.leadReply.create({
-    data: {
-      workspaceId: input.workspaceId,
-      // Taken from the lead, not from the caller: a manually recorded reply
-      // belongs to whichever brand the relationship belongs to.
-      brandId: lead.brandId,
-      leadId: lead.id,
-      emailLogId: original?.id ?? null,
-      // No provider id: this was not confirmed by any provider.
-      providerMessageId: null,
-      fromEmail: lead.email,
-      subject: input.subject ?? (original ? `Re: ${original.subject}` : null),
-      bodyText: input.bodyText.trim(),
-      receivedAt,
-      source: ReplySource.MANUAL,
-      recordedByUserId: input.actorId,
-      handled: false,
-    },
-    select: { id: true },
-  })
 
-  await prisma.lead.update({
-    where: { id: lead.id },
-    data: { repliedAt: receivedAt, replyHandled: false },
-  })
-  // Stage only ever moves forward to REPLIED — never MEETING/CLOSED back.
-  await prisma.lead.updateMany({
-    where: { id: lead.id, stage: { in: [...STAGES_BELOW_REPLIED] as Stage[] } },
-    data: { stage: Stage.REPLIED },
-  })
-
+  // Stop first, record second. There is no provider id to deduplicate a
+  // manual reply on, so if recording committed and stopping then threw, a
+  // retry would store the same reply twice. Stopping is idempotent, so
+  // this order makes every failure retryable: a failed stop records
+  // nothing, and a failed record can be retried with the stop already done.
   const stoppedSteps = await stopSequencesForLead(lead.id, input.workspaceId, 'LEAD_REPLIED')
+
+  const [created] = await prisma.$transaction([
+    prisma.leadReply.create({
+      data: {
+        workspaceId: input.workspaceId,
+        // Taken from the lead, not from the caller: a manually recorded reply
+        // belongs to whichever brand the relationship belongs to.
+        brandId: lead.brandId,
+        leadId: lead.id,
+        emailLogId: original?.id ?? null,
+        // No provider id: this was not confirmed by any provider.
+        providerMessageId: null,
+        fromEmail: lead.email,
+        subject: input.subject ?? (original ? `Re: ${original.subject}` : null),
+        bodyText: input.bodyText.trim(),
+        receivedAt,
+        source: ReplySource.MANUAL,
+        recordedByUserId: input.actorId,
+        handled: false,
+      },
+      select: { id: true },
+    }),
+    prisma.lead.update({
+      where: { id: lead.id },
+      data: { replyHandled: false },
+    }),
+    // First reply wins for repliedAt, as on the provider path.
+    prisma.lead.updateMany({
+      where: {
+        id: lead.id,
+        OR: [{ repliedAt: null }, { repliedAt: { gt: receivedAt } }],
+      },
+      data: { repliedAt: receivedAt },
+    }),
+    // Stage only ever moves forward to REPLIED — never MEETING/CLOSED back.
+    prisma.lead.updateMany({
+      where: { id: lead.id, stage: { in: [...STAGES_BELOW_REPLIED] as Stage[] } },
+      data: { stage: Stage.REPLIED },
+    }),
+  ])
 
   await notifyOwnerAndAdmins({
     workspaceId: input.workspaceId,

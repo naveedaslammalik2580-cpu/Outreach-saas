@@ -13,9 +13,8 @@
  * or the wrong tenant. An identifier we do not recognise yields "unmatched" —
  * never an attribution.
  */
+import crypto from 'crypto'
 import { prisma } from '@/lib/db/client'
-import { markLeadReplied } from '@/lib/db/leads'
-import { markEmailReplied } from '@/lib/db/emails'
 import { normalizeMessageId, parseMessageIdList } from '@/lib/email/messageId'
 import { recordProviderReply } from './replies'
 import { classifyInboundReply, senderMatchesLead } from './replyGuards'
@@ -170,36 +169,53 @@ export async function resolveOriginatingMessage(
 export type AttachResult =
   | { status: 'attached'; matchedBy: string; leadId: string; emailLogId: string; created: boolean }
   | { status: 'unmatched'; reason: 'no-threading-headers' | 'no-matching-message' }
-  | { status: 'ignored'; reason: 'sender-mismatch' | 'auto-reply' | 'delivery-status' }
+  | {
+      status: 'ignored'
+      reason:
+        | 'sender-mismatch'
+        | 'auto-reply'
+        | 'delivery-status'
+        | 'original-not-found'
+        | 'duplicate-other-conversation'
+    }
   | { status: 'no-workspace' }
 
-/**
- * Resolves a reply and, when it matches, records it against that conversation.
- *
- * Recording is idempotent on the inbound message id, stops the lead's remaining
- * cold outreach and notifies the owner once.
- */
-export async function attachInboundReply(input: {
-  /** Resend's id for the received message; the reply's dedupe key. */
-  emailId: string | null
+export type PreviewResult =
+  | { status: 'would-attach'; matchedBy: string; leadId: string; emailLogId: string }
+  | Exclude<AttachResult, { status: 'attached' }>
+
+interface InboundReplyInput {
   fromEmail: string
   subject: string | null
   bodyText: string
-  receivedAt: Date
   threading: ThreadingHeaders
   /** Tokens from `replies+<token>@domain` recipients; see `extractReplyTokens`. */
   replyTokens?: readonly string[]
   /** Raw inbound headers, for auto-reply / DSN classification. */
   headers?: Record<string, string | undefined> | null
-}): Promise<AttachResult> {
+}
+
+/**
+ * Resolution plus every guard that can refuse a reply, shared by attaching
+ * and by dry-run preview so the two can never disagree about whether a
+ * message would attach.
+ */
+async function resolveAndGuard(
+  input: InboundReplyInput,
+): Promise<
+  | { ok: true; originating: OriginatingMessage; matchedBy: string; workspaceId: string }
+  | { ok: false; result: Exclude<AttachResult, { status: 'attached' }> }
+> {
   const resolution = await resolveOriginatingMessage(input.threading, input.replyTokens)
-  if (!resolution.matched) return { status: 'unmatched', reason: resolution.reason }
+  if (!resolution.matched) {
+    return { ok: false, result: { status: 'unmatched', reason: resolution.reason } }
+  }
 
   const { originating, matchedBy } = resolution
   // Taken from the message's own columns: they are the authoritative placement
   // of the thing being answered, and `recordProviderReply` re-validates them.
   const workspaceId = originating.workspaceId ?? originating.lead?.workspaceId
-  if (!workspaceId) return { status: 'no-workspace' }
+  if (!workspaceId) return { ok: false, result: { status: 'no-workspace' } }
 
   // Finding #47: referencing the conversation is not proof the lead wrote
   // this. An auto-reply/DSN is not a human reply, and a sender who is
@@ -212,30 +228,93 @@ export async function attachInboundReply(input: {
     bodyText: input.bodyText,
     headers: input.headers,
   })
-  if (classification !== 'human') return { status: 'ignored', reason: classification }
+  if (classification !== 'human') {
+    return { ok: false, result: { status: 'ignored', reason: classification } }
+  }
   if (originating.lead && !senderMatchesLead(input.fromEmail, originating.lead.email)) {
-    return { status: 'ignored', reason: 'sender-mismatch' }
+    return { ok: false, result: { status: 'ignored', reason: 'sender-mismatch' } }
   }
 
-  let created = false
-  if (input.emailId) {
-    const result = await recordProviderReply({
-      workspaceId,
-      brandId: originating.brandId,
-      leadId: originating.leadId,
-      emailLogId: originating.id,
-      providerMessageId: input.emailId,
-      fromEmail: input.fromEmail,
-      subject: input.subject,
-      bodyText: input.bodyText,
-      receivedAt: input.receivedAt,
-    })
-    created = result.created
-  } else {
-    // No provider id to deduplicate on; flag the lead without storing a body.
-    await markLeadReplied(originating.leadId)
-    await markEmailReplied(originating.id)
+  return { ok: true, originating, matchedBy, workspaceId }
+}
+
+/**
+ * What attaching this message would do, writing nothing.
+ *
+ * Runs the same resolution and guards as `attachInboundReply` — including
+ * sender and auto-reply checks — so a dry run cannot promise an attach the
+ * real run would refuse.
+ */
+export async function previewInboundReply(input: InboundReplyInput): Promise<PreviewResult> {
+  const guarded = await resolveAndGuard(input)
+  if (!guarded.ok) return guarded.result
+  return {
+    status: 'would-attach',
+    matchedBy: guarded.matchedBy,
+    leadId: guarded.originating.leadId,
+    emailLogId: guarded.originating.id,
+  }
+}
+
+/**
+ * Resolves a reply and, when it matches, records it against that conversation.
+ *
+ * Recording is idempotent on the inbound message id, stops the lead's remaining
+ * cold outreach and notifies the owner once.
+ */
+export async function attachInboundReply(input: {
+  /** Resend's id for the received message; the reply's dedupe key. */
+  emailId: string | null
+  receivedAt: Date
+} & InboundReplyInput): Promise<AttachResult> {
+  const guarded = await resolveAndGuard(input)
+  if (!guarded.ok) return guarded.result
+  const { originating, matchedBy, workspaceId } = guarded
+
+  // With no provider id there is nothing to deduplicate on, so derive a
+  // stable one from the message itself. The same redelivery then hits the
+  // duplicate path (which re-runs the stop) instead of recording twice —
+  // and unlike the old flag-only path, the reply body is stored, the
+  // sequence stops and the owner is notified.
+  const providerMessageId =
+    input.emailId ??
+    `no-id:${crypto
+      .createHash('sha256')
+      .update(
+        [
+          originating.id,
+          input.fromEmail.toLowerCase(),
+          input.subject ?? '',
+          input.receivedAt.toISOString(),
+          input.bodyText,
+        ].join('\n'),
+      )
+      .digest('hex')}`
+
+  const result = await recordProviderReply({
+    workspaceId,
+    brandId: originating.brandId,
+    leadId: originating.leadId,
+    emailLogId: originating.id,
+    providerMessageId,
+    fromEmail: input.fromEmail,
+    subject: input.subject,
+    bodyText: input.bodyText,
+    receivedAt: input.receivedAt,
+  })
+
+  // A refusal here must never be reported as attached: the caller retains
+  // ignored mail for review, while an "attached" answer finalises the
+  // webhook as processed and the reply is lost with a success log.
+  if (!result.created && result.reason !== 'duplicate') {
+    return { status: 'ignored', reason: result.reason }
   }
 
-  return { status: 'attached', matchedBy, leadId: originating.leadId, emailLogId: originating.id, created }
+  return {
+    status: 'attached',
+    matchedBy,
+    leadId: originating.leadId,
+    emailLogId: originating.id,
+    created: result.created,
+  }
 }
