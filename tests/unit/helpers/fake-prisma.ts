@@ -406,6 +406,7 @@ export interface FakePrisma {
   signatureAsset: FakeModel
   activityLog: FakeModel
   workspaceInvite: FakeModel
+  webhookLog: FakeModel
   $transaction: (arg: unknown) => Promise<unknown>
   $queryRaw: (query: TemplateStringsArray, ...values: unknown[]) => Promise<unknown>
 }
@@ -506,6 +507,10 @@ export function createFakePrisma(): FakePrisma {
     workspaceInvite: new FakeModel('workspaceInvite', {
       unique: [['tokenHash']],
       defaults: { role: 'USER', brandIds: [], acceptedAt: null, revokedAt: null },
+    }),
+    webhookLog: new FakeModel('webhookLog', {
+      unique: [['provider', 'eventType', 'emailId']],
+      defaults: { emailId: null, processed: false, processorMs: null, error: null, processedAt: null },
     }),
   } as unknown as FakePrisma
   registry = db as unknown as Record<string, FakeModel>

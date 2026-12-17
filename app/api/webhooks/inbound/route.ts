@@ -182,14 +182,20 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const received = emailId ? await fetchReceivedEmail(emailId) : null
     if (received && !received.ok) {
       console.warn('[webhook/inbound] Could not fetch received email', { emailId, reason: received.reason, status: received.status })
-      // Without the fetched headers/body we cannot resolve the reply, and
-      // the payload itself carries neither. A transient fetch failure
-      // (5xx / 429 / network) must not be finalised as "unmatched": return
-      // 503 so the provider redelivers and the unprocessed log row above
-      // lets that redelivery reprocess instead of reading as a duplicate.
+      // Without the fetched headers/body we cannot resolve the reply from
+      // threading headers, and the payload itself carries neither. A
+      // transient fetch failure (5xx / 429 / network) must not be finalised
+      // as "unmatched": return 503 so the provider redelivers and the
+      // unprocessed log row above lets that redelivery reprocess instead of
+      // reading as a duplicate. Permanent failures (restricted/not-configured
+      // key, not-found) carry no status in some cases, but redelivery cannot
+      // fix them, so they fall through: a reply token in the recipient list
+      // can still attach, and anything else is retained headers-unavailable.
       const status = typeof received.status === 'number' ? received.status : null
+      const transient =
+        received.reason === 'network-error' || status === 429 || (status !== null && status >= 500)
       const hasPayloadFallback = Boolean(data.headers || data.text || data.html)
-      if (!hasPayloadFallback && (status === null || status === 429 || status >= 500)) {
+      if (!hasPayloadFallback && transient) {
         await finaliseLog(logId, false, `received-fetch-failed:${received.reason}`, t0)
         return NextResponse.json({ ok: false, error: 'transient_fetch_failure' }, { status: 503 })
       }

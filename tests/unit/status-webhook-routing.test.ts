@@ -123,13 +123,33 @@ test('Resend status events we do not act on are acknowledged, not errored', asyn
   // A provider that receives a non-2xx retries. Events we simply have no
   // handler for must therefore be accepted and ignored.
   for (const type of [
-    'email.sent', 'email.delivered', 'email.delivery_delayed',
-    'email.clicked', 'email.failed', 'email.suppressed',
+    'email.sent', 'email.delivery_delayed', 'email.failed', 'email.suppressed',
   ]) {
     const res = await call(h, resendReq('?provider=resend', { type, data: { to: ['x@example.invalid'] } }))
     assert.equal(res.status, 200, `${type} should be acknowledged`)
     assert.equal(res.body.skipped, true, `${type} should be skipped`)
   }
+})
+
+test('Resend delivered/clicked events are acted on, not skipped (finding #46)', async () => {
+  const h = setup()
+  // No email_id, so no EmailLog can match — but the event is still handled
+  // as delivered/clicked rather than acknowledged as unhandled.
+  const delivered = await call(h, resendReq('?provider=resend', {
+    type: 'email.delivered', data: { to: ['x@example.invalid'] },
+  }))
+  assert.equal(delivered.status, 200)
+  assert.equal(delivered.body.delivered, true)
+  assert.equal(delivered.body.matched, false)
+  assert.equal(delivered.body.skipped, undefined)
+
+  const clicked = await call(h, resendReq('?provider=resend', {
+    type: 'email.clicked', data: { to: ['x@example.invalid'] },
+  }))
+  assert.equal(clicked.status, 200)
+  assert.equal(clicked.body.clicked, true)
+  assert.equal(clicked.body.matched, false)
+  assert.equal(clicked.body.skipped, undefined)
 })
 
 // ── Brevo ───────────────────────────────────────────────────────────────────
@@ -154,7 +174,9 @@ test('a Brevo event with a wrong or absent secret is rejected with 401', async (
 
 test('Brevo events we do not act on are acknowledged, not errored', async () => {
   const h = setup()
-  for (const event of ['delivered', 'request', 'click', 'unsubscribed', 'deferred']) {
+  // 'delivered' and 'click' are acted on since finding #46, so they are not
+  // in this list; they are covered by the Resend delivered/clicked test above.
+  for (const event of ['request', 'unsubscribed', 'deferred']) {
     const res = await call(h, brevoReq('?provider=brevo', { event, email: 'x@example.invalid' }))
     assert.equal(res.status, 200, `${event} should be acknowledged`)
   }

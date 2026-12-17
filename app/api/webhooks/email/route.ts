@@ -320,7 +320,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     provider === 'brevo' ? parseBrevoPayload(payload) : parseResendPayload(payload)
 
   if (!parsed) {
-    // Event type we don't handle (e.g. email.delivered) — acknowledge silently
+    // Event type we don't handle (e.g. email.sent) — acknowledge silently
     return NextResponse.json({ ok: true, skipped: true })
   }
 
