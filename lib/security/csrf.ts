@@ -23,6 +23,12 @@ export function validateCsrfToken(request: NextRequest): boolean {
   const headerToken = request.headers.get(CSRF_HEADER)
 
   if (!cookieToken || !headerToken) return false
+  // Tokens we issue are 32 random bytes as hex; anything else was not issued
+  // by generateCsrfToken and is refused before comparison. (Binding the token
+  // to the session needs the session id plumbed into this check and its
+  // caller in withAuth — left for its own change, finding 56. The cookie is
+  // SameSite=strict, which is what currently carries the CSRF defence.)
+  if (!/^[0-9a-f]{64}$/.test(cookieToken) || !/^[0-9a-f]{64}$/.test(headerToken)) return false
   if (cookieToken.length !== headerToken.length) return false
 
   try {

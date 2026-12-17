@@ -4,7 +4,11 @@ import { withActor, serviceError } from '@/lib/server/route'
 import { resolveTargetOwner } from '@/lib/server/authz'
 import { requireBrandAccess } from '@/lib/server/brandAccess'
 import { createPreview } from '@/lib/server/leadImport'
-import { MAX_WORKBOOK_BYTES, MAX_WORKBOOK_LABEL } from '@/lib/workflow/constants'
+import {
+  MAX_IMPORT_REQUEST_BYTES,
+  MAX_WORKBOOK_BYTES,
+  MAX_WORKBOOK_LABEL,
+} from '@/lib/workflow/constants'
 import type { ColumnMapping } from '@/lib/xlsx/buildRows'
 
 /**
@@ -17,6 +21,14 @@ import type { ColumnMapping } from '@/lib/xlsx/buildRows'
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
   return withActor(async (req, actor) => {
+    // Refuse an oversized body before formData() loads it into memory. The
+    // per-file check below still applies (and is the only check for a
+    // chunked body that declares no Content-Length).
+    const contentLength = Number(req.headers.get('content-length'))
+    if (Number.isFinite(contentLength) && contentLength > MAX_IMPORT_REQUEST_BYTES) {
+      return errorResponse(`That file is larger than the ${MAX_WORKBOOK_LABEL} limit.`, 413)
+    }
+
     const form = await req.formData().catch(() => null)
     if (!form) return errorResponse('Upload the file as multipart/form-data.')
 

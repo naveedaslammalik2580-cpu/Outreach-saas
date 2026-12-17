@@ -18,7 +18,11 @@
  */
 import readXlsxFile from 'read-excel-file/browser'
 import {
+  MAX_IMPORT_CELL_CHARS,
+  MAX_IMPORT_COLUMNS,
   MAX_IMPORT_ROWS,
+  MAX_IMPORT_SHEET_ROWS,
+  MAX_IMPORT_SHEETS,
   MAX_WORKBOOK_BYTES,
   MAX_WORKBOOK_LABEL,
   REJECTED_EXTENSIONS,
@@ -127,14 +131,14 @@ export async function parseWorkbook(file: File): Promise<ParsedWorksheet[]> {
 
   // Structural pass first: it enforces the archive limits, so a bomb is
   // refused before the value parser is handed the file at all.
+  // Fail closed: a workbook the structural reader cannot make sense of is
+  // refused, not handed to the value parser without archive limits or
+  // formula detection (finding 53).
   let formulaMap: Map<string, Set<string>>
   try {
     formulaMap = (await readWorkbookFormulas(file)).byWorksheet
   } catch (error) {
-    if (error instanceof ZipLimitError) throw toWorkbookError(error)
-    // A file the structural reader cannot make sense of may still be a valid
-    // workbook shape it does not recognise; let the value parser decide.
-    formulaMap = new Map()
+    throw toWorkbookError(error)
   }
 
   let sheets: Array<{ sheet: string; data: unknown[][] }>
@@ -147,10 +151,41 @@ export async function parseWorkbook(file: File): Promise<ParsedWorksheet[]> {
     throw toWorkbookError(error)
   }
 
+  if (sheets.length > MAX_IMPORT_SHEETS) {
+    throw new WorkbookError(
+      `That workbook has ${sheets.length} worksheets, over the ${MAX_IMPORT_SHEETS}-sheet limit. Remove the extra sheets and upload it again.`,
+    )
+  }
+
   const parsed: ParsedWorksheet[] = []
 
   for (const sheet of sheets) {
-    const grid = (sheet.data ?? []).map((row) => row.map((cell) => cellToText(cell)))
+    const rawRows = sheet.data ?? []
+    if (rawRows.length > MAX_IMPORT_SHEET_ROWS) {
+      throw new WorkbookError(
+        `“${sheet.sheet}” has ${rawRows.length} rows, over the ${MAX_IMPORT_SHEET_ROWS}-row scan limit. Split it into smaller workbooks.`,
+      )
+    }
+    const grid = rawRows.map((row) => {
+      const texts = row.map((cell) => cellToText(cell))
+      // Count columns up to the last non-empty cell: a styled-but-empty
+      // trailing range must not false-reject an otherwise small workbook.
+      let width = texts.length
+      while (width > 0 && texts[width - 1] === '') width -= 1
+      if (width > MAX_IMPORT_COLUMNS) {
+        throw new WorkbookError(
+          `“${sheet.sheet}” has a row with ${width} columns, over the ${MAX_IMPORT_COLUMNS}-column limit. Remove the extra columns and upload it again.`,
+        )
+      }
+      for (const text of texts) {
+        if (text.length > MAX_IMPORT_CELL_CHARS) {
+          throw new WorkbookError(
+            `“${sheet.sheet}” contains a cell longer than ${MAX_IMPORT_CELL_CHARS} characters. Shorten it and upload the workbook again.`,
+          )
+        }
+      }
+      return texts
+    })
 
     // Keep worksheet coordinates while dropping blank rows.
     const indexed = grid

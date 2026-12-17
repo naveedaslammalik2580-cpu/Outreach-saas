@@ -11,13 +11,13 @@ export default function TermsPage() {
         </div>
 
         <h1 className="text-3xl font-bold mb-2">Terms of Service</h1>
-        <p className="text-sm text-muted mb-10">Last updated: May 2026</p>
+        <p className="text-sm text-muted mb-10">Last updated: December 2026</p>
 
         <div className="space-y-8 text-sm leading-relaxed text-ink">
 
           <section>
             <h2 className="text-base font-bold text-ink mb-3">1. Acceptance of Terms</h2>
-            <p>By accessing or using Outreach (“the Service”), you agree to be bound by these Terms of Service. If you do not agree to these terms, you may not use the Service. These terms apply to all users, including free and paid subscribers.</p>
+            <p>By accessing or using Outreach (“the Service”), you agree to be bound by these Terms of Service. If you do not agree to these terms, you may not use the Service. These terms apply to all users of the Service.</p>
           </section>
 
           <section>
@@ -33,6 +33,7 @@ export default function TermsPage() {
               <li>Notify us immediately of any unauthorized access to your account.</li>
               <li>Be responsible for all activity that occurs under your account.</li>
               <li>Not share your login credentials with unauthorized third parties.</li>
+              <li>Workspace admins may invite members by email; invite links expire after 7 days and can be used once.</li>
             </ul>
           </section>
 
@@ -48,22 +49,22 @@ export default function TermsPage() {
               <li>Impersonate another person, organization, or entity.</li>
               <li>Attempt to gain unauthorized access to the Service or other users’ data.</li>
             </ul>
-            <p className="mt-2">Violation of this policy may result in immediate account suspension without refund.</p>
+            <p className="mt-2">Violation of this policy may result in immediate account suspension.</p>
           </section>
 
           <section>
-            <h2 className="text-base font-bold text-ink mb-3">5. Payment Terms</h2>
-            <p>Paid plans are billed in advance on a monthly or annual basis. All payments are processed securely via Stripe. Prices are subject to change with 30 days’ notice. You are responsible for all applicable taxes. Upgrades take effect immediately; downgrades take effect at the next billing cycle.</p>
+            <h2 className="text-base font-bold text-ink mb-3">5. Plans and Payment</h2>
+            <p>The Service does not currently charge for use and has no paid subscription, billing, or in-app cancellation. Any plan label shown in the Service is informational only and does not create a payment obligation. If paid plans are introduced, these Terms will be updated before any charge is made.</p>
           </section>
 
           <section>
-            <h2 className="text-base font-bold text-ink mb-3">6. Cancellation Policy</h2>
-            <p>You may cancel your subscription at any time from your account settings. Upon cancellation, you retain access to the Service until the end of your current billing period. We do not provide refunds for unused time on a current billing period except where required by law.</p>
+            <h2 className="text-base font-bold text-ink mb-3">6. Ending Use</h2>
+            <p>You may stop using the Service at any time. Workspace admins can remove members, subject to the history safeguards in the Service. There is no self-service workspace deletion yet; contact us to request removal of workspace data.</p>
           </section>
 
           <section>
             <h2 className="text-base font-bold text-ink mb-3">7. Limitation of Liability</h2>
-            <p>To the maximum extent permitted by law, Outreach shall not be liable for any indirect, incidental, special, consequential, or punitive damages arising from your use of the Service, including but not limited to loss of data, revenue, or business opportunities. Our total liability to you for any claim shall not exceed the amount you paid us in the 12 months preceding the claim.</p>
+            <p>To the maximum extent permitted by law, Outreach shall not be liable for any indirect, incidental, special, consequential, or punitive damages arising from your use of the Service, including but not limited to loss of data, revenue, or business opportunities.</p>
           </section>
 
           <section>

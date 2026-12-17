@@ -36,7 +36,7 @@ import { EmailSource, SendOutcome } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
 import { sendEmail as dispatchToProvider } from '@/lib/email/sendEmail'
 import type { Provider } from '@/lib/email/sendEmail'
-import { renderTemplate, buildLeadVariables } from '@/lib/email/renderer'
+import { renderTemplate, renderSubjectTemplate, buildLeadVariables } from '@/lib/email/renderer'
 import { normalizeProviderMessageId, generateRfcMessageId } from '@/lib/email/messageId'
 import { generateReplyToken, inboundReplyAddressForToken } from '@/lib/email/replyAddress'
 import { openPixelHtml } from '@/lib/email/openTracking'
@@ -337,7 +337,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     senderName: sender.name?.trim() || sender.email,
     senderEmail: sender.email,
   }
-  const renderedSubject = renderTemplate(input.subject, variables)
+  const renderedSubject = renderSubjectTemplate(input.subject, variables)
   const renderedBody = renderTemplate(input.body, variables)
   // The display name is optional; without one the message goes out from the
   // bare address rather than an empty quoted name.

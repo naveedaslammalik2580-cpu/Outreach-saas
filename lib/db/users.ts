@@ -114,25 +114,51 @@ export async function updateUser(id: string, data: UpdateUserInput) {
  */
 export class UserHasHistoryError extends Error {
   constructor(readonly counts: Record<string, number>) {
-    super('This member still has outreach history. Reassign it before removing them.')
+    const blockers = Object.entries(counts)
+      .filter(([, n]) => n > 0)
+      .map(([k, n]) => `${k}: ${n}`)
+      .join(', ')
+    super(`This member still has outreach history (${blockers}). Reassign it before removing them.`)
     this.name = 'UserHasHistoryError'
   }
 }
 
+/**
+ * #57: every history-bearing relation to User (schema inventory), counted
+ * and deleted in one serializable transaction so history created between
+ * check and delete cannot be cascade-erased. Non-history rows that may
+ * cascade safely: brand memberships, notifications, refresh tokens;
+ * reviewedBy/recordedBy/owner/actingUser are SetNull where noted — owned
+ * and acted email logs are still counted because attribution would be lost.
+ */
+type DeleteTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0]
+
 export async function deleteUser(id: string) {
   try {
-    const [emailLogs, leads, batches, activityLogs, workItems] = await Promise.all([
-      prisma.emailLog.count({ where: { sentById: id } }),
-      prisma.lead.count({ where: { ownerId: id } }),
-      prisma.outreachBatch.count({ where: { ownerId: id } }),
-      prisma.activityLog.count({ where: { userId: id } }),
-      prisma.sendWorkItem.count({ where: { ownerId: id } }),
-    ])
-    const counts = { emailLogs, leads, batches, activityLogs, workItems }
-    if (Object.values(counts).some((n) => n > 0)) {
-      throw new UserHasHistoryError(counts)
-    }
-    return await prisma.user.delete({ where: { id } })
+    return await prisma.$transaction(async (tx: DeleteTx) => {
+      const entries = await Promise.all([
+        ['emailLogs', tx.emailLog.count({ where: { OR: [{ sentById: id }, { ownerId: id }, { actingUserId: id }] } })],
+        ['leads', tx.lead.count({ where: { ownerId: id } })],
+        ['campaigns', tx.campaign.count({ where: { ownerId: id } })],
+        ['templates', tx.emailTemplate.count({ where: { ownerId: id } })],
+        ['senderAccounts', tx.senderAccount.count({ where: { ownerId: id } })],
+        ['mailboxConnections', tx.mailboxConnection.count({ where: { ownerId: id } })],
+        ['followUps', tx.followUp.count({ where: { userId: id } })],
+        ['batches', tx.outreachBatch.count({ where: { OR: [{ ownerId: id }, { createdById: id }] } })],
+        ['approvals', tx.batchApproval.count({ where: { approvedById: id } })],
+        ['activityLogs', tx.activityLog.count({ where: { userId: id } })],
+        ['workItems', tx.sendWorkItem.count({ where: { ownerId: id } })],
+        ['recordedReplies', tx.leadReply.count({ where: { recordedByUserId: id } })],
+        ['senderDayUsage', tx.senderDayUsage.count({ where: { userId: id } })],
+        ['importPreviews', tx.leadImportPreview.count({ where: { createdById: id } })],
+        ['sentInvites', tx.workspaceInvite.count({ where: { invitedById: id } })],
+      ] as const)
+      const counts = Object.fromEntries(entries) as Record<string, number>
+      if (Object.values(counts).some((n) => n > 0)) {
+        throw new UserHasHistoryError(counts)
+      }
+      return tx.user.delete({ where: { id } })
+    }, { isolationLevel: 'Serializable' })
   } catch (error) {
     if (error instanceof UserHasHistoryError) throw error
     console.error('[users:deleteUser]', error)

@@ -1,4 +1,4 @@
-import { renderTemplate as renderString, buildLeadVariables } from './renderer'
+import { renderTemplate as renderString, renderSubjectTemplate, buildLeadVariables } from './renderer'
 
 export interface EmailTemplateInput {
   subject: string
@@ -30,7 +30,7 @@ export function renderEmailTemplate(
 ): RenderedEmail {
   const vars = buildLeadVariables(lead)
   return {
-    subject: renderString(template.subject, vars),
+    subject: renderSubjectTemplate(template.subject, vars),
     body: renderString(template.body, vars),
   }
 }

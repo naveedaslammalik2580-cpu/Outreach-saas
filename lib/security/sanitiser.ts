@@ -16,8 +16,21 @@ export function sanitiseString(value: string): string {
   return value.trim().replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
 }
 
+/**
+ * Single-line header value: CR/LF and every other control character become
+ * a space, so a value can never terminate its header and inject another
+ * (finding 54). Use for subjects, display names and addresses — anything
+ * that lands in a mail header. Multi-line fields keep using sanitiseString.
+ */
+export function sanitiseHeaderValue(value: string): string {
+  return value
+    .replace(/[\x00-\x1F\x7F]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 export function sanitiseEmail(value: string): string {
-  return sanitiseString(value).toLowerCase()
+  return sanitiseHeaderValue(value).toLowerCase()
 }
 
 export function sanitiseUrl(value: string): string {

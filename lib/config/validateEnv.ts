@@ -15,23 +15,75 @@ export function validateEnv(): void {
   //   DATABASE_URL       → Prisma refuses to connect
   //   JWT_*_SECRET       → lib/auth/jwt.ts throws at module init (here for the aggregated message)
   //   NEXT_PUBLIC_APP_URL → all email links silently embed http://localhost:3000
-  //   RESEND_API_KEY      → transactional.ts (verify/reset/welcome) exclusively uses Resend
-  //   RESEND_FROM_EMAIL   → silently sends from Resend sandbox (onboarding@resend.dev)
-  //   RESEND_WEBHOOK_SECRET → webhook handler rejects every Resend event in prod without it
-  //   BREVO_API_KEY       → brevo.ts throws at send time; missing key silently drops campaigns
   //   INBOUND_REPLY_ADDRESS → Reply-To silently omitted; inbound reply tracking broken
+  //
+  // Provider keys are conditional (finding 56): a Gmail-only deployment does
+  // not need Brevo, and Resend is needed only while account email is enabled.
+  //   RESEND_*  → transactional.ts (verify/reset/welcome) exclusively uses
+  //               Resend; required unless TRANSACTIONAL_EMAIL_ENABLED=false
+  //               is set explicitly, which is the operator saying account
+  //               email is deliberately off.
+  //   BREVO_API_KEY → campaign fallback provider; required unless the Gmail
+  //               mailbox trio below is fully configured.
+  const transactionalEnabled = process.env.TRANSACTIONAL_EMAIL_ENABLED !== 'false'
+  const gmailVars = ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'ENCRYPTION_KEY']
+  const gmailConfigured = gmailVars.every((v) => process.env[v]?.trim())
+
   const required = [
     'DATABASE_URL',
     'JWT_ACCESS_SECRET',
     'JWT_REFRESH_SECRET',
     'NEXT_PUBLIC_APP_URL',
-    'RESEND_API_KEY',
-    'RESEND_FROM_EMAIL',
-    'RESEND_WEBHOOK_SECRET',
-    'BREVO_API_KEY',
+    ...(transactionalEnabled
+      ? ['RESEND_API_KEY', 'RESEND_FROM_EMAIL', 'RESEND_WEBHOOK_SECRET']
+      : []),
+    ...(gmailConfigured ? [] : ['BREVO_API_KEY']),
   ]
 
-  const missing: string[] = required.filter((v) => !process.env[v])
+  const missing: string[] = required.filter((v) => !process.env[v]?.trim())
+
+  // Account email must be an explicit decision in production, not a default:
+  // unset used to mean "send" with no operator ever choosing it (finding 56).
+  // Set TRANSACTIONAL_EMAIL_ENABLED=true to send, or =false to suppress.
+  if (prod && process.env.TRANSACTIONAL_EMAIL_ENABLED === undefined) {
+    missing.push(
+      'TRANSACTIONAL_EMAIL_ENABLED (set explicitly: true to send account email, false to suppress it)',
+    )
+  }
+
+  // JWT secrets: present is not enough. A short or shared secret makes every
+  // token forgeable, and identical access/refresh secrets collapse the two
+  // token types into one. Names only, never values, in the message.
+  const accessSecret = process.env.JWT_ACCESS_SECRET ?? ''
+  const refreshSecret = process.env.JWT_REFRESH_SECRET ?? ''
+  if (accessSecret && accessSecret.length < 32) {
+    missing.push('JWT_ACCESS_SECRET (must be at least 32 characters)')
+  }
+  if (refreshSecret && refreshSecret.length < 32) {
+    missing.push('JWT_REFRESH_SECRET (must be at least 32 characters)')
+  }
+  if (accessSecret && accessSecret === refreshSecret) {
+    missing.push('JWT_ACCESS_SECRET and JWT_REFRESH_SECRET (must be different values)')
+  }
+
+  // The app URL ends up in every email link. It must parse, and in production
+  // it must be a public https URL — a localhost or http value silently puts
+  // broken/insecure links into reset and unsubscribe mail.
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim()
+  if (appUrl) {
+    let parsed: URL | null = null
+    try {
+      parsed = new URL(appUrl)
+    } catch {
+      missing.push('NEXT_PUBLIC_APP_URL (must be a valid URL)')
+    }
+    if (parsed && prod) {
+      const local = ['localhost', '127.0.0.1', '::1'].includes(parsed.hostname)
+      if (parsed.protocol !== 'https:' || local) {
+        missing.push('NEXT_PUBLIC_APP_URL (must be a public https URL in production)')
+      }
+    }
+  }
 
   // The reply address is required, but either name satisfies it: a deployment
   // still carrying the old `INBOUND_EMAIL_ADDRESS` must keep booting rather than
@@ -41,26 +93,18 @@ export function validateEnv(): void {
     missing.push(`${REPLY_ADDRESS_VAR} (or the legacy ${LEGACY_REPLY_ADDRESS_VAR})`)
   }
 
-  // ENCRYPTION_KEY is deliberately NOT in the list above.
-  //
-  // `lib/security/encryption.ts` implements AES-256-GCM and reads the key, but
-  // the Phase 8 audit found no code path that calls `encrypt`, `decrypt` or
-  // `isEncrypted`. Requiring the variable was therefore blocking production
-  // startup for a capability nothing currently uses.
-  //
-  // The module is kept — it is a correct primitive, and encrypting stored
-  // sender credentials is a plausible near-term need — so the key is still
-  // validated when present, and this becomes a hard requirement the moment
-  // anything imports the module. To wire it up, move it into `required`.
-  const encryptionKey = process.env.ENCRYPTION_KEY
-  if (encryptionKey && encryptionKey.length !== 64) {
+  // ENCRYPTION_KEY encrypts stored Gmail refresh tokens (AES-256-GCM in
+  // lib/security/encryption.ts). It is required as part of the Gmail trio
+  // below, not unconditionally: with Gmail unconfigured nothing is encrypted.
+  // When present it must actually be 32 bytes of hex, not merely 64 chars.
+  const encryptionKey = process.env.ENCRYPTION_KEY?.trim()
+  if (encryptionKey && !/^[0-9a-fA-F]{64}$/.test(encryptionKey)) {
     missing.push('ENCRYPTION_KEY (set, but must be a 64-character hex string — 32 bytes)')
   }
 
   // Gmail mailbox connect is optional-until-enabled: with none of these set
   // the feature fails closed and Brevo/Resend sending is unchanged. A partial
   // set is a misconfiguration worth naming at startup.
-  const gmailVars = ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'ENCRYPTION_KEY']
   const gmailSet = gmailVars.filter((v) => process.env[v]?.trim())
   if (gmailSet.length > 0 && gmailSet.length < gmailVars.length) {
     missing.push(
@@ -79,11 +123,19 @@ export function validateEnv(): void {
   // the address that owns the Resend account: every password reset and
   // verification mail to anyone else is accepted by us and dropped by Resend.
   if (process.env.RESEND_FROM_EMAIL?.trim().toLowerCase().endsWith('@resend.dev')) {
-    console.warn(
-      '[validateEnv] RESEND_FROM_EMAIL is a resend.dev sandbox address. Resend delivers ' +
-        'from it only to the Resend account owner, so password reset, verification and ' +
-        'welcome email will not reach anyone else. Use an address on a verified domain.',
-    )
+    const sandboxMsg =
+      'RESEND_FROM_EMAIL is a resend.dev sandbox address. Resend delivers ' +
+      'from it only to the Resend account owner, so password reset, verification and ' +
+      'welcome email will not reach anyone else. Use an address on a verified domain, ' +
+      'or set TRANSACTIONAL_EMAIL_ENABLED=false if account email is deliberately off.'
+    // In production with account email enabled this is a silent lockout for
+    // every user but the account owner: refuse to start (finding 56).
+    // Elsewhere it stays a warning so local testing keeps working.
+    if (prod && transactionalEnabled) {
+      missing.push(sandboxMsg)
+    } else {
+      console.warn(`[validateEnv] ${sandboxMsg}`)
+    }
   }
 
   // TRUSTED_PROXY decides whether forwarding headers may name the client IP

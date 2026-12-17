@@ -17,16 +17,17 @@
  */
 import {
   CSV_EXTENSION,
+  MAX_IMPORT_CELL_CHARS,
+  MAX_IMPORT_COLUMNS,
   MAX_IMPORT_ROWS,
   MAX_WORKBOOK_BYTES,
   MAX_WORKBOOK_LABEL,
 } from '@/lib/workflow/constants'
 import { WorkbookError, type ParsedWorksheet } from './parseWorkbook'
 
-/** Longest single cell we accept; guards against a pathological file. */
-const MAX_CELL_LENGTH = 10_000
-/** Most columns we accept; lead files need a handful. */
-const MAX_COLUMNS = 100
+// Same structural caps as the XLSX path (#53), from shared constants.
+const MAX_CELL_LENGTH = MAX_IMPORT_CELL_CHARS
+const MAX_COLUMNS = MAX_IMPORT_COLUMNS
 
 function assertAcceptableCsv(file: File): void {
   if (!file.name.toLowerCase().endsWith(CSV_EXTENSION)) {

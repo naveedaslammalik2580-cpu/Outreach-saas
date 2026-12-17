@@ -36,7 +36,11 @@ export function isEmailDeliveryEnabled(): boolean {
  *
  * It still has a kill switch, but an opt-out one: set
  * `TRANSACTIONAL_EMAIL_ENABLED=false` to suppress account email deliberately.
- * Anything else — including unset — sends.
+ * Anything else — including unset — sends at runtime, so a missing variable
+ * can never silently lock users out; instead `validateEnv` refuses to start
+ * in production until the operator sets the variable explicitly to `true`
+ * or `false` (finding 56). The decision is required, the failure mode is not
+ * a silent one.
  */
 export function isTransactionalEmailEnabled(): boolean {
   return process.env['TRANSACTIONAL_EMAIL_ENABLED'] !== 'false'

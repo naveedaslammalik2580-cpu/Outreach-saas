@@ -11,7 +11,7 @@ export default function PrivacyPage() {
         </div>
 
         <h1 className="text-3xl font-bold mb-2">Privacy Policy</h1>
-        <p className="text-sm text-muted mb-10">Last updated: May 2026</p>
+        <p className="text-sm text-muted mb-10">Last updated: December 2026</p>
 
         <div className="space-y-8 text-sm leading-relaxed text-ink">
 
@@ -22,7 +22,7 @@ export default function PrivacyPage() {
               <li><strong className="text-ink">Account data:</strong> name, email address, password (stored as a bcrypt hash), workspace name, and role.</li>
               <li><strong className="text-ink">Lead data:</strong> contact information you upload, including names, email addresses, company, phone numbers, and notes.</li>
               <li><strong className="text-ink">Email activity:</strong> sent emails, open events, click events, reply events, and bounce notifications received from your email provider.</li>
-              <li><strong className="text-ink">SMTP credentials:</strong> sender account credentials you provide, stored encrypted using AES-256-GCM.</li>
+              <li><strong className="text-ink">Mailbox connection:</strong> if you connect Gmail, the Google refresh token that lets Outreach send from your mailbox, stored encrypted using AES-256-GCM. We request send-only access and do not read your inbox. There is no SMTP credential flow.</li>
               <li><strong className="text-ink">Usage data:</strong> activity logs, session tokens, and IP addresses for security and rate-limiting purposes.</li>
             </ul>
           </section>
@@ -46,14 +46,14 @@ export default function PrivacyPage() {
             <p className="mb-2">You are responsible for ensuring that you have the legal right to contact everyone in your lead lists. Outreach provides built-in unsubscribe handling:</p>
             <ul className="list-disc pl-5 space-y-1">
               <li>Any lead who unsubscribes is immediately blocked from receiving future emails through Outreach.</li>
-              <li>Unsubscribe status is permanent and workspace-scoped.</li>
+              <li>Unsubscribe suppression is workspace-scoped: the address is blocked across that workspace and pending sequences to it are stopped.</li>
               <li>You must honour unsubscribe requests from your recipients in compliance with CAN-SPAM and GDPR.</li>
             </ul>
           </section>
 
           <section>
             <h2 className="text-base font-bold text-ink mb-3">4. Data Retention</h2>
-            <p>We retain your data for as long as your account is active. Upon account deletion, we will delete your personal data, workspace data, and lead data within 30 days, except where retention is required by law. Email activity logs may be retained in anonymized form for security and fraud prevention purposes.</p>
+            <p>We retain your data for as long as your workspace is active. There is currently no self-service account deletion or data export in the Service; to request deletion or a copy of your data, contact us at the address below and we will handle the request manually, except where retention is required by law.</p>
           </section>
 
           <section>
@@ -67,12 +67,12 @@ export default function PrivacyPage() {
               <li><strong className="text-ink">Restriction:</strong> Ask us to limit how we process your data.</li>
               <li><strong className="text-ink">Objection:</strong> Object to processing of your data for certain purposes.</li>
             </ul>
-            <p className="mt-2">To exercise any of these rights, contact us at the address below.</p>
+            <p className="mt-2">These rights are handled manually on request — there is no self-service export or deletion feature yet. To exercise any of these rights, contact us at the address below.</p>
           </section>
 
           <section>
             <h2 className="text-base font-bold text-ink mb-3">6. Security</h2>
-            <p>We take reasonable technical and organizational measures to protect your data, including TLS encryption in transit, AES-256-GCM encryption for sensitive credentials at rest, bcrypt password hashing, and httpOnly cookie-based session management. No system is perfectly secure; we will notify you of any breach that affects your data as required by applicable law.</p>
+            <p>We take reasonable technical and organizational measures to protect your data, including TLS encryption in transit, AES-256-GCM encryption for Gmail refresh tokens at rest, bcrypt password hashing, and httpOnly cookie-based session management. No system is perfectly secure; we will notify you of any breach that affects your data as required by applicable law.</p>
           </section>
 
           <section>

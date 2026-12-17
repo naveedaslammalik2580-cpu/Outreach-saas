@@ -28,14 +28,16 @@ export interface GmailSendOptions extends ProviderSendOptions {
 }
 
 function encodeHeader(value: string): string {
-  // RFC 2047 encoded-word for non-ASCII subjects/names; plain ASCII passes.
-  return /^[\x20-\x7e]*$/.test(value)
-    ? value
-    : `=?UTF-8?B?${Buffer.from(value, 'utf8').toString('base64')}?=`
+  // Strip CR/LF and controls first, then RFC 2047 encoded-word for
+  // non-ASCII subjects/names; plain ASCII passes (finding 54).
+  const clean = value.replace(/[\u0000-\u001f\u007f]+/g, ' ')
+  return /^[\x20-\x7e]*$/.test(clean)
+    ? clean
+    : `=?UTF-8?B?${Buffer.from(clean, 'utf8').toString('base64')}?=`
 }
 
 function headerLine(name: string, value: string): string {
-  return `${name}: ${value.replace(/[\r\n]+/g, ' ')}`
+  return `${name}: ${value.replace(/[\u0000-\u001f\u007f]+/g, ' ')}`
 }
 
 /** Builds the RFC 822 message Gmail's API takes as base64url `raw`. */

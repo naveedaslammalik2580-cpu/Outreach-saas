@@ -26,11 +26,14 @@ export interface ZipLimits {
   maxRatio: number
 }
 
+// Sized for a 5 MB upload holding at most 500 import rows: a genuine
+// workbook's XML parts are far below these caps, while a zip bomb is stopped
+// at a fraction of the previous 64 MB / 128 MB expansion budget (finding 53).
 export const DEFAULT_ZIP_LIMITS: ZipLimits = {
-  maxEntries: 512,
-  maxEntryBytes: 64 * 1024 * 1024,
-  maxTotalBytes: 128 * 1024 * 1024,
-  maxRatio: 200,
+  maxEntries: 128,
+  maxEntryBytes: 16 * 1024 * 1024,
+  maxTotalBytes: 32 * 1024 * 1024,
+  maxRatio: 100,
 }
 
 export class ZipError extends Error {

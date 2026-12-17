@@ -42,6 +42,23 @@ export const MAX_WORKBOOK_LABEL = '5 MB'
 export const MAX_IMPORT_ROWS = 500
 
 /**
+ * Multipart request cap for the import preview route: the file limit plus a
+ * small allowance for form fields and multipart boundaries. Checked against
+ * Content-Length before the body is parsed, so an oversized upload is refused
+ * without first being loaded into memory (finding 53). A chunked body with no
+ * Content-Length still falls through to the per-file check after parsing;
+ * a platform-level body limit remains the backstop for that case.
+ */
+export const MAX_IMPORT_REQUEST_BYTES = MAX_WORKBOOK_BYTES + 64 * 1024
+
+/** Structural caps for a parsed workbook, comparable across .xlsx and .csv. */
+export const MAX_IMPORT_SHEETS = 20
+export const MAX_IMPORT_COLUMNS = 64
+export const MAX_IMPORT_CELL_CHARS = 5000
+/** Rows scanned per sheet before the 500-row import limit is applied. */
+export const MAX_IMPORT_SHEET_ROWS = 5000
+
+/**
  * Warmup ramp: the most sends one sender account may make in a workspace
  * day while it is still warming up, whatever its configured `dailyLimit`
  * says. A WARM sender is governed by `dailyLimit` alone.

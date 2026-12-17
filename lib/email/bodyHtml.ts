@@ -53,6 +53,9 @@ function attributeValue(tag: string, name: string): string | null {
 function safeUrl(value: string | null, schemes: string[]): string | null {
   const trimmed = value?.trim()
   if (!trimmed) return null
+  // Whitespace/control characters inside a URL are how scheme checks get
+  // smuggled past parsers (e.g. "java\tscript:"); a real link has none.
+  if (/[\s\u0000-\u001f\u007f]/.test(trimmed)) return null
   try {
     const url = new URL(trimmed)
     return schemes.includes(url.protocol) && !url.username && !url.password ? trimmed : null
