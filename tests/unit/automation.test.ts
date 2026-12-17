@@ -197,10 +197,10 @@ async function seedAutomationFixture(h: Harness) {
     data: { id: 'bs-o-1', batchId: 'bat-owner', stepNumber: 1, subject: 'Initial', body: 'Body', delayDays: 0 },
   })
   await h.prisma.batchRecipient.create({
-    data: { id: 'br-o-1', batchId: 'bat-owner', leadId: 'lead1', workspaceId: 'ws1' },
+    data: { id: 'br-o-1', batchId: 'bat-owner', leadId: 'lead1', brandId: 'brand1', leadEmail: 'lea.dee@example.com', leadName: 'Lea Dee', leadCompany: 'Acme' },
   })
   await h.prisma.batchRecipientStep.create({
-    data: { id: 'brs-o-1', recipientId: 'br-o-1', stepNumber: 1, state: 'PENDING' },
+    data: { id: 'brs-o-1', recipientId: 'br-o-1', brandId: 'brand1', stepNumber: 1, state: 'PENDING' },
   })
 
   // Running SCHEDULED batch for admin1 (bat-admin) with lead-admin-1
@@ -225,10 +225,10 @@ async function seedAutomationFixture(h: Harness) {
     data: { id: 'bs-a-1', batchId: 'bat-admin', stepNumber: 1, subject: 'Seq 1', body: 'Body 1', delayDays: 0 },
   })
   await h.prisma.batchRecipient.create({
-    data: { id: 'br-a-1', batchId: 'bat-admin', leadId: 'lead-admin-1', workspaceId: 'ws1' },
+    data: { id: 'br-a-1', batchId: 'bat-admin', leadId: 'lead-admin-1', brandId: 'brand1', leadEmail: 'admin.one@example.com', leadName: 'Admin One', leadCompany: 'Admin Co' },
   })
   await h.prisma.batchRecipientStep.create({
-    data: { id: 'brs-a-1', recipientId: 'br-a-1', stepNumber: 1, state: 'PENDING' },
+    data: { id: 'brs-a-1', recipientId: 'br-a-1', brandId: 'brand1', stepNumber: 1, state: 'PENDING' },
   })
 
   // Second workspace ws2 for cross-workspace isolation
@@ -844,15 +844,19 @@ test('recording an external reply notifies without duplicating', async () => {
 })
 
 test('metrics separate emails sent from unique leads contacted', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  await approvedBatchWithSteps(h)
+  // Pin the clock only after approval: approval stamps the first step due at
+  // the batch's scheduledAt (real now − 60s), so a clock frozen before a slow
+  // seed/approve can sit before that due time and nothing sends at all.
   const restore = setClockForTesting(new Date())
   try {
-    const h = createHarness()
-    await seedAutomationFixture(h)
-    await approvedBatchWithSteps(h)
-
     const sendDue = h.load<typeof import('@/app/api/batches/[id]/send-due/route')>('app/api/batches/[id]/send-due/route.js')
     const perfRoute = h.load<typeof import('@/app/api/performance/route')>('app/api/performance/route.js')
-    await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
+    const sent = await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
+    assert.equal(sent.status, 200)
+    assert.ok(sent.payload.data.sent > 0, 'step one went out, so the metrics below have something to count')
 
     const rows = (await callJson(perfRoute.GET, 'GET', '/api/performance')).payload.data.rows as Array<{
       userId: string

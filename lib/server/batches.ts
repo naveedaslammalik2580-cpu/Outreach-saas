@@ -397,7 +397,7 @@ export async function approvalBlocker(
         { leadId: { in: batch.recipients.map((r) => r.leadId) } },
         {
           leadEmail: {
-            in: batch.recipients.map((r) => r.leadEmail.trim().toLowerCase()),
+            in: batch.recipients.map((r) => (r.leadEmail ?? '').trim().toLowerCase()).filter(Boolean),
             mode: 'insensitive',
           },
         },

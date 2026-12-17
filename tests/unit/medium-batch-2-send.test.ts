@@ -400,13 +400,19 @@ async function seedCampaign(h: Harness, dailyLimit: number, leadIds: string[]) {
     replied: 0, bounced: 0, approvedAt: new Date(), approvedById: 'owner1',
     approvedSnapshot: '',
   }
-  campaign.approvedSnapshot = approval.campaignSnapshot(campaign)
   await h.prisma.campaign.create({ data: campaign })
   for (const leadId of leadIds) {
     await h.prisma.campaignLead.create({
       data: { id: `cl-${leadId}`, campaignId: 'camp1', leadId, brandId: 'brand1', status: 'PENDING' },
     })
   }
+  // Dispatch checks the v2 snapshot (recipients + sender identity + provider),
+  // so stamp it the same way approval does, after enrolment exists.
+  campaign.approvedSnapshot = await approval.campaignSnapshotFor(h.prisma as never, campaign)
+  await h.prisma.campaign.update({
+    where: { id: 'camp1' },
+    data: { approvedSnapshot: campaign.approvedSnapshot },
+  })
 }
 
 async function seedLead(h: Harness, id: string) {

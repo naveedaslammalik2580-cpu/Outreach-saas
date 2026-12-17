@@ -246,8 +246,16 @@ async function makeBatch(
   })
   for (const lid of leadIds) {
     const rid = `br-${id}-${lid}`
-    await h.prisma.batchRecipient.create({ data: { id: rid, batchId: id, leadId: lid, workspaceId: 'ws1' } })
-    await h.prisma.batchRecipientStep.create({ data: { id: `brs-${rid}-1`, recipientId: rid, stepNumber: 1, state: 'PENDING' } })
+    const lead = h.prisma.lead.rows.find((l) => l['id'] === lid)
+    await h.prisma.batchRecipient.create({
+      data: {
+        id: rid, batchId: id, leadId: lid, brandId: 'brand1',
+        leadEmail: String(lead?.['email'] ?? `${lid}@example.com`),
+        leadName: `${lead?.['firstName'] ?? ''} ${lead?.['lastName'] ?? ''}`.trim(),
+        leadCompany: String(lead?.['company'] ?? ''),
+      },
+    })
+    await h.prisma.batchRecipientStep.create({ data: { id: `brs-${rid}-1`, recipientId: rid, brandId: 'brand1', stepNumber: 1, state: 'PENDING' } })
   }
   return id
 }
@@ -892,9 +900,10 @@ test('performance figures reconcile with the underlying rows', async () => {
 })
 
 const PERFORMANCE_FIELDS = [
-  'activeBatches', 'activeCampaigns', 'bounced', 'delivered', 'email', 'emailsAccepted', 'emailsAttempted',
-  'failed', 'leadsOwned', 'leadsReplied', 'manualReplyRecords', 'name', 'opened', 'pendingFollowUps',
-  'replyMessages', 'replyRate', 'role', 'uniqueLeadsContacted', 'userId',
+  'activeBatches', 'activeCampaigns', 'bounced', 'brevoSent', 'clicked', 'delivered', 'email',
+  'emailsAccepted', 'emailsAttempted', 'failed', 'gmailSent', 'leadsOwned', 'leadsReplied',
+  'mailboxStatus', 'manualReplyRecords', 'name', 'opened', 'pendingFollowUps', 'replyMessages',
+  'replyRate', 'resendSent', 'role', 'uniqueLeadsContacted', 'userId',
 ]
 
 test('the performance API returns the documented fields', async () => {
