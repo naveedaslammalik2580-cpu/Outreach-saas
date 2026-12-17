@@ -4,6 +4,8 @@ import { prisma } from '@/lib/db/client'
 import { successResponse, errorResponse } from '@/lib/api/response'
 import { validateAvatarDataUrl } from '@/lib/server/avatar'
 
+export const dynamic = 'force-dynamic'
+
 /**
  * The signed-in user's own profile photo.
  *

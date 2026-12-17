@@ -7,6 +7,8 @@ import { getSequenceById, updateSequence, deleteSequence } from '@/lib/db'
 import { successResponse, errorResponse, notFoundResponse } from '@/lib/api/response'
 import { updateSequenceSchema } from '@/lib/api/validation'
 
+export const dynamic = 'force-dynamic'
+
 export async function GET(
   request: NextRequest,
   { params }: { params: { id: string } },

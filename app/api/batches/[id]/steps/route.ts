@@ -5,6 +5,8 @@ import { requireBrandRecordAccess } from '@/lib/server/brandAccess'
 import { loadBatch, replaceSteps, type StepInput } from '@/lib/server/batches'
 import { serializeBatch } from '@/lib/server/batchSerializer'
 
+export const dynamic = 'force-dynamic'
+
 export async function GET(
   request: NextRequest,
   { params }: { params: { id: string } },

@@ -14,6 +14,8 @@ import {
   scopedBrandIds,
 } from '@/lib/server/brandAccess'
 
+export const dynamic = 'force-dynamic'
+
 // M-07: valid stage values for query-param validation
 const VALID_STAGES = new Set<string>(Object.values(Stage))
 

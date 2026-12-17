@@ -5,6 +5,8 @@ import { withActor } from '@/lib/server/route'
 import { listAssignedSenders } from '@/lib/server/senderPolicy'
 import { resolveBrandContext, scopedBrandIds } from '@/lib/server/brandAccess'
 
+export const dynamic = 'force-dynamic'
+
 /** Sender accounts assigned to one member. Members may only ask about themselves. */
 export async function GET(
   request: NextRequest,

@@ -5,6 +5,8 @@ import { successResponse, forbiddenResponse } from '@/lib/api/response'
 import { withActor } from '@/lib/server/route'
 import { resolveBrandContext, scopedBrandIds } from '@/lib/server/brandAccess'
 
+export const dynamic = 'force-dynamic'
+
 /**
  * Automated sequence steps — the emails a batch will send.
  *

@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/client'
 
+export const dynamic = 'force-dynamic'
+
 // M-08: Health check endpoint for Azure load-balancer probes and uptime monitors.
 // Returns 200 when the DB is reachable, 503 otherwise.
 // No auth required — load balancers probe this without credentials.

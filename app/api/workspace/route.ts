@@ -6,6 +6,8 @@ import { successResponse, errorResponse, notFoundResponse } from '@/lib/api/resp
 import { updateWorkspaceSchema } from '@/lib/api/validation'
 import { resolveActor, requireAdmin } from '@/lib/server/authz'
 
+export const dynamic = 'force-dynamic'
+
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {

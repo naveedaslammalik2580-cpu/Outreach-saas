@@ -20,6 +20,8 @@ import { prisma } from '@/lib/db/client'
 import { sanitiseString } from '@/lib/security/sanitiser'
 import { z } from 'zod'
 
+export const dynamic = 'force-dynamic'
+
 const httpUrl = z
   .string()
   .trim()

@@ -4,6 +4,8 @@ import { consumeRateLimit } from '@/lib/security/rate-limiter'
 import { applySecurityHeaders } from '@/lib/security/headers'
 import { getClientIp } from '@/lib/api/request'
 
+export const dynamic = 'force-dynamic'
+
 /**
  * What the accept page shows before the invitee sets a password: the invited
  * address, workspace and role. Possession of the token is the credential, so

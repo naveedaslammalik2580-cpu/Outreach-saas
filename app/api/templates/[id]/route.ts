@@ -8,6 +8,8 @@ import { successResponse, errorResponse, notFoundResponse } from '@/lib/api/resp
 import { updateTemplateSchema } from '@/lib/api/validation'
 import { TemplateSignatureError } from '@/lib/server/templateSignature'
 
+export const dynamic = 'force-dynamic'
+
 export async function GET(
   request: NextRequest,
   { params }: { params: { id: string } },

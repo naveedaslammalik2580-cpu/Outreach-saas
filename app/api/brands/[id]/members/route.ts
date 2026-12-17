@@ -20,6 +20,8 @@ import { prisma } from '@/lib/db/client'
 import { successResponse, errorResponse, notFoundResponse } from '@/lib/api/response'
 import { z } from 'zod'
 
+export const dynamic = 'force-dynamic'
+
 const membershipSchema = z.object({ userId: z.string().min(1) })
 
 export async function GET(

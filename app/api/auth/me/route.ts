@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth, type AuthContext } from '@/lib/auth/withAuth'
 
+export const dynamic = 'force-dynamic'
+
 /**
  * The current user's profile.
  *

@@ -25,6 +25,8 @@ import { sanitiseString } from '@/lib/security/sanitiser'
 import { BrandStatus } from '@prisma/client'
 import { z } from 'zod'
 
+export const dynamic = 'force-dynamic'
+
 const httpUrl = z
   .string()
   .trim()

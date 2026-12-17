@@ -10,6 +10,8 @@ import {
 } from '@/lib/api/response'
 import { Role } from '@/lib/db/types'
 
+export const dynamic = 'force-dynamic'
+
 /**
  * The member list. Adding a member is no longer done here: the admin used to
  * set the new member's password directly, which meant the admin knew every

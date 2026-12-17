@@ -4,6 +4,8 @@ import { successResponse, forbiddenResponse } from '@/lib/api/response'
 import { withActor } from '@/lib/server/route'
 import { performanceForWorkspace } from '@/lib/server/performance'
 
+export const dynamic = 'force-dynamic'
+
 /**
  * Team performance.
  *

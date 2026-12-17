@@ -7,6 +7,8 @@ import { getUserMetrics, getAdminMetrics } from '@/lib/db'
 import { successResponse, errorResponse } from '@/lib/api/response'
 import { isDatabaseUnavailable } from '@/lib/db/availability'
 
+export const dynamic = 'force-dynamic'
+
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {

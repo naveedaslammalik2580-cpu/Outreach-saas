@@ -6,6 +6,8 @@ import { resolveActor, resolveTargetOwner } from '@/lib/server/authz'
 import { resolveBrandContext, scopedBrandIds } from '@/lib/server/brandAccess'
 import { successResponse, errorResponse } from '@/lib/api/response'
 
+export const dynamic = 'force-dynamic'
+
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {

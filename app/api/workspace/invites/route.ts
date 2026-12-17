@@ -14,6 +14,8 @@ import { successResponse, errorResponse, forbiddenResponse } from '@/lib/api/res
 import { z } from 'zod'
 import { Role } from '@/lib/db/types'
 
+export const dynamic = 'force-dynamic'
+
 const inviteSchema = z.object({
   email: z.string().email(),
   role: z.nativeEnum(Role).optional().default(Role.USER),

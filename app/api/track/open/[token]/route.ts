@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { recordEmailOpen } from '@/lib/db/emails'
 import { TRANSPARENT_GIF, verifyOpenTrackingToken } from '@/lib/email/openTracking'
 
+export const dynamic = 'force-dynamic'
+
 /**
  * The open-tracking pixel.
  *

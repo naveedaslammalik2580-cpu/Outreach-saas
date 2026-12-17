@@ -14,6 +14,8 @@ import {
   loadOwnedSender,
 } from '@/lib/email/mailbox/gmail'
 
+export const dynamic = 'force-dynamic'
+
 /** Starts Gmail connect for one sender account. Owner only — see loadOwnedSender. */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {

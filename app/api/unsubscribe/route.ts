@@ -3,6 +3,8 @@ import { prisma } from '@/lib/db/client'
 import { unsubscribeLead } from '@/lib/db/leads'
 import { appBaseUrl } from '@/lib/config/appUrl'
 
+export const dynamic = 'force-dynamic'
+
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const { searchParams } = new URL(request.url)
   const token = searchParams.get('token')

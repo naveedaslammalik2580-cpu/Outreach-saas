@@ -7,6 +7,8 @@ import { successResponse, errorResponse, forbiddenResponse } from '@/lib/api/res
 import { JOB_SCHEDULE } from '@/lib/jobs/schedule'
 import type { SequenceWorkerLastRun } from '@/lib/jobs/types'
 
+export const dynamic = 'force-dynamic'
+
 const globalForCron = globalThis as unknown as {
   cronRegistered: boolean
   sequenceWorkerLastRun?: SequenceWorkerLastRun

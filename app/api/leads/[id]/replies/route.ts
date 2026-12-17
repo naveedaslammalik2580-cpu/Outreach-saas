@@ -6,6 +6,8 @@ import { prisma } from '@/lib/db/client'
 import { getLeadReplies } from '@/lib/db/leadReplies'
 import { successResponse, notFoundResponse, errorResponse } from '@/lib/api/response'
 
+export const dynamic = 'force-dynamic'
+
 export async function GET(
   request: NextRequest,
   { params }: { params: { id: string } },

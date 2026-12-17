@@ -10,6 +10,8 @@ import { DuplicateLeadError } from '@/lib/db/leads'
 import { successResponse, errorResponse, notFoundResponse, forbiddenResponse } from '@/lib/api/response'
 import { updateLeadSchema } from '@/lib/api/validation'
 
+export const dynamic = 'force-dynamic'
+
 export async function GET(
   request: NextRequest,
   { params }: { params: { id: string } },

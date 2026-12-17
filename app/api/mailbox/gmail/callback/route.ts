@@ -18,6 +18,8 @@ import {
   verifyOAuthState,
 } from '@/lib/email/mailbox/gmail'
 
+export const dynamic = 'force-dynamic'
+
 /** Every outcome clears the one-time OAuth cookie — success or refusal. */
 function back(status: string): NextResponse {
   const response = NextResponse.redirect(

@@ -6,6 +6,8 @@ import { requireWorkspaceAdmin } from '@/lib/server/brandAccess'
 import { listUnmatchedReplies } from '@/lib/server/unmatchedReplies'
 import { successResponse, errorResponse } from '@/lib/api/response'
 
+export const dynamic = 'force-dynamic'
+
 /**
  * Inbound mail that could not be attached to a conversation, for review.
  *

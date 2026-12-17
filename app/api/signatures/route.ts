@@ -3,6 +3,8 @@ import { withActor } from '@/lib/server/route'
 import { listSignatures, saveSignature } from '@/lib/server/signatures'
 import { readSignatureUpload, SignatureInputError } from '@/lib/server/signatureUpload'
 
+export const dynamic = 'force-dynamic'
+
 export const GET = withActor(async (request, actor) => successResponse(await listSignatures(actor, request.url)))
 
 export const POST = withActor(async (request, actor) => {

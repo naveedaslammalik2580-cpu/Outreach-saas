@@ -5,6 +5,8 @@ import { requireBrandRecordAccess } from '@/lib/server/brandAccess'
 import { loadBatch } from '@/lib/server/batches'
 import { serializeRecipient } from '@/lib/server/batchSerializer'
 
+export const dynamic = 'force-dynamic'
+
 /** Recipients and their per-step progress. */
 export async function GET(
   request: NextRequest,

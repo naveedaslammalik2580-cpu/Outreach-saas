@@ -7,6 +7,8 @@ import { forbiddenResponse, errorResponse, successResponse } from '@/lib/api/res
 import { getSecurityHeaders } from '@/lib/security/headers'
 import { MAX_RETRY_ATTEMPTS } from '@/lib/retry/constants'
 
+export const dynamic = 'force-dynamic'
+
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {

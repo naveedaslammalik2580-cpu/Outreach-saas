@@ -6,6 +6,8 @@ import { activityFeed } from '@/lib/server/activityFeed'
 import { resolveActor } from '@/lib/server/authz'
 import { resolveBrandContext, scopedBrandIds } from '@/lib/server/brandAccess'
 
+export const dynamic = 'force-dynamic'
+
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {

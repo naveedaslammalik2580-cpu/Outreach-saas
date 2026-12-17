@@ -4,6 +4,8 @@ import { successResponse } from '@/lib/api/response'
 import { withActor } from '@/lib/server/route'
 import { listNotifications } from '@/lib/server/notifications'
 
+export const dynamic = 'force-dynamic'
+
 /**
  * The caller's own notifications.
  *

@@ -7,6 +7,8 @@ import { getSequencesPage, createSequence, prisma } from '@/lib/db'
 import { successResponse, errorResponse, notFoundResponse } from '@/lib/api/response'
 import { createSequenceSchema } from '@/lib/api/validation'
 
+export const dynamic = 'force-dynamic'
+
 const DEFAULT_LIMIT = 20
 
 export async function GET(request: NextRequest): Promise<NextResponse> {

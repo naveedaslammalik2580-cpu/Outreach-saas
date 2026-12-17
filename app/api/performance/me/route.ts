@@ -5,6 +5,8 @@ import { withActor } from '@/lib/server/route'
 import { myPerformance } from '@/lib/server/performance'
 import type { MyPerformance } from '@/lib/workflow/types'
 
+export const dynamic = 'force-dynamic'
+
 const EMPTY: MyPerformance = {
   emailsSent: 0, opened: 0, openRate: 0, clicked: 0, clickRate: 0, replied: 0, replyRate: 0,
   followUpsSent: 0, bounced: 0, bounceRate: 0,

@@ -5,6 +5,8 @@ import { prisma } from '@/lib/db/client'
 import { successResponse, forbiddenResponse } from '@/lib/api/response'
 import { withActor } from '@/lib/server/route'
 
+export const dynamic = 'force-dynamic'
+
 /**
  * Sends whose provider outcome was never resolved.
  *

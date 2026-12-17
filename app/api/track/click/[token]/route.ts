@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { recordEmailClick } from '@/lib/db/emails'
 import { verifyClickTrackingToken } from '@/lib/email/clickTracking'
 
+export const dynamic = 'force-dynamic'
+
 /**
  * The click-tracking redirect.
  *

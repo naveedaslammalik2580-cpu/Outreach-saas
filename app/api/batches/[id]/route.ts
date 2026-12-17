@@ -8,6 +8,8 @@ import { serializeBatch } from '@/lib/server/batchSerializer'
 import { prisma } from '@/lib/db/client'
 import { BatchState } from '@prisma/client'
 
+export const dynamic = 'force-dynamic'
+
 export async function GET(
   request: NextRequest,
   { params }: { params: { id: string } },

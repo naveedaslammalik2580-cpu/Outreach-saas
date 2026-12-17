@@ -12,6 +12,8 @@ import {
 import { createBatch } from '@/lib/server/batches'
 import { createSerializeContext, serializeBatch } from '@/lib/server/batchSerializer'
 
+export const dynamic = 'force-dynamic'
+
 /** Batches the caller may see: their own, or the whole workspace for an admin. */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return withActor(async (req, actor) => {

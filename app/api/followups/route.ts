@@ -9,6 +9,8 @@ import { resolveActor } from '@/lib/server/authz'
 import { canAccessBrandRecord, listAccessibleBrandIds, resolveBrandContext, scopedBrandIds } from '@/lib/server/brandAccess'
 import { notFoundResponse } from '@/lib/api/response'
 
+export const dynamic = 'force-dynamic'
+
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
