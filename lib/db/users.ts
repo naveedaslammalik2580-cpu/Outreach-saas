@@ -136,7 +136,7 @@ type DeleteTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0]
 export async function deleteUser(id: string) {
   try {
     return await prisma.$transaction(async (tx: DeleteTx) => {
-      const entries = await Promise.all([
+      const countQueries = [
         ['emailLogs', tx.emailLog.count({ where: { OR: [{ sentById: id }, { ownerId: id }, { actingUserId: id }] } })],
         ['leads', tx.lead.count({ where: { ownerId: id } })],
         ['campaigns', tx.campaign.count({ where: { ownerId: id } })],
@@ -152,7 +152,12 @@ export async function deleteUser(id: string) {
         ['senderDayUsage', tx.senderDayUsage.count({ where: { userId: id } })],
         ['importPreviews', tx.leadImportPreview.count({ where: { createdById: id } })],
         ['sentInvites', tx.workspaceInvite.count({ where: { invitedById: id } })],
-      ] as const)
+      ] as const
+      // Promise.all over [key, query] tuples would leave the inner count
+      // queries unawaited; resolve each count before building the record.
+      const entries = await Promise.all(
+        countQueries.map(async ([key, query]) => [key, await query] as const),
+      )
       const counts: Record<string, number> = Object.fromEntries(entries)
       if (Object.values(counts).some((n) => n > 0)) {
         throw new UserHasHistoryError(counts)
