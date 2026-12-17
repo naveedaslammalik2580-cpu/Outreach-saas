@@ -198,7 +198,7 @@ anywhere, and never commit it.**
 | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Transactional auth email. |
 | `BREVO_API_KEY` | Primary outreach provider. |
 | `RESEND_WEBHOOK_SECRET`, `BREVO_WEBHOOK_SECRET`, `RESEND_INBOUND_WEBHOOK_SECRET` | Webhook signature verification. |
-| `INBOUND_EMAIL_ADDRESS` | Reply-To for inbound reply routing. |
+| `INBOUND_REPLY_ADDRESS` | Reply-To for inbound reply routing. Legacy `INBOUND_EMAIL_ADDRESS` still works as a fallback. |
 | `NEXT_PUBLIC_APP_URL` | Public URL used in email links and the Gmail OAuth redirect. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Gmail mailbox OAuth (Google Cloud project with Gmail API enabled). Blank = Gmail connect feature off; Brevo/Resend sending is unchanged. |
 | `GOOGLE_REDIRECT_URI` | Optional override. Defaults to `<NEXT_PUBLIC_APP_URL>/api/mailbox/gmail/callback` — that exact URI must be registered on the Google OAuth client. |
