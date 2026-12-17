@@ -17,7 +17,9 @@ import { createHarness, type Harness } from './helpers/service-harness'
 import { AVATAR_MAX_BYTES, validateAvatarDataUrl } from '@/lib/server/avatar'
 
 const ROOT = path.resolve(__dirname, '..', '..', '..')
-const read = (...p: string[]) => fs.readFileSync(path.join(ROOT, ...p), 'utf8')
+// Normalize CRLF/CR to LF: on Windows checkouts source files carry \r\n, and
+// multi-line regexes over source must not depend on that (see 5788b48).
+const read = (...p: string[]) => fs.readFileSync(path.join(ROOT, ...p), 'utf8').replace(/\r\n?/g, '\n')
 const exists = (...p: string[]) => fs.existsSync(path.join(ROOT, ...p))
 
 // ── 1. typography ───────────────────────────────────────────────────────────
