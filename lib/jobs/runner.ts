@@ -67,8 +67,22 @@ export async function runJob(
   // A job that outlives its lock TTL would be started again by another
   // instance while still running. Renew while alive; if renewal fails the
   // lock was lost and the other instance owns the job now.
+  let lockLost = false
   const renewTimer = setInterval(() => {
     void renewJobLock(lock, lockTtlMs)
+      .then((held) => {
+        // #40: renewal existed but its failure was ignored — a job could
+        // run on believing it held a lock another instance had taken.
+        // Surface it loudly; the job body cannot be safely aborted
+        // mid-send, so downstream idempotency remains the guard.
+        if (!held && !lockLost) {
+          lockLost = true
+          console.error(
+            `[job:${name}] Lock lost during run — another instance may start this job concurrently`,
+          )
+        }
+      })
+      .catch((err) => console.error(`[job:${name}] Lock renewal failed`, err))
   }, Math.max(10_000, Math.floor(lockTtlMs / 3)))
   renewTimer.unref?.()
 
@@ -77,7 +91,7 @@ export async function runJob(
     const finishedAt = new Date()
     const durationMs = finishedAt.getTime() - startedAt.getTime()
 
-    console.log(`[job:${name}] Completed in ${durationMs}ms`, JSON.stringify(data))
+    console.log(`[job:${name}] Completed in ${durationMs}ms${lockLost ? ' (LOCK WAS LOST MID-RUN)' : ''}`, JSON.stringify(data))
 
     return {
       jobName: name,

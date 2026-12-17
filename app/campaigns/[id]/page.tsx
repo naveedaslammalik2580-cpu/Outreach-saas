@@ -141,7 +141,6 @@ export default function CampaignDetailPage() {
                 ['Subject', campaign.subject],
                 ['From', <span key="from" className="text-accent font-mono text-xs">{campaign.fromEmail}</span>],
                 ['Daily Limit', campaign.dailyLimit ?? '—'],
-                ['Follow-up Days', campaign.followUpDays ?? '—'],
                 ['Created', format(new Date(campaign.createdAt), 'MMM d, yyyy')],
               ].map(([label, val]) => (
                 <div key={String(label)}>
@@ -273,10 +272,6 @@ export default function CampaignDetailPage() {
             <div>
               <dt className="text-xs text-muted uppercase tracking-wider">Daily limit</dt>
               <dd className="text-ink">{campaign.dailyLimit ?? '—'} per day</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted uppercase tracking-wider">Follow-up delay</dt>
-              <dd className="text-ink">{campaign.followUpDays ?? '—'} days</dd>
             </div>
           </dl>
 

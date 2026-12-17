@@ -8,7 +8,7 @@ import {
 } from '@/lib/db/retries'
 import { createDeadLetter } from '@/lib/db/deadLetters'
 import { retryIdempotencyKey, sendEmail } from '@/lib/email/sender'
-import { SendOutcome } from '@prisma/client'
+import { EmailSource, SendOutcome } from '@prisma/client'
 import { shouldRetry, getNextRetryDate } from './backoff'
 
 export type ScheduleRetriesResult = {
@@ -33,14 +33,28 @@ export async function scheduleFailedEmailRetries(): Promise<ScheduleRetriesResul
     maxAttemptsReached: 0,
   }
 
+  // #32/#33: this engine is only for standalone/manual failures. Sequence
+  // work retries through its SendWorkItem (the one retry authority for
+  // batches); campaign sends are re-run by the campaign dispatcher. Picking
+  // those up here sent outside approval/reply-stop/batch state. UNCERTAIN
+  // outcomes are excluded: they may have been delivered.
   const failedLogs = await prisma.emailLog.findMany({
-    where: { status: 'FAILED', campaignId: null },
+    where: {
+      status: 'FAILED',
+      outcome: SendOutcome.FAILED,
+      campaignId: null,
+      batchId: null,
+      source: { notIn: [EmailSource.SEQUENCE_INITIAL, EmailSource.SEQUENCE_FOLLOWUP, EmailSource.CAMPAIGN] },
+    },
     select: { id: true },
   })
 
   for (const log of failedLogs) {
     const existingRetries = await getRetriesByEmailLogForWorker(log.id)
 
+    // A retry that already succeeded closes the original failure; without
+    // this the FAILED original was rescheduled and resent again.
+    if (existingRetries.some((r) => r.success)) continue
     const hasPending = existingRetries.some((r) => r.triedAt === null && !r.success)
     if (hasPending) {
       result.alreadyScheduled++
@@ -118,6 +132,18 @@ export async function executePendingRetries(): Promise<ExecuteRetriesResult> {
         continue
       }
 
+      // #32: defence in depth for retries scheduled before the filter above
+      // existed — never resend batch/campaign work from this engine.
+      if (originalLog.batchId || originalLog.campaignId) {
+        try {
+          await markRetryFailed(retry.id, 'Batch/campaign sends retry through their own pipeline, not the standalone retry engine')
+        } catch (markErr) {
+          console.error(`[retry:engine] markRetryFailed threw for retry ${retry.id}:`, markErr)
+        }
+        result.failed++
+        continue
+      }
+
       if (!originalLog.senderAccountId) {
         try {
           await markRetryFailed(retry.id, 'No sender account on original log')
@@ -145,10 +171,9 @@ export async function executePendingRetries(): Promise<ExecuteRetriesResult> {
 
       if (sendResult.success) {
         await markRetrySuccess(retry.id)
-        await prisma.emailLog.update({
-          where: { id: originalLog.id },
-          data: { status: 'SENT' },
-        })
+        // The original log stays FAILED — it is the record of that attempt;
+        // the successful retry has its own log. (Flipping it to SENT both
+        // falsified history and hid it from the scheduler by accident.)
         result.succeeded++
       } else if (sendResult.uncertain) {
         // Newly uncertain: do not reschedule, do not fall back to the other
@@ -169,6 +194,24 @@ export async function executePendingRetries(): Promise<ExecuteRetriesResult> {
           console.error(`[retry:engine] markRetryFailed threw for retry ${retry.id}:`, markErr)
         }
         result.failed++
+
+        // #33: permanent refusals (suppressed, unsubscribed, invalid lead,
+        // access denied…) will fail identically forever — dead-letter now
+        // instead of churning through every backoff attempt.
+        const PERMANENT_REASONS = new Set([
+          'LEAD_NOT_FOUND', 'LEAD_WRONG_BRAND', 'BRAND_ACCESS_DENIED',
+          'WORKSPACE_NOT_FOUND', 'SENDER_NOT_FOUND', 'SENDER_NOT_ASSIGNED',
+          'SENDER_INACTIVE', 'LEAD_UNSUBSCRIBED', 'LEAD_SUPPRESSED',
+          'EMAIL_SUPPRESSED', 'INVALID_EMAIL', 'LEAD_REPLIED',
+        ])
+        if (sendResult.reason && PERMANENT_REASONS.has(sendResult.reason)) {
+          await createDeadLetter({
+            emailLogId: originalLog.id,
+            lastError: `${sendResult.reason}: ${errorMsg}`,
+            attempts: retry.attemptNumber,
+          })
+          continue
+        }
 
         const nextAttempt = retry.attemptNumber + 1
         if (shouldRetry(nextAttempt)) {

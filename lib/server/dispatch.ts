@@ -54,7 +54,7 @@ import { principalBrandAccessWithin } from './brandAccess'
 import { resolveSignatureForSend } from './signatureResolution'
 import { renderSignatureHtml, renderSignatureText, type SignatureForRender } from '@/lib/email/signatureRenderer'
 import { simplifyEmailHtml, htmlToPlainText } from '@/lib/email/bodyHtml'
-import { evaluateCampaignApproval } from './campaignApproval'
+import { campaignSnapshotFor, evaluateCampaignApproval } from './campaignApproval'
 import {
   commitDispatchCapacity,
   effectiveSenderDailyLimit,
@@ -134,7 +134,8 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       const campaign = await tx.campaign.findFirst({ where: {
         id: input.campaignId, workspaceId: input.workspaceId, brandId: input.brandId, ownerId: input.ownerId,
       } })
-      if (!campaign || campaign.status !== 'ACTIVE' || !evaluateCampaignApproval(campaign).approved ||
+      if (!campaign || campaign.status !== 'ACTIVE' ||
+          !evaluateCampaignApproval(campaign, await campaignSnapshotFor(tx, campaign)).approved ||
           campaign.senderAccountId !== input.senderAccountId || campaign.subject !== input.subject || campaign.body !== input.body) return false
       campaignDailyLimit = campaign.dailyLimit
       if (!await tx.campaignLead.findFirst({ where: { campaignId: campaign.id, leadId: input.leadId, brandId: input.brandId } })) return false

@@ -644,9 +644,20 @@ export async function changeSender(
       // Keep the mirror in step with the pointer, or the composite key would
       // reject the write.
       senderBrandId: batch.brandId,
-      ...(batch.state === BatchState.PAUSED_SENDER_CHANGE_REQUIRED
-        ? { state: BatchState.SCHEDULED, pausedReason: null }
-        : {}),
+      // #35: the sender is part of the approved snapshot, so changing it on
+      // an approved batch requires explicit re-approval. Do NOT flip a
+      // threshold-paused batch straight to SCHEDULED (the old behaviour):
+      // enqueue/worker then refused on snapshot mismatch and the resume
+      // silently dead-ended. Park it paused with a clear reason; approving
+      // again (approveBatch) stamps the new sender and re-queues work.
+      ...(batch.approvedSnapshot && batch.senderAccountId !== senderAccountId
+        ? {
+            state: BatchState.PAUSED_SENDER_CHANGE_REQUIRED,
+            pausedReason: 'SENDER_CHANGED_REAPPROVAL_REQUIRED',
+          }
+        : batch.state === BatchState.PAUSED_SENDER_CHANGE_REQUIRED
+          ? { state: BatchState.SCHEDULED, pausedReason: null }
+          : {}),
     },
   })
 
@@ -665,7 +676,9 @@ export async function changeSender(
     type: 'SENDER_CHANGED',
     severity: 'SUCCESS',
     title: 'Sender changed',
-    message: `“${batch.name}” will now send from ${check.sender?.name ?? 'the selected sender'}.`,
+    message: batch.approvedSnapshot && batch.senderAccountId !== senderAccountId
+      ? `“${batch.name}” sender changed to ${check.sender?.name ?? 'the selected sender'}. Approve the batch again before it resumes sending.`
+      : `“${batch.name}” will now send from ${check.sender?.name ?? 'the selected sender'}.`,
     href: `/batches/${batch.id}`,
     dedupeKey: `sender-changed:${batch.id}:${senderAccountId}:${Date.now()}`,
   })
@@ -699,7 +712,19 @@ export async function enqueueDueWork(batch: BatchWithRelations, at = new Date())
 
       // Never run ahead of an unresolved earlier step.
       const previous = i > 0 ? ordered[i - 1] : null
-      if (previous && previous.state !== RecipientStepState.SENT) break
+      if (previous && previous.state !== RecipientStepState.SENT) {
+        // #34: a terminal earlier step (FAILED/SKIPPED) can never become
+        // SENT, so this and later PENDING steps are skipped rather than
+        // leaving the batch permanently incomplete.
+        if (previous.state === RecipientStepState.FAILED || previous.state === RecipientStepState.SKIPPED) {
+          await prisma.batchRecipientStep.updateMany({
+            where: { recipientId: recipient.id, stepNumber: { gte: step.stepNumber }, state: RecipientStepState.PENDING },
+            data: { state: RecipientStepState.SKIPPED, stopReason: 'PREVIOUS_STEP_FAILED' },
+          })
+          await settleBatchCompletion(batch.id)
+        }
+        break
+      }
       if (!step.dueAt || step.dueAt.getTime() > at.getTime()) break
 
       const content = stepContent.get(step.stepNumber)
@@ -832,6 +857,16 @@ export async function stopSequencesForLead(
     data: { done: true, completedAt: new Date() },
   })
 
+  // #37: stop campaign enrolments too — a replied/unsubscribed lead must not
+  // receive a campaign send just because sequences were stopped. Done before
+  // the no-recipients early return: a lead can be in a campaign only.
+  await prisma.campaignLead.updateMany({
+    where: { leadId, status: 'PENDING', campaign: { workspaceId } },
+    data: {
+      status: /UNSUBSCRIB|SUPPRESS|COMPLAIN/i.test(reason) ? 'UNSUBSCRIBED' : 'FAILED',
+    },
+  })
+
   const recipients = await prisma.batchRecipient.findMany({
     where: { leadId, batch: { workspaceId } },
     select: { id: true, batchId: true },
@@ -844,9 +879,14 @@ export async function stopSequencesForLead(
       where: { recipientId: { in: ids }, state: RecipientStepState.PENDING },
       data: { state: RecipientStepState.SKIPPED, stopReason: reason },
     }),
+    // #37: CLAIMED work is cancelled as well as PENDING. The worker's
+    // conditional finish (claimedBy + CLAIMED) then matches zero rows, and
+    // its pre-send fence/reply re-check stops a send that has not happened
+    // yet. A provider call already in flight cannot be recalled — that
+    // residual race is inherent and unchanged.
     prisma.sendWorkItem.updateMany({
-      where: { leadId, state: WorkItemState.PENDING },
-      data: { state: WorkItemState.CANCELLED, lastError: reason },
+      where: { leadId, state: { in: [WorkItemState.PENDING, WorkItemState.CLAIMED] } },
+      data: { state: WorkItemState.CANCELLED, lastError: reason, claimedBy: null, leaseExpiresAt: null },
     }),
     prisma.batchRecipient.updateMany({ where: { id: { in: ids } }, data: { stopReason: reason } }),
   ])

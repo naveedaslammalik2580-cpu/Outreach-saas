@@ -28,7 +28,7 @@ export interface CampaignApprovalState {
  * The campaign name is excluded on purpose — renaming it does not change the
  * message, so it should not force a fresh review.
  */
-export function campaignSnapshot(campaign: {
+export interface CampaignSnapshotInput {
   subject: string
   body: string
   senderAccountId: string | null
@@ -37,25 +37,65 @@ export function campaignSnapshot(campaign: {
   dailyLimit?: number
   followUpDays?: number
   fromEmail?: string
-}): string {
+  /** #38: sorted enrolled lead ids — the recipient set the approver saw. */
+  recipientLeadIds?: string[]
+  /** #38: resolved sender identity (name + email), not just its id. */
+  senderIdentity?: string | null
+  /** #38: workspace sending provider at approval time. */
+  emailProvider?: string | null
+}
+
+export function campaignSnapshot(campaign: CampaignSnapshotInput): string {
+  // v2 binds recipients, sender identity and provider. Existing v1 approvals
+  // will not match and require one re-approval — deliberate and fail-closed.
   return createHash('sha256')
-    .update(JSON.stringify([campaign.brandId ?? null, campaign.subject, campaign.body, campaign.senderAccountId, campaign.templateId ?? null, campaign.dailyLimit ?? null, campaign.followUpDays ?? null, campaign.fromEmail ?? null]))
+    .update(JSON.stringify([
+      'v2',
+      campaign.brandId ?? null, campaign.subject, campaign.body, campaign.senderAccountId,
+      campaign.templateId ?? null, campaign.dailyLimit ?? null, campaign.followUpDays ?? null,
+      campaign.fromEmail ?? null,
+      [...(campaign.recipientLeadIds ?? [])].sort(),
+      campaign.senderIdentity ?? null,
+      campaign.emailProvider ?? null,
+    ]))
     .digest('hex')
 }
 
+/** Loads the extra approval inputs and stamps the snapshot. Shared by approve + dispatch checks. */
+type SnapshotReader = {
+  campaignLead: { findMany(args: unknown): Promise<Array<{ leadId: string }>> }
+  senderAccount: { findUnique(args: unknown): Promise<{ name: string; email: string } | null> }
+  workspace: { findUnique(args: unknown): Promise<{ emailProvider: string | null } | null> }
+}
+
+export async function campaignSnapshotFor(
+  tx: SnapshotReader,
+  campaign: CampaignSnapshotInput & { id: string; workspaceId: string },
+): Promise<string> {
+  const [leads, sender, workspace] = await Promise.all([
+    tx.campaignLead.findMany({ where: { campaignId: campaign.id }, select: { leadId: true } }),
+    campaign.senderAccountId
+      ? tx.senderAccount.findUnique({ where: { id: campaign.senderAccountId }, select: { name: true, email: true } })
+      : Promise.resolve(null),
+    tx.workspace.findUnique({ where: { id: campaign.workspaceId }, select: { emailProvider: true } }),
+  ])
+  return campaignSnapshot({
+    ...campaign,
+    recipientLeadIds: leads.map((l) => l.leadId),
+    senderIdentity: sender ? `${sender.name} <${sender.email}>` : null,
+    emailProvider: workspace?.emailProvider ?? null,
+  })
+}
+
 /** Whether a campaign may dispatch right now. */
-export function evaluateCampaignApproval(campaign: {
-  subject: string
-  body: string
-  senderAccountId: string | null
-  brandId?: string
-  templateId?: string | null
-  dailyLimit?: number
-  followUpDays?: number
-  fromEmail?: string
-  approvedAt: Date | null
-  approvedSnapshot: string | null
-}): CampaignApprovalState {
+export function evaluateCampaignApproval(
+  campaign: CampaignSnapshotInput & {
+    approvedAt: Date | null
+    approvedSnapshot: string | null
+  },
+  /** Precomputed v2 snapshot (see campaignSnapshotFor) when recipients/provider must be bound. */
+  currentSnapshot?: string,
+): CampaignApprovalState {
   if (!campaign.approvedAt || !campaign.approvedSnapshot) {
     return {
       approved: false,
@@ -63,7 +103,7 @@ export function evaluateCampaignApproval(campaign: {
         'This campaign has not been approved. Review its content and approve it before sending.',
     }
   }
-  if (campaignSnapshot(campaign) !== campaign.approvedSnapshot) {
+  if ((currentSnapshot ?? campaignSnapshot(campaign)) !== campaign.approvedSnapshot) {
     return {
       approved: false,
       needsReapproval: true,
@@ -106,7 +146,8 @@ export async function approveCampaign(input: {
       return { ok: false, status: 404, error: 'Template not found' }
     }
     await tx.campaign.update({ where: { id: campaign.id }, data: {
-      approvedAt: new Date(), approvedById: input.approvedById, approvedSnapshot: campaignSnapshot(campaign),
+      approvedAt: new Date(), approvedById: input.approvedById,
+      approvedSnapshot: await campaignSnapshotFor(tx, campaign),
     } })
     return { ok: true }
   })

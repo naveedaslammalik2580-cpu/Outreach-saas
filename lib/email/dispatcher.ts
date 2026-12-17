@@ -2,7 +2,7 @@ import { prisma } from '@/lib/db/client'
 import { EmailSource } from '@prisma/client'
 import { campaignIdempotencyKey, sendEmail } from './sender'
 import type { SendEmailResult } from './sender'
-import { evaluateCampaignApproval } from '@/lib/server/campaignApproval'
+import { campaignSnapshotFor, evaluateCampaignApproval } from '@/lib/server/campaignApproval'
 
 export type DispatchResult = {
   campaignId: string
@@ -51,7 +51,7 @@ export async function dispatchCampaign(
   // Being ACTIVE is not consent to send. A campaign that nobody approved — or
   // that was edited after approval — is blocked here rather than quietly
   // dispatched, and it is never auto-approved to unblock it.
-  const approval = evaluateCampaignApproval(campaign)
+  const approval = evaluateCampaignApproval(campaign, await campaignSnapshotFor(prisma, campaign))
   if (!approval.approved) {
     return {
       campaignId,
@@ -102,10 +102,21 @@ export async function dispatchCampaign(
         return
       }
 
+      // #37: a lead who replied is never campaign-mailed, even if the
+      // enrolment was not stopped when the reply landed.
+      if (lead.repliedAt) {
+        result.skipped++
+        await prisma.campaignLead.updateMany({
+          where: { id: cl.id, status: 'PENDING' },
+          data: { status: 'FAILED' },
+        })
+        return
+      }
+
       if (lead.unsubscribed) {
         result.skipped++
-        await prisma.campaignLead.update({
-          where: { id: cl.id },
+        await prisma.campaignLead.updateMany({
+          where: { id: cl.id, status: 'PENDING' },
           data: { status: 'UNSUBSCRIBED' },
         })
         return
@@ -146,17 +157,20 @@ export async function dispatchCampaign(
       }
 
       if (sendResult.success) {
-        result.sent++
-        await prisma.campaignLead.update({
-          where: { id: cl.id },
+        // #39: conditional transition — a replay/crash-recovery run that
+        // finds this lead already SENT does not count it again.
+        const moved = await prisma.campaignLead.updateMany({
+          where: { id: cl.id, status: 'PENDING' },
           data: { status: 'SENT' },
         })
+        if (moved.count === 1) result.sent++
+        else result.skipped++
       } else if (sendResult.uncertain) {
         // The provider may have accepted it. Left as PENDING would invite a
         // resend, so it is parked and surfaced for reconciliation instead.
         result.uncertain++
-        await prisma.campaignLead.update({
-          where: { id: cl.id },
+        await prisma.campaignLead.updateMany({
+          where: { id: cl.id, status: 'PENDING' },
           data: { status: 'FAILED' },
         })
       } else {
@@ -164,31 +178,29 @@ export async function dispatchCampaign(
         const isBounce =
           sendResult.error?.includes('bounce') ||
           sendResult.error?.includes('invalid')
-        await prisma.campaignLead.update({
-          where: { id: cl.id },
+        await prisma.campaignLead.updateMany({
+          where: { id: cl.id, status: 'PENDING' },
           data: { status: isBounce ? 'BOUNCED' : 'FAILED' },
         })
       }
     })()
   }
 
-  // H-05: update campaign aggregate counters after dispatch completes.
-  // Previously these were never written, so the dashboard always showed 0 for
-  // sent/bounced regardless of actual delivery.
-  if (result.sent > 0 || result.failed > 0) {
-    const bouncedCount = result.results.filter(
-      (r) => !r.result.success && (r.result.error?.includes('bounce') || r.result.error?.includes('invalid')),
-    ).length
-
+  // #39: counters are recomputed from source rows and written as absolute
+  // values, never incremented. A crash/replay therefore cannot double-count:
+  // running this twice yields the same numbers. `sent` = accepted campaign
+  // logs; `bounced` = enrolments marked BOUNCED.
+  try {
+    const [sentCount, bouncedCount] = await Promise.all([
+      prisma.emailLog.count({ where: { campaignId, outcome: 'ACCEPTED' } }),
+      prisma.campaignLead.count({ where: { campaignId, status: 'BOUNCED' } }),
+    ])
     await prisma.campaign.update({
       where: { id: campaignId },
-      data: {
-        sent: { increment: result.sent },
-        ...(bouncedCount > 0 ? { bounced: { increment: bouncedCount } } : {}),
-      },
-    }).catch((err) => {
-      console.error('[dispatcher] Failed to update campaign counters:', err)
+      data: { sent: sentCount, bounced: bouncedCount },
     })
+  } catch (err) {
+    console.error('[dispatcher] Failed to recompute campaign counters:', err)
   }
 
   return result

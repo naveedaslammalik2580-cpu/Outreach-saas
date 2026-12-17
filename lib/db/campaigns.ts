@@ -116,6 +116,9 @@ export async function createCampaign(data: CreateCampaignInput) {
       return tx.campaign.create({
       data: {
         ...data,
+        // #39: campaign follow-ups are legacy config that never sends.
+        // Force off so the stored value cannot promise a follow-up.
+        followUpDays: 0,
         senderBrandId: data.senderAccountId ? data.brandId : null,
         templateBrandId: data.templateId ? data.brandId : null,
       },
@@ -127,15 +130,30 @@ export async function createCampaign(data: CreateCampaignInput) {
   }
 }
 
+const MATERIAL_CAMPAIGN_FIELDS = [
+  'subject', 'body', 'senderAccountId', 'templateId', 'dailyLimit', 'fromEmail',
+] as const
+
 export async function updateCampaign(id: string, data: UpdateCampaignInput) {
   try {
     const campaign = await prisma.campaign.findUnique({ where: { id } })
     if (!campaign) return null
+    // #38: only a material edit invalidates approval. A rename/status-only
+    // edit keeps it (the snapshot already excludes the name); a material
+    // edit clears it in the same write as the change, so approval can never
+    // survive over content nobody approved. Callers must surface the
+    // cleared approval (needsReapproval) rather than implying it still sends.
+    const material = MATERIAL_CAMPAIGN_FIELDS.some(
+      (f) => (data as Record<string, unknown>)[f] !== undefined &&
+        (data as Record<string, unknown>)[f] !== (campaign as Record<string, unknown>)[f],
+    )
     return await prisma.campaign.update({ where: { id }, data: {
       ...data,
+      // #39: legacy follow-up config never sends; keep it forced off.
+      followUpDays: 0,
       ...(data.senderAccountId !== undefined ? { senderBrandId: data.senderAccountId ? campaign.brandId : null } : {}),
       ...(data.templateId !== undefined ? { templateBrandId: data.templateId ? campaign.brandId : null } : {}),
-      approvedAt: null, approvedById: null, approvedSnapshot: null,
+      ...(material ? { approvedAt: null, approvedById: null, approvedSnapshot: null } : {}),
     } })
   } catch (error) {
     console.error('[campaigns:updateCampaign]', error)
@@ -191,11 +209,16 @@ export async function addLeadToCampaign(campaignId: string, leadId: string) {
     if (!lead || lead.unsubscribed) return null
     if (lead.brandId !== campaign.brandId) return null
 
-    await prisma.campaign.update({ where: { id: campaignId }, data: { approvedAt: null, approvedById: null, approvedSnapshot: null } })
-    return await prisma.campaignLead.upsert({
-      where: { campaignId_leadId: { campaignId, leadId } },
-      update: {},
-      create: { campaignId, leadId, brandId: campaign.brandId },
+    // #38: approval invalidation and enrolment are one transaction — a
+    // concurrent approve cannot land between them and bless a recipient
+    // set the approver never saw (the v2 snapshot also binds recipients).
+    return await prisma.$transaction(async (tx) => {
+      await tx.campaign.update({ where: { id: campaignId }, data: { approvedAt: null, approvedById: null, approvedSnapshot: null } })
+      return tx.campaignLead.upsert({
+        where: { campaignId_leadId: { campaignId, leadId } },
+        update: {},
+        create: { campaignId, leadId, brandId: campaign.brandId },
+      })
     })
   } catch (error) {
     console.error('[campaigns:addLeadToCampaign]', error)
@@ -205,9 +228,11 @@ export async function addLeadToCampaign(campaignId: string, leadId: string) {
 
 export async function removeLeadFromCampaign(campaignId: string, leadId: string) {
   try {
-    await prisma.campaign.update({ where: { id: campaignId }, data: { approvedAt: null, approvedById: null, approvedSnapshot: null } })
-    return await prisma.campaignLead.delete({
-      where: { campaignId_leadId: { campaignId, leadId } },
+    return await prisma.$transaction(async (tx) => {
+      await tx.campaign.update({ where: { id: campaignId }, data: { approvedAt: null, approvedById: null, approvedSnapshot: null } })
+      return tx.campaignLead.delete({
+        where: { campaignId_leadId: { campaignId, leadId } },
+      })
     })
   } catch (error) {
     console.error('[campaigns:removeLeadFromCampaign]', error)

@@ -11,7 +11,7 @@ export const JOB_SCHEDULE = [
   // start in the same minute and race each other's sender-quota checks.
   { name: 'sequence-worker', schedule: '2-59/5 * * * *' },
   { name: 'warmup-checker', schedule: '0 * * * *' },
-  { name: 'reset-daily-limits', schedule: '0 0 * * *' },
+  { name: 'reset-daily-limits', schedule: '5 * * * *' },
   { name: 'retry-emails', schedule: '*/15 * * * *' },
 ] as const
 

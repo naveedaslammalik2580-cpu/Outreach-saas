@@ -305,10 +305,7 @@ export function CampaignsPanel() {
             {fieldErrors.body && <p className="text-xs text-danger">{fieldErrors.body}</p>}
           </div>
           <Input label="From Email" type="email" required disabled {...field('fromEmail')} />
-          <div className="grid grid-cols-2 gap-3">
-            <Input label="Daily Limit" type="number" min={1} max={1000} {...field('dailyLimit')} />
-            <Input label="Follow-up Days" type="number" min={1} max={365} {...field('followUpDays')} />
-          </div>
+          <Input label="Daily Limit" type="number" min={1} max={1000} {...field('dailyLimit')} />
           <div className="flex gap-3 pt-2">
             <Button variant="ghost" disabled={saving} onClick={() => { setModalOpen(false); setFieldErrors({}) }} className="flex-1">
               Cancel

@@ -116,6 +116,35 @@ export async function finishClaimedWorkItem(
 }
 
 /**
+ * #33: an unexpected exception releases the claim immediately instead of
+ * leaving the item CLAIMED until lease expiry. Bounded by maxAttempts:
+ * exhausted items finish FAILED (terminal) rather than looping forever.
+ * Conditional on still holding the claim, like every other finish.
+ */
+async function releaseAfterException(id: string, workerId: string, error: unknown): Promise<void> {
+  const message = error instanceof Error ? error.message : 'Unexpected worker error'
+  try {
+    const item = await prisma.sendWorkItem.findUnique({
+      where: { id },
+      select: { attempts: true, maxAttempts: true },
+    })
+    const attempts = (item?.attempts ?? 0) + 1
+    const exhausted = !item || attempts >= item.maxAttempts
+    await finishClaimedWorkItem(id, workerId, {
+      state: exhausted ? WorkItemState.FAILED : WorkItemState.PENDING,
+      attempts,
+      lastError: message.slice(0, 500),
+      runAfter: new Date(Date.now() + Math.min(60, 2 ** attempts) * 60_000),
+      claimedBy: null,
+      leaseExpiresAt: null,
+    })
+  } catch (releaseError) {
+    // Lease expiry remains the backstop recovery path.
+    console.error(`[worker] Could not release item ${id} after exception`, releaseError)
+  }
+}
+
+/**
  * Claims one work item for this worker, or returns null.
  *
  * The `updateMany` filter is the lock: it matches only rows that are still
@@ -189,7 +218,15 @@ async function claimAndProcess(
     const id = await claimOne(workerId, now)
     if (!id) break
     result.claimed += 1
-    await processItem(id, workerId, result)
+    // #33: one bad item must not abort the loop or stay CLAIMED until lease
+    // expiry. Release it for a bounded retry and keep processing due work.
+    try {
+      await processItem(id, workerId, result)
+    } catch (error) {
+      console.error(`[worker] Item ${id} threw; releasing for retry`, error)
+      await releaseAfterException(id, workerId, error)
+      result.failed += 1
+    }
   }
 }
 
@@ -331,7 +368,13 @@ export async function sendDueForBatch(input: {
       attempted.push(id)
       result.claimed += 1
       const counts = { ...result }
-      await processItem(id, workerId, result)
+      try {
+        await processItem(id, workerId, result)
+      } catch (error) {
+        console.error(`[worker] Item ${id} threw; releasing for retry`, error)
+        await releaseAfterException(id, workerId, error)
+        result.failed += 1
+      }
       await logAttempt(id, batch, counts, result, input.actorId)
     }
     // Nothing new was sendable, or a send paused the batch: stop here.
@@ -494,7 +537,9 @@ async function processClaimedItem(
     // while that ran could still be in flight. Re-check at send time: a lead who
     // replied after this sequence was approved is never followed up.
     const replied = await prisma.lead.findUnique({ where: { id: item.leadId }, select: { repliedAt: true } })
-    if (replied?.repliedAt && batch.approvedAt && replied.repliedAt.getTime() >= batch.approvedAt.getTime()) {
+    // #37: any recorded reply stops follow-up, even one that arrived before
+    // this batch was approved (approving over a replied lead must not mail them).
+    if (replied?.repliedAt) {
       if (await finish(WorkItemState.CANCELLED, 'LEAD_REPLIED')) {
         await markStepStopped(item, 'LEAD_REPLIED')
         result.skipped += 1
@@ -580,7 +625,12 @@ async function processClaimedItem(
     source: item.source,
     batchId: item.batchId,
     batchStepNumber: item.batchStepNumber,
-    idempotencyKey: item.idempotencyKey,
+    // #32: attempt-scoped key. A definite FAILED attempt increments
+    // `attempts`, so its retry gets a fresh key and can actually resend
+    // (reusing the base key returned the FAILED log forever). An UNCERTAIN
+    // attempt does not increment attempts, so a replay reuses the same key
+    // and dispatch returns UNCERTAIN instead of duplicating the message.
+    idempotencyKey: `${item.idempotencyKey}:attempt:${item.attempts}`,
   })
 
   if (dispatched.outcome === SendOutcome.UNCERTAIN) {
@@ -592,7 +642,13 @@ async function processClaimedItem(
       claimedBy: null,
       leaseExpiresAt: null,
     })
-    if (held) result.uncertain += 1
+    if (held) {
+      result.uncertain += 1
+      // #34: uncertain is terminal for this recipient's sequence — later
+      // steps are skipped and the batch can settle instead of sticking
+      // PENDING forever. Reconciliation may still resolve the send itself.
+      await markStepFailed(item, `UNCERTAIN: ${dispatched.error ?? 'Provider outcome unknown'}`)
+    }
     return
   }
 
@@ -683,6 +739,17 @@ async function markStepFailed(
   await prisma.batchRecipientStep.updateMany({
     where: { recipientId: recipient.id, stepNumber: item.batchStepNumber },
     data: { state: RecipientStepState.FAILED, stopReason: error.slice(0, 200) },
+  })
+  // #34: terminal propagation — later steps can never run after a failed or
+  // uncertain step, so skip them now; otherwise they stay PENDING and the
+  // batch can never complete.
+  await prisma.batchRecipientStep.updateMany({
+    where: {
+      recipientId: recipient.id,
+      stepNumber: { gt: item.batchStepNumber },
+      state: RecipientStepState.PENDING,
+    },
+    data: { state: RecipientStepState.SKIPPED, stopReason: 'PREVIOUS_STEP_FAILED' },
   })
 
   await notifyOwnerAndAdmins({

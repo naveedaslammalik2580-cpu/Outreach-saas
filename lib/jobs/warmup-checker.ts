@@ -20,7 +20,10 @@ export async function warmupCheckerJob(ctx: JobContext) {
       const utilizationRate =
         enforcedLimit > 0 ? account.dailySent / enforcedLimit : 0
 
-      if (utilizationRate >= 0.8 && account.dailyLimit >= 50) {
+      // #41: one busy day is not warmup. Require the sender to be at least
+      // a week old as well as sustaining >=80% of its enforced limit.
+      const ageMs = Date.now() - new Date(account.createdAt).getTime()
+      if (utilizationRate >= 0.8 && account.dailyLimit >= 50 && ageMs >= 7 * 24 * 60 * 60 * 1000) {
         await prisma.senderAccount.update({
           where: { id: account.id },
           data: { warmupStatus: 'WARM' },
@@ -29,19 +32,12 @@ export async function warmupCheckerJob(ctx: JobContext) {
       }
     }
 
-    const warmAccounts = await prisma.senderAccount.findMany({
-      where: { warmupStatus: 'WARM', isActive: true },
-    })
-
-    for (const account of warmAccounts) {
-      if (account.dailySent === 0 && account.dailyLimit >= 50) {
-        await prisma.senderAccount.update({
-          where: { id: account.id },
-          data: { warmupStatus: 'WARMING' },
-        })
-        demotedToWarming++
-      }
-    }
+    // #41: a WARM sender is NOT demoted for dailySent === 0. That fired
+    // every midnight after the daily reset (and on any quiet day), so the
+    // badge flapped daily and meant nothing. Demotion needs a real signal
+    // (bounces/complaints/inactivity window) that is not stored yet;
+    // until then warmup status only moves forward. `demotedToWarming`
+    // stays in the result shape for callers and is always 0.
 
     return { promotedToWarm, demotedToWarming }
   })
