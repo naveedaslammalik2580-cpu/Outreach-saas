@@ -135,3 +135,94 @@ test('the auth provider re-reads the identity when the tab is looked at again', 
   assert.match(source, /removeEventListener\('visibilitychange'/, 'the listener must be removed on unmount')
   assert.match(source, /authVersion\.current !== version/, 'a concurrent login or logout must win over a late re-check')
 })
+
+// ── the /dashboard <-> /login loop (2026-12-17) ─────────────────────────────
+//
+// A signature-valid cookie whose session the database had already ended
+// (sessions purged by migration) made the two layers disagree forever:
+// API routes answered 401, the client sent the person to /login, and the
+// edge — which can only check signatures — bounced them back to
+// /dashboard. The same loop started whenever the database would not
+// answer at all, because that failure was also reported as 401.
+
+test('?session=expired serves the login form even with signature-valid cookies', async () => {
+  const cookies = { access_token: await token('access'), refresh_token: await token('refresh') }
+  assert.equal(await destination('/login?session=expired', cookies), null,
+    'the client has established the session is dead; bouncing back restarts the loop')
+  assert.equal(await destination('/register?session=expired', cookies), null)
+  // Without the flag the signed-in redirect still applies.
+  assert.equal(await destination('/login', cookies), '/dashboard')
+})
+
+test('every client redirect to /login on session failure carries the flag', () => {
+  const sites = [
+    'lib/client/api.ts',
+    'app/dashboard/layout.tsx',
+    'components/layout/DashboardLayout.tsx',
+    'components/layout/UserMenu.tsx',
+  ]
+  for (const site of sites) {
+    const source = fs.readFileSync(path.join(process.cwd(), site), 'utf8')
+    assert.match(source, /\/login\?session=expired/, `${site} must not redirect to a bare /login`)
+    assert.doesNotMatch(source, /replace\('\/login'\)|href = '\/login'/,
+      `${site} still has a bare /login redirect the edge can bounce`)
+  }
+})
+
+test('withAuth answers 503 and preserves cookies when the database is switched off', async (t) => {
+  // The Phase 0 guard throws before any connection is attempted, which is
+  // exactly the 2026-12-17 state: DATABASE_OPERATIONS_ENABLED not 'true'.
+  const previous = env.DATABASE_OPERATIONS_ENABLED
+  env.DATABASE_OPERATIONS_ENABLED = 'false'
+  try {
+    const { generateAccessToken } = require('@/lib/auth/jwt') as typeof import('@/lib/auth/jwt')
+    let withAuth: typeof import('@/lib/auth/withAuth').withAuth
+    try {
+      withAuth = (require('@/lib/auth/withAuth') as typeof import('@/lib/auth/withAuth')).withAuth
+    } catch (error) {
+      // Sandbox without a generated Prisma client: importing the db client
+      // throws before withAuth can run. The source assertions below still
+      // pin the behaviour; this live check runs wherever the client exists.
+      if (error instanceof Error && /no generated client/.test(error.message)) {
+        t.skip('no generated Prisma client in this environment')
+        return
+      }
+      throw error
+    }
+    const access = generateAccessToken({ userId: 'u1', workspaceId: 'w1', email: 'a@b.invalid', sv: 1 })
+    const req = request('/api/auth/me', { access_token: access, refresh_token: 'still-valid' })
+    const res = await withAuth(async () => {
+      throw new Error('handler must not run when the database cannot answer')
+    })(req)
+    assert.equal(res.status, 503, 'database unavailability is not a signed-out user')
+    const cleared = res.cookies.getAll().filter((c) => c.name.endsWith('_token') && c.value === '')
+    assert.equal(cleared.length, 0, 'cookies must survive a transient failure')
+  } finally {
+    if (previous === undefined) delete env.DATABASE_OPERATIONS_ENABLED
+    else env.DATABASE_OPERATIONS_ENABLED = previous
+  }
+})
+
+test('withAuth clears both cookies only for a session proven dead', () => {
+  const source = fs.readFileSync(path.join(process.cwd(), 'lib', 'auth', 'withAuth.ts'), 'utf8')
+  assert.match(source, /isDatabaseUnavailable\(error\)/, 'DB failure must be told apart from a dead session')
+  assert.match(source, /status: 503/, 'DB failure must answer 503, not 401')
+  assert.doesNotMatch(source, /\.catch\(\(\) => null\)/,
+    'collapsing a DB error into "no account" is what started the loop')
+  const clears = source.match(/clearAuthCookies\(NextResponse\.json\(\{ error: 'Unauthorized' \}/g) ?? []
+  assert.equal(clears.length, 2, 'account-gone and stale-generation must both clear the pair')
+  assert.match(source, /response\.cookies\.set\('access_token', '', base\)/)
+  assert.match(source, /response\.cookies\.set\('refresh_token', '', base\)/,
+    'leaving the refresh cookie behind lets the edge keep bouncing /login')
+})
+
+test('the client treats a 5xx identity check as an error, not a sign-out', () => {
+  const auth = fs.readFileSync(path.join(process.cwd(), 'lib', 'client', 'auth.ts'), 'utf8')
+  assert.match(auth, /refreshed\.status >= 500/, 'a 503 refresh is not an expired session')
+  assert.match(auth, /res\.status >= 500/, 'a 503 /me is not a signed-out user')
+  const api = fs.readFileSync(path.join(process.cwd(), 'lib', 'client', 'api.ts'), 'utf8')
+  assert.match(api, /'unavailable'/, 'apiRequest must not redirect to /login on a server failure')
+  const layout = fs.readFileSync(path.join(process.cwd(), 'app', 'dashboard', 'layout.tsx'), 'utf8')
+  assert.match(layout, /!user && error/, 'the dashboard shows a retry instead of redirecting on error')
+  assert.match(layout, /onClick=\{retry\}/)
+})

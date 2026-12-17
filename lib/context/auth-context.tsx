@@ -13,6 +13,16 @@ import {
 interface AuthContextValue {
   user: AuthUser | null
   loading: boolean
+  /**
+   * Set when the identity check itself could not be answered (server or
+   * database unavailable), as opposed to answering "signed out". Layouts
+   * must show a retry for this instead of redirecting to /login: the
+   * session cookie may still be valid, and the edge would bounce /login
+   * straight back to /dashboard — the infinite reload loop.
+   */
+  error: string | null
+  /** Re-runs the identity check after an `error`. */
+  retry: () => void
   login: (email: string, password: string) => Promise<string | null>
   /**
    * Registers a workspace owner and adopts the resulting session.
@@ -40,6 +50,7 @@ const AuthContext = createContext<AuthContextValue | null>(null)
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const authVersion = useRef(0)
   const { cache, mutate } = useSWRConfig()
 
@@ -59,14 +70,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [cache, mutate])
 
-  useEffect(() => {
+  const bootstrap = useCallback(() => {
     const version = authVersion.current
-    getMe().then(({ user: u }) => {
+    setLoading(true)
+    void getMe().then(({ user: u, error: e }) => {
       if (authVersion.current !== version) return
       setUser(u)
+      setError(u ? null : e)
       setLoading(false)
     })
   }, [])
+
+  useEffect(() => {
+    bootstrap()
+  }, [bootstrap])
 
   /**
    * Re-reads the identity when the tab is looked at again.
@@ -118,6 +135,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (error) { setLoading(false); return error }
     clearCachedData()
     setUser(u)
+    setError(null)
     setLoading(false)
     return null
   }, [clearCachedData])
@@ -151,12 +169,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await clientLogout()
     clearCachedData()
     setUser(null)
+    setError(null)
   }, [clearCachedData])
 
   const isAdmin = user?.role === 'ADMIN'
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, isAdmin }}>
+    <AuthContext.Provider value={{ user, loading, error, retry: bootstrap, login, register, logout, isAdmin }}>
       {children}
     </AuthContext.Provider>
   )

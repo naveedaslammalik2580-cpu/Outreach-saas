@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import type { Role } from '@prisma/client'
 import { verifyAccessToken } from '@/lib/auth/jwt'
 import { prisma } from '@/lib/db/client'
+import { isDatabaseUnavailable } from '@/lib/db/availability'
 import { consumeRateLimit } from '@/lib/security/rate-limiter'
 import { applySecurityHeaders } from '@/lib/security/headers'
 import { validateCsrfToken } from '@/lib/security/csrf'
@@ -52,6 +53,26 @@ type ProtectedHandler = (
 
 const CSRF_SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
+/**
+ * Clears the auth pair on a response.
+ *
+ * Only for a session proven dead against the database (account gone, or a
+ * stale session generation). Never for a transient failure: the refresh
+ * cookie is the person's way back in once the database answers again.
+ */
+function clearAuthCookies(response: NextResponse): NextResponse {
+  const base = {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax' as const,
+    maxAge: 0,
+    path: '/',
+  }
+  response.cookies.set('access_token', '', base)
+  response.cookies.set('refresh_token', '', base)
+  return response
+}
+
 function extractToken(request: NextRequest): { token: string; fromBearer: boolean } | null {
   const authHeader = request.headers.get('authorization')
   if (authHeader?.startsWith('Bearer ')) {
@@ -94,8 +115,17 @@ export function withAuth(handler: ProtectedHandler) {
     // Selects the columns `resolveActor` also needs, so the request does not pay
     // for a second round trip to re-read the same row. Still only non-secret
     // columns; no password hash, reset or verification token is fetched.
-    const account = await prisma.user
-      .findUnique({
+    // A database that would not answer is not a signed-out user. Collapsing
+    // the two, as the old catch-and-return-null did, answered 401 —
+    // including the Phase 0 guard simply being switched off — and the
+    // client, quite correctly for a 401, sent the person to /login, where
+    // the edge saw a signature-valid cookie and bounced them back to
+    // /dashboard: the infinite reload loop of 2026-12-17. Unavailability
+    // is a 503 and the cookies are left exactly as they are, because the
+    // session may be perfectly alive once the database answers again.
+    let account: AuthenticatedAccount | null
+    try {
+      account = await prisma.user.findUnique({
         where: { id: payload.userId },
         select: {
           id: true,
@@ -113,22 +143,31 @@ export function withAuth(handler: ProtectedHandler) {
           updatedAt: true,
         },
       })
-      .catch(() => null)
+    } catch (error) {
+      if (isDatabaseUnavailable(error)) {
+        return withId(
+          NextResponse.json(
+            { error: 'Service temporarily unavailable' },
+            { status: 503 },
+          ),
+        )
+      }
+      throw error
+    }
 
     if (!account) {
-      return withId(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+      // The token is signature-valid but its account is gone, so the session
+      // is genuinely dead. Clear BOTH cookies: leaving the refresh cookie
+      // behind is what let the edge keep treating this browser as signed in
+      // and bounce /login back to /dashboard forever.
+      return withId(clearAuthCookies(NextResponse.json({ error: 'Unauthorized' }, { status: 401 })))
     }
     if (payload.sv !== account.sessionVersion) {
       // Deliberately the same generic message as any other auth failure.
-      const res = NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-      res.cookies.set('access_token', '', {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        maxAge: 0,
-        path: '/',
-      })
-      return withId(res)
+      // Both cookies go, for the same reason as above: the refresh token
+      // carries the same dead generation, so keeping it only feeds the
+      // /login <-> /dashboard bounce.
+      return withId(clearAuthCookies(NextResponse.json({ error: 'Unauthorized' }, { status: 401 })))
     }
 
     // H-09: validate CSRF token for cookie-authenticated, state-mutating requests.

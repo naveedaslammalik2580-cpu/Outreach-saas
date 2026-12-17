@@ -57,7 +57,20 @@ export async function middleware(request: NextRequest) {
   // password, and never learned they had been signed in the whole time. The
   // renewable refresh token is the real test of "signed in", and it is the same
   // one the protected branch below already trusts.
+  //
+  // One exception: `?session=expired`. The edge can only check cookie
+  // signatures, so a cookie whose session the database has already ended
+  // (purged by a migration, revoked by a reset) still looks signed in here,
+  // while every API route answers 401 and the client sends the person back
+  // to /login. Without an escape hatch those two verdicts ping-pong forever
+  // — /dashboard redirects to /login, this branch redirects straight back —
+  // which is the infinite reload loop seen on 2026-12-17. When the client
+  // has already established the session is dead it says so with this flag,
+  // and the form is served instead of bouncing.
   if (pathname === '/login' || pathname === '/register') {
+    if (request.nextUrl.searchParams.get('session') === 'expired') {
+      return NextResponse.next()
+    }
     if (token) {
       try {
         await jwtVerify(token, secret)

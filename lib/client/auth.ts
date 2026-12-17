@@ -117,6 +117,19 @@ export async function getMe(): Promise<{ user: AuthUser | null; error: string | 
           setAccessToken(null)
           return getMe()
         }
+        // A refresh that failed because the server could not answer (503
+        // database unavailable, or any 5xx) is not a signed-out user.
+        // Reporting it as one sent the dashboard to /login, where the edge
+        // saw the still-valid cookie and bounced straight back — the
+        // infinite reload loop. Surface it as an error instead, so the
+        // layout can show a retry rather than redirecting.
+        if (refreshed.status >= 500) {
+          return { user: null, error: 'Could not reach the server. Please try again.' }
+        }
+        return { user: null, error: null }
+      }
+      if (res.status >= 500) {
+        return { user: null, error: 'Could not reach the server. Please try again.' }
       }
       return { user: null, error: null }
     }

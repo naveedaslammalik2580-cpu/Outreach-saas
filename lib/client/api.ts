@@ -86,21 +86,25 @@ async function doRequest(
   })
 }
 
-async function attemptRefresh(): Promise<boolean> {
+async function attemptRefresh(): Promise<'ok' | 'expired' | 'unavailable'> {
   try {
     const res = await clientFetch(API_ROUTES.auth.refresh, {
       method: 'POST',
       credentials: 'include',
     })
-    if (!res.ok) return false
+    // A 5xx (503 when the database would not answer) says nothing about
+    // the session; treating it as expiry redirected to /login, where the
+    // edge saw the signature-valid cookie and bounced back to /dashboard
+    // — the infinite reload loop. Only a definitive refusal is expiry.
+    if (!res.ok) return res.status >= 500 ? 'unavailable' : 'expired'
     // Cookie-only refresh: a 200 means fresh httpOnly cookies were set.
     // Clear any in-memory Bearer copy — it is the expired token that just
     // 401'd, and the server prefers a Bearer header over the cookie, so
     // keeping it would shadow the fresh cookie and loop on 401.
     setAccessToken(null)
-    return true
+    return 'ok'
   } catch {
-    return false
+    return 'unavailable'
   }
 }
 
@@ -114,11 +118,16 @@ export async function apiRequest<T>(
 
     if (res.status === 401) {
       const refreshed = await attemptRefresh()
-      if (refreshed) {
+      if (refreshed === 'ok') {
         res = await doRequest(method, path, body)
+      } else if (refreshed === 'unavailable') {
+        return { data: null, error: 'Could not reach the server. Please try again.' }
       } else {
         setAccessToken(null)
-        if (typeof window !== 'undefined') window.location.href = '/login'
+        // `?session=expired` tells the edge middleware not to bounce this
+        // back to /dashboard on the strength of a signature-valid cookie
+        // whose session the database has already ended.
+        if (typeof window !== 'undefined') window.location.href = '/login?session=expired'
         return { data: null, error: 'Session expired' }
       }
     }

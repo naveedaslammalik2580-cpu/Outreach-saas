@@ -44,7 +44,7 @@ test('the top bar opens the account menu from the avatar', () => {
   assert.match(menu, /\{user\.name\}/, 'the menu must show the display name')
   assert.match(menu, /\{user\.email\}/, 'the menu must show the email')
   assert.match(menu, />\s*\{signingOut \? 'Signing out…' : 'Sign out'\}\s*</, 'no Sign out button')
-  assert.match(menu, /await logout\(\)[\s\S]{0,80}router\.replace\('\/login'\)/, 'sign out must redirect to /login')
+  assert.match(menu, /await logout\(\)[\s\S]{0,240}router\.replace\('\/login\?session=expired'\)/, 'sign out must redirect to /login')
   // Outside click, Escape and route change are handled by the shared overlay hook.
   assert.match(menu, /useAnchoredOverlay\(/)
   assert.ok(!/isAdmin/.test(menu), 'the account menu must not depend on the role')

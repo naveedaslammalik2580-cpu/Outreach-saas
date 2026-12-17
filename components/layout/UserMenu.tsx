@@ -51,7 +51,9 @@ export function UserMenu() {
       await logout()
     } finally {
       setSigningOut(false)
-      router.replace('/login')
+      // If the logout call itself failed the cookies may still be alive;
+      // the flag stops the edge bouncing /login back to /dashboard.
+      router.replace('/login?session=expired')
     }
   }
 

@@ -7,6 +7,7 @@ import { prisma } from '@/lib/db/client'
 import { applySecurityHeaders } from '@/lib/security/headers'
 import { generateCsrfToken, setCsrfCookie } from '@/lib/security/csrf'
 import { hashAuthToken } from '@/lib/auth/tokenHash'
+import { isDatabaseUnavailable } from '@/lib/db/availability'
 
 /**
  * How long after rotation a replayed token is still treated as a racing
@@ -209,6 +210,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return applySecurityHeaders(response)
   } catch (error) {
     console.error('[auth:refresh]', error)
+    // A database that would not answer says nothing about the credential,
+    // so this is a 503 and the cookies are preserved — the same session
+    // may refresh fine once the database is back. Answering 401 here (or
+    // clearing the pair) would sign the person out over an outage and,
+    // with a signature-valid cookie left behind, feed the /login <->
+    // /dashboard redirect loop.
+    if (isDatabaseUnavailable(error)) {
+      return applySecurityHeaders(
+        NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 }),
+      )
+    }
     return applySecurityHeaders(
       NextResponse.json({ error: 'Internal server error' }, { status: 500 }),
     )

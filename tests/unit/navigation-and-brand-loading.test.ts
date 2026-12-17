@@ -86,7 +86,7 @@ test('the sidebar wordmark links home and admin screens are grouped', () => {
   assert.match(source, />\s*Admin\s*</, 'no visible Admin heading')
   // Sign-out moved to the avatar menu; see tests/unit/user-menu-and-activity.test.ts.
   const menu = fs.readFileSync(path.join(ROOT, 'components', 'layout', 'UserMenu.tsx'), 'utf8')
-  assert.match(menu, /await logout\(\)[\s\S]{0,80}router\.replace\('\/login'\)/, 'sign out must land on /login')
+  assert.match(menu, /await logout\(\)[\s\S]{0,240}router\.replace\('\/login\?session=expired'\)/, 'sign out must land on /login')
 })
 
 // ── GET /api/brands?view=summary ────────────────────────────────────────────

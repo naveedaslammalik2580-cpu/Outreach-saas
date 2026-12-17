@@ -14,7 +14,7 @@ interface DashboardLayoutProps {
 }
 
 export function DashboardLayout({ title, children }: DashboardLayoutProps) {
-  const { user, loading } = useAuth()
+  const { user, loading, error, retry } = useAuth()
   const router = useRouter()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   // The page's PageHeader registers its title here so the top bar
@@ -25,15 +25,30 @@ export function DashboardLayout({ title, children }: DashboardLayoutProps) {
   }, [])
 
   useEffect(() => {
-    if (!loading && !user) {
-      router.replace('/login')
+    // Only a definitive "signed out" redirects; an unanswered identity
+    // check (error) shows a retry instead, and `?session=expired` stops
+    // the edge bouncing /login back here on a signature-valid cookie
+    // whose session is already dead. See app/dashboard/layout.tsx.
+    if (!loading && !user && !error) {
+      router.replace('/login?session=expired')
     }
-  }, [user, loading, router])
+  }, [user, loading, error, router])
 
   if (loading) {
     return (
       <div className="min-h-screen bg-bg flex items-center justify-center">
         <Spinner size="lg" className="text-accent" />
+      </div>
+    )
+  }
+
+  if (!user && error) {
+    return (
+      <div className="min-h-screen bg-bg flex items-center justify-center px-4">
+        <div role="alert" className="flex items-center gap-3 text-sm text-muted">
+          <span className="text-danger">{error}</span>
+          <button type="button" className="underline hover:text-ink" onClick={retry}>Retry</button>
+        </div>
       </div>
     )
   }
