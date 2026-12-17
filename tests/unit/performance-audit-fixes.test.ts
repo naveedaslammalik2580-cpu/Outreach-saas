@@ -49,7 +49,8 @@ test('separate requests never share a context', async () => {
 })
 
 test('the batches list serializes every row through one shared context', () => {
-  const route = fs.readFileSync(path.join(ROOT, 'app', 'api', 'batches', 'route.ts'), 'utf8')
+  // Normalize CRLF/CR to LF so the multi-line regex below is Windows-safe.
+  const route = fs.readFileSync(path.join(ROOT, 'app', 'api', 'batches', 'route.ts'), 'utf8').replace(/\r\n?/g, '\n')
   assert.match(route, /const ctx = createSerializeContext\(\)\s*\n\s*const items = await Promise\.all\(rows\.map\(\(row\) => serializeBatch\(row, ctx, \{ approvalCheck: false \}\)\)\)/)
   // Every single-batch route keeps the full approval check.
   const dir = path.join(ROOT, 'app', 'api', 'batches', '[id]')

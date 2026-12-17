@@ -110,7 +110,9 @@ test('a claimed row left by a crash is returned UNCERTAIN and never resent', asy
 })
 
 test('the claim is written before the provider call and finalised conditionally', () => {
-  const source = fs.readFileSync(path.join(ROOT, 'lib', 'server', 'dispatch.ts'), 'utf8')
+  // Normalize CRLF/CR to LF: on Windows checkouts source files carry \r\n, and
+  // the multi-line regex below must not depend on that.
+  const source = fs.readFileSync(path.join(ROOT, 'lib', 'server', 'dispatch.ts'), 'utf8').replace(/\r\n?/g, '\n')
   const claimAt = source.indexOf('claim = await writeLog(input, {')
   const providerAt = source.indexOf('providerResult = await dispatchToProvider({')
   assert.ok(claimAt !== -1 && providerAt !== -1 && claimAt < providerAt,
