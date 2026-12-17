@@ -470,7 +470,7 @@ export interface UserPerformance {
   emailsAttempted: number
   /** Provider-accepted messages. A 3-step sequence to one lead counts 3. */
   emailsAccepted: number
-  /** Distinct leads that received at least one accepted message. */
+  /** Distinct leads that received at least one delivered (accepted, not bounced) message. */
   uniqueLeadsContacted: number
   delivered: number
   opened: number

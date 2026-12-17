@@ -42,7 +42,7 @@ async function seed(): Promise<Harness> {
     } })
 
   const a = await lead('u2', 'b1'); const b = await lead('u2', 'b1'); const c = await lead('u2', 'b1'); const d = await lead('u2', 'b1')
-  await log('u2', a, 'b1', { openedAt: new Date() })
+  await log('u2', a, 'b1', { openedAt: new Date(), clickedAt: new Date() })
   await log('u2', a, 'b1', { source: 'SEQUENCE_FOLLOWUP', openedAt: new Date(), repliedAt: new Date() })
   await log('u2', b, 'b1', { source: 'SEQUENCE_FOLLOWUP' })
   await log('u2', c, 'b1', { bouncedAt: new Date() })
@@ -63,9 +63,11 @@ test('my performance counts only my accepted outreach in the selected brand', as
   assert.deepEqual(mine, {
     emailsSent: 4,       // five b1 attempts, one failed; the transactional mail is not outreach
     opened: 2,
-    openRate: 50,        // 2 / 4
+    openRate: 66.7,      // 2 opened / 3 delivered (the bounced mail to c is not delivered)
+    clicked: 1,
+    clickRate: 33.3,     // 1 clicked / 3 delivered
     replied: 1,          // distinct leads
-    replyRate: 33.3,     // 1 replied lead / 3 contacted leads (a, b, c)
+    replyRate: 50,       // 1 replied lead / 2 contacted leads (a, b; c's only mail bounced)
     followUpsSent: 2,    // accepted SEQUENCE_FOLLOWUP only
     bounced: 1,
     bounceRate: 25,      // 1 / 4
@@ -79,6 +81,7 @@ test('my performance uses the team table’s own figures', async () => {
   const [mine, row] = await Promise.all([perf.myPerformance('ws1', U2, filters), perf.performanceForUser('ws1', U2, filters)])
   assert.equal(mine.emailsSent, row.emailsAccepted)
   assert.equal(mine.opened, row.opened)
+  assert.equal(mine.clicked, row.clicked)
   assert.equal(mine.replied, row.leadsReplied)
   assert.equal(mine.replyRate, row.replyRate)
   assert.equal(mine.bounced, row.bounced)
@@ -100,7 +103,7 @@ test('with nothing sent every rate is zero, not NaN', async () => {
   const h = await seed()
   const perf = h.load<Perf>('lib/server/performance.js')
   const none = await perf.myPerformance('ws1', { ...U2, id: 'u1' }, { brandIds: ['b2'] })
-  assert.deepEqual(none, { emailsSent: 0, opened: 0, openRate: 0, replied: 0, replyRate: 0, followUpsSent: 0, bounced: 0, bounceRate: 0 })
+  assert.deepEqual(none, { emailsSent: 0, opened: 0, openRate: 0, clicked: 0, clickRate: 0, replied: 0, replyRate: 0, followUpsSent: 0, bounced: 0, bounceRate: 0 })
 })
 
 test('the route serves only the caller, over the caller’s brand scope', () => {
@@ -117,7 +120,7 @@ test('the dashboard shows My Performance to members only, above Recent Activity'
   assert.ok(dashboard.indexOf('<MetricsContent') < dashboard.indexOf('<MyPerformance />'), 'it belongs below the metrics')
   assert.ok(dashboard.indexOf('<MyPerformance />') < dashboard.indexOf('<RecentActivity />'), 'Recent Activity stays below it')
   const section = read('components', 'dashboard', 'MyPerformance.tsx')
-  for (const label of ['Emails Sent', 'Emails Opened', 'Replies Received', 'Follow-ups Sent', 'Bounce Rate']) {
+  for (const label of ['Emails Sent', 'Emails Opened', 'Links Clicked', 'Replies Received', 'Follow-ups Sent', 'Bounce Rate']) {
     assert.match(section, new RegExp(`label="${label}"`), `missing the ${label} card`)
   }
   assert.match(section, />My Performance</)

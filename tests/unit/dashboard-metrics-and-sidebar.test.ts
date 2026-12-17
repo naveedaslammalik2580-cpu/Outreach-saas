@@ -10,7 +10,8 @@
  *   - a member's "overdue" follow-ups compared against *now*, so it always
  *     equalled "due";
  *   - "start of today" was the server's day, not the workspace's.
- * Click rate is hidden: nothing in the app records a click.
+ * Click tracking now records clicks, so the Click Rate card is shown and
+ * click rate is measured against delivered email like open rate.
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -57,13 +58,13 @@ function seed(timezone = 'UTC') {
     openedAt: null, repliedAt: null, clickedAt: null, bouncedAt: null, ...extra,
   })
   h.prisma.emailLog.rows.push(
-    log('d1', { openedAt: new Date() }),
+    log('d1', { openedAt: new Date(), clickedAt: new Date() }),
     log('d2', {}),
     log('d3', { source: 'SEQUENCE_INITIAL' }),
     log('d4', { source: 'SEQUENCE_FOLLOWUP' }),
     // Sent but bounced: counts as sent, not as delivered — even though a
     // bounce notification arrived after an "open".
-    log('bounced', { status: 'BOUNCED', bouncedAt: new Date(), openedAt: new Date() }),
+    log('bounced', { status: 'BOUNCED', bouncedAt: new Date(), openedAt: new Date(), clickedAt: new Date() }),
     // Never sent.
     log('failed', { status: 'FAILED', outcome: 'FAILED' }),
     log('uncertain', { status: 'FAILED', outcome: 'UNCERTAIN' }),
@@ -71,7 +72,8 @@ function seed(timezone = 'UTC') {
     log('account', { source: 'TRANSACTIONAL', openedAt: new Date() }),
   )
   h.prisma.leadReply.rows.push(
-    // l1 replied twice — one lead. l2's reply was recorded by hand.
+    // l1 replied twice — one lead. l2's reply was recorded by hand, but l2
+    // was never delivered mail in this scope, so it is outside the cohort.
     { id: 'r1', workspaceId: WS, brandId: 'b1', leadId: 'l1', source: 'PROVIDER', providerMessageId: 'p1' },
     { id: 'r2', workspaceId: WS, brandId: 'b1', leadId: 'l1', source: 'PROVIDER', providerMessageId: 'p2' },
     { id: 'r3', workspaceId: WS, brandId: 'b1', leadId: 'l2', source: 'MANUAL', providerMessageId: null },
@@ -85,10 +87,13 @@ test('rates are measured against delivered email, and replies count leads', asyn
 
   // Sent = accepted outreach: d1–d4 and the bounced one.
   assert.equal(m.totalEmailsSent, 5)
-  // Delivered = d1–d4. One of them opened → 25%.
+  // Delivered = d1–d4. One of them opened → 25% (the bounced "open" is excluded).
   assert.equal(m.openRate, 25)
-  // Two distinct leads replied (l1 twice, l2 by hand) over four delivered → 50%.
-  assert.equal(m.replyRate, 50)
+  // One delivered email clicked → 25% (the bounced "click" is excluded too).
+  assert.equal(m.clickRate, 25)
+  // Cohort reply rate: only l1 both replied and was delivered mail here
+  // (l2's hand-recorded reply has no delivered mail in scope) → 1 / 4 = 25%.
+  assert.equal(m.replyRate, 25)
 })
 
 test('the reply rate never exceeds 100%', async () => {
@@ -118,9 +123,9 @@ test('a member’s overdue follow-ups are those scheduled before today, not befo
   assert.equal(m.followUpsOverdue, 1, 'overdue = not done and scheduled before the start of today')
 })
 
-test('the dashboard no longer shows a Click Rate card', () => {
+test('the dashboard shows a Click Rate card now that clicks are recorded', () => {
   const page = read('app', 'dashboard', 'page.tsx')
-  assert.ok(!/label="Click Rate"/.test(page), 'Click Rate is shown although nothing records clicks')
+  assert.match(page, /label="Click Rate"/)
   assert.match(page, /label="Open Rate"/)
   assert.match(page, /label="Reply Rate"/)
 })

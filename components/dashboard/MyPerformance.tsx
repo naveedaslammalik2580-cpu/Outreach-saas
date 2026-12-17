@@ -45,13 +45,13 @@ export function MyPerformance() {
           <StatCard
             label="Emails Opened"
             value={figures.opened}
-            subtext={`${pct(figures.openRate)} of emails sent`}
+            subtext={`${pct(figures.openRate)} of delivered emails`}
             accentColor="rgb(var(--color-success))"
           />
           <StatCard
             label="Links Clicked"
             value={figures.clicked}
-            subtext={`${pct(figures.clickRate)} of emails sent`}
+            subtext={`${pct(figures.clickRate)} of delivered emails`}
             accentColor="rgb(var(--color-success))"
           />
           <StatCard

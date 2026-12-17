@@ -393,8 +393,8 @@ async function performanceGrouped(
  * team Performance table, plus follow-up sends — accepted emails a sequence
  * sent after its first step. Rates use the table's conventions: the reply rate
  * is `replyRate` (distinct leads that replied over distinct leads contacted);
- * open and bounce rates are over provider-accepted emails, as on the
- * workspace dashboard.
+ * open and click rates are over delivered emails and the bounce rate over
+ * provider-accepted emails, as on the workspace dashboard.
  */
 const rateOf = (part: number, whole: number): number =>
   whole === 0 ? 0 : Math.round((part / whole) * 1000) / 10

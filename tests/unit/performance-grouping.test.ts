@@ -42,10 +42,10 @@ async function seed(): Promise<Harness> {
   const b1 = await lead('u2', 'b1'); const b2 = await lead('u2', 'b1')
   await lead('u3', 'b2')
 
-  await log('u1', a1, 'b1', { openedAt: new Date() })
+  await log('u1', a1, 'b1', { openedAt: new Date(), clickedAt: new Date() })
   await log('u1', a1, 'b1', { repliedAt: new Date() })          // same lead twice
   await log('u1', a1, 'b1', { repliedAt: new Date() })          // two reply messages, one lead
-  await log('u1', a2, 'b2', { bouncedAt: new Date() })
+  await log('u1', a2, 'b2', { bouncedAt: new Date() })   // a2's only mail bounced: not contacted
   await log('u1', a3, 'b1', { outcome: 'FAILED', status: 'FAILED' })
   await log('u1', a3, 'b1', { source: 'TRANSACTIONAL' })         // never counted
   await log('u1', a3, 'b1', { campaignId: 'c1', createdAt: new Date('2026-09-01T00:00:00Z') })
@@ -97,9 +97,11 @@ test('the fixture exercises every figure, so parity is not trivially all zeros',
   const u1 = rows.find((r) => r.userId === 'u1')!
   assert.deepEqual(
     { leadsOwned: u1.leadsOwned, attempted: u1.emailsAttempted, accepted: u1.emailsAccepted, contacted: u1.uniqueLeadsContacted,
-      opened: u1.opened, bounced: u1.bounced, failed: u1.failed, leadsReplied: u1.leadsReplied, replyMessages: u1.replyMessages,
+      opened: u1.opened, clicked: u1.clicked, bounced: u1.bounced, failed: u1.failed, leadsReplied: u1.leadsReplied, replyMessages: u1.replyMessages,
       followUps: u1.pendingFollowUps, batches: u1.activeBatches, campaigns: u1.activeCampaigns },
-    { leadsOwned: 3, attempted: 6, accepted: 5, contacted: 3, opened: 1, bounced: 1, failed: 1, leadsReplied: 1, replyMessages: 2,
+    // contacted is 2, not 3: a2's only accepted mail bounced, so a2 was
+    // never delivered to and is outside the contacted/reply cohort.
+    { leadsOwned: 3, attempted: 6, accepted: 5, contacted: 2, opened: 1, clicked: 1, bounced: 1, failed: 1, leadsReplied: 1, replyMessages: 2,
       followUps: 1, batches: 1, campaigns: 1 },
   )
   assert.equal(rows.find((r) => r.userId === 'u2')!.activeBatches, 1)
@@ -122,7 +124,7 @@ test('grouping uses a fixed number of queries, not a set per user', async () => 
   const h = await seed()
   const perf = h.load<Perf>('lib/server/performance.js')
   let calls = 0
-  for (const model of ['user', 'lead', 'emailLog', 'followUp', 'outreachBatch', 'campaign', 'leadReply'] as const) {
+  for (const model of ['user', 'lead', 'emailLog', 'followUp', 'outreachBatch', 'campaign', 'leadReply', 'mailboxConnection'] as const) {
     const delegate = h.prisma[model] as unknown as Record<string, (...a: unknown[]) => unknown>
     for (const method of ['findMany', 'count', 'groupBy']) {
       const original = delegate[method]
@@ -131,6 +133,8 @@ test('grouping uses a fixed number of queries, not a set per user', async () => 
     }
   }
   await perf.performanceForWorkspace('ws1')
-  // Outcome-split groupBy replaced five separate counts (2026-12-16 speed pass).
-  assert.ok(calls <= 12, `expected a fixed query count, got ${calls}`)
+  // Outcome-split groupBy replaced five separate counts (2026-12-16 speed
+  // pass); provider breakdown, clicked and mailbox status added three more
+  // grouped reads. Still fixed, whatever the team size.
+  assert.ok(calls <= 13, `expected a fixed query count, got ${calls}`)
 })
