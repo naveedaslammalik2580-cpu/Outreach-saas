@@ -15,6 +15,11 @@ import { prisma } from '@/lib/db/client'
 import { leadDisplayName } from '@/lib/names/leadName'
 import { stopSequencesForLead } from './batches'
 import { notifyOwnerAndAdmins } from './notifications'
+import {
+  classifyInboundReply,
+  senderMatchesLead,
+  STAGES_BELOW_REPLIED,
+} from './replyGuards'
 
 export type ReplyResult<T> = { ok: true; value: T } | { ok: false; status: number; error: string }
 
@@ -124,6 +129,26 @@ export async function recordProviderReply(input: {
     id: input.emailLogId, workspaceId: input.workspaceId, brandId: input.brandId, leadId: input.leadId,
   } })
   if (!original) return { created: false }
+
+  // Defence in depth (finding #47), even though the inbound path checks
+  // first: never record an auto-reply/DSN as a reply, and never accept a
+  // sender who is neither the lead nor on the lead's company domain.
+  if (
+    classifyInboundReply({
+      fromEmail: input.fromEmail,
+      subject: input.subject,
+      bodyText: input.bodyText,
+    }) !== 'human'
+  ) {
+    return { created: false }
+  }
+  const leadForSenderCheck = await prisma.lead.findUnique({
+    where: { id: input.leadId },
+    select: { email: true },
+  })
+  if (!leadForSenderCheck || !senderMatchesLead(input.fromEmail, leadForSenderCheck.email)) {
+    return { created: false }
+  }
   // Deduplicated on the provider's own message id, so a redelivered webhook
   // does not create a second reply or a second notification.
   const existing = await prisma.leadReply.findUnique({
@@ -148,14 +173,20 @@ export async function recordProviderReply(input: {
         handled: false,
       },
     }),
-    prisma.emailLog.update({
-      where: { id: input.emailLogId },
+    // First reply wins for the timestamp; a bounced log keeps its status.
+    prisma.emailLog.updateMany({
+      where: { id: input.emailLogId, repliedAt: null, status: { not: 'BOUNCED' } },
       data: { repliedAt: input.receivedAt, status: 'REPLIED' },
     }),
     prisma.lead.update({
       where: { id: input.leadId },
       // A new reply always needs attention, even if an earlier one was handled.
-      data: { repliedAt: input.receivedAt, replyHandled: false, stage: Stage.REPLIED },
+      data: { repliedAt: input.receivedAt, replyHandled: false },
+    }),
+    // Stage only ever moves forward to REPLIED — never MEETING/CLOSED back.
+    prisma.lead.updateMany({
+      where: { id: input.leadId, stage: { in: [...STAGES_BELOW_REPLIED] as Stage[] } },
+      data: { stage: Stage.REPLIED },
     }),
   ])
 
@@ -259,7 +290,12 @@ export async function recordExternalReply(input: {
 
   await prisma.lead.update({
     where: { id: lead.id },
-    data: { repliedAt: receivedAt, replyHandled: false, stage: Stage.REPLIED },
+    data: { repliedAt: receivedAt, replyHandled: false },
+  })
+  // Stage only ever moves forward to REPLIED — never MEETING/CLOSED back.
+  await prisma.lead.updateMany({
+    where: { id: lead.id, stage: { in: [...STAGES_BELOW_REPLIED] as Stage[] } },
+    data: { stage: Stage.REPLIED },
   })
 
   const stoppedSteps = await stopSequencesForLead(lead.id, input.workspaceId, 'LEAD_REPLIED')

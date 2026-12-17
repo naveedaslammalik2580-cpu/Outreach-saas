@@ -25,6 +25,7 @@ import { EmailSource, SendOutcome } from '@prisma/client'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
 import type { MyPerformance, UserPerformance } from '@/lib/workflow/types'
+import { deliveredCount } from './replyGuards'
 
 export interface PerformanceFilters {
   brandIds?: string[]
@@ -84,6 +85,8 @@ export async function performanceForUser(
     outcomeGroups,
     contactedLeads,
     repliedLogs,
+    openedDelivered,
+    clickedDelivered,
     pendingFollowUps,
     activeBatches,
     activeCampaigns,
@@ -98,14 +101,23 @@ export async function performanceForUser(
       by: ['outcome'], where, _count: { _all: true, openedAt: true, bouncedAt: true },
     }),
     // Distinct leads is what makes "contacted" a people count, not a send count.
+    // Contacted/replied use the delivered cohort (accepted and not
+    // bounced), so a lead whose only mail bounced is not "contacted" and
+    // cannot inflate the reply rate (finding #49).
     prisma.emailLog.findMany({
-      where: acceptedWhere,
+      where: { ...acceptedWhere, bouncedAt: null },
       select: { leadId: true },
       distinct: ['leadId'],
     }),
     prisma.emailLog.findMany({
-      where: { ...acceptedWhere, repliedAt: { not: null } },
+      where: { ...acceptedWhere, bouncedAt: null, repliedAt: { not: null } },
       select: { leadId: true },
+    }),
+    prisma.emailLog.count({
+      where: { ...acceptedWhere, bouncedAt: null, openedAt: { not: null } },
+    }),
+    prisma.emailLog.count({
+      where: { ...acceptedWhere, bouncedAt: null, clickedAt: { not: null } },
     }),
     prisma.followUp.count({ where: { ...brandScope, userId: user.id, done: false } }),
     prisma.outreachBatch.count({
@@ -134,7 +146,7 @@ export async function performanceForUser(
   const acceptedGroup = groups.find((g) => g.outcome === SendOutcome.ACCEPTED)
   const emailsAttempted = groups.reduce((sum: number, g) => sum + g._count._all, 0)
   const emailsAccepted = acceptedGroup?._count._all ?? 0
-  const opened = acceptedGroup?._count.openedAt ?? 0
+  const opened = openedDelivered
   const bounced = acceptedGroup?._count.bouncedAt ?? 0
   const failed = groups.find((g) => g.outcome === SendOutcome.FAILED)?._count._all ?? 0
   const uniqueLeadsContacted = contactedLeads.length
@@ -150,10 +162,12 @@ export async function performanceForUser(
     emailsAttempted,
     emailsAccepted,
     uniqueLeadsContacted,
-    // "Delivered" is not separately tracked by both providers; accepted is the
-    // strongest claim we can make without per-provider delivery events.
-    delivered: emailsAccepted,
+    // Delivered = accepted minus bounced (bounce events now recorded by
+    // the email webhook); reporting all accepted mail as delivered
+    // overstated it by exactly the bounce count (finding #49).
+    delivered: deliveredCount(emailsAccepted, bounced),
     opened,
+    clicked: clickedDelivered,
     leadsReplied,
     replyMessages: repliedLogs.length,
     manualReplyRecords,
@@ -230,6 +244,8 @@ async function performanceGrouped(
     outcomeGroups,
     contactedPairs,
     repliedLogs,
+    openedDeliveredGroups,
+    clickedDeliveredGroups,
     pendingFollowUps,
     activeBatches,
     activeCampaigns,
@@ -246,10 +262,24 @@ async function performanceGrouped(
       by: ['sentById', 'outcome'], where, _count: { _all: true, openedAt: true, bouncedAt: true },
     }),
     // One row per (sender, lead): the number of rows per sender is the distinct-lead count.
-    prisma.emailLog.groupBy({ by: ['sentById', 'leadId'], where: acceptedWhere, _count: { _all: true } }),
+    prisma.emailLog.groupBy({
+      by: ['sentById', 'leadId'],
+      where: { ...acceptedWhere, bouncedAt: null },
+      _count: { _all: true },
+    }),
     prisma.emailLog.findMany({
-      where: { ...acceptedWhere, repliedAt: { not: null } },
+      where: { ...acceptedWhere, bouncedAt: null, repliedAt: { not: null } },
       select: { sentById: true, leadId: true },
+    }),
+    prisma.emailLog.groupBy({
+      by: ['sentById'],
+      where: { ...acceptedWhere, bouncedAt: null, openedAt: { not: null } },
+      _count: { _all: true },
+    }),
+    prisma.emailLog.groupBy({
+      by: ['sentById'],
+      where: { ...acceptedWhere, bouncedAt: null, clickedAt: { not: null } },
+      _count: { _all: true },
     }),
     countBy(() => prisma.followUp.groupBy({
       by: ['userId'], where: { ...brandScope, userId: { in: ids }, done: false }, _count: { _all: true },
@@ -300,6 +330,12 @@ async function performanceGrouped(
     }
   }
 
+  const openedDelivered = new Map<string, number>(
+    openedDeliveredGroups.map((g) => [g.sentById, g._count._all] as [string, number]),
+  )
+  const clickedDelivered = new Map<string, number>(
+    clickedDeliveredGroups.map((g: { sentById: string; _count: { _all: number } }) => [g.sentById, g._count._all] as [string, number]),
+  )
   const emailsAttempted = new Map<string, number>()
   const emailsAccepted = new Map<string, number>()
   const opened = new Map<string, number>()
@@ -309,7 +345,7 @@ async function performanceGrouped(
     emailsAttempted.set(g.sentById, (emailsAttempted.get(g.sentById) ?? 0) + g._count._all)
     if (g.outcome === SendOutcome.ACCEPTED) {
       emailsAccepted.set(g.sentById, g._count._all)
-      opened.set(g.sentById, g._count.openedAt)
+      opened.set(g.sentById, openedDelivered.get(g.sentById) ?? 0)
       bounced.set(g.sentById, g._count.bouncedAt)
     }
     if (g.outcome === SendOutcome.FAILED) failed.set(g.sentById, g._count._all)
@@ -328,8 +364,9 @@ async function performanceGrouped(
       emailsAttempted: emailsAttempted.get(user.id) ?? 0,
       emailsAccepted: accepted,
       uniqueLeadsContacted,
-      delivered: accepted,
+      delivered: deliveredCount(accepted, bounced.get(user.id) ?? 0),
       opened: opened.get(user.id) ?? 0,
+      clicked: clickedDelivered.get(user.id) ?? 0,
       leadsReplied,
       replyMessages: replyMessages.get(user.id) ?? 0,
       manualReplyRecords: manualByOwner.get(user.id) ?? 0,
@@ -380,7 +417,10 @@ export async function myPerformance(
   return {
     emailsSent: row.emailsAccepted,
     opened: row.opened,
-    openRate: rateOf(row.opened, row.emailsAccepted),
+    // Open rate is over delivered mail, matching the dashboard definition.
+    openRate: rateOf(row.opened, row.delivered),
+    clicked: row.clicked,
+    clickRate: rateOf(row.clicked, row.delivered),
     replied: row.leadsReplied,
     replyRate: row.replyRate,
     followUpsSent,

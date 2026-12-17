@@ -6,7 +6,7 @@ import { myPerformance } from '@/lib/server/performance'
 import type { MyPerformance } from '@/lib/workflow/types'
 
 const EMPTY: MyPerformance = {
-  emailsSent: 0, opened: 0, openRate: 0, replied: 0, replyRate: 0,
+  emailsSent: 0, opened: 0, openRate: 0, clicked: 0, clickRate: 0, replied: 0, replyRate: 0,
   followUpsSent: 0, bounced: 0, bounceRate: 0,
 }
 

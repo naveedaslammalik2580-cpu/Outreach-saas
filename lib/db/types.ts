@@ -86,20 +86,6 @@ export type UpdateCampaignInput = {
   templateId?: string
 }
 
-export type CreateEmailLogInput = {
-  /** The brand the message was sent as, frozen with the rest of the
-   *  attribution at send time. */
-  brandId: string
-  to: string
-  subject: string
-  body: string
-  leadId: string
-  sentById: string
-  campaignId?: string
-  senderAccountId?: string
-  scheduledAt?: Date
-}
-
 export type CreateFollowUpInput = {
   brandId: string
   scheduledAt: Date

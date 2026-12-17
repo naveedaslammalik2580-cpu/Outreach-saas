@@ -474,6 +474,8 @@ export interface UserPerformance {
   uniqueLeadsContacted: number
   delivered: number
   opened: number
+  /** Delivered emails with a recorded click. */
+  clicked: number
   /** Distinct contacted leads that replied. The reply-rate numerator. */
   leadsReplied: number
   /** Total provider-confirmed reply messages. Never the numerator. */
@@ -503,8 +505,11 @@ export interface MyPerformance {
   /** Provider-accepted emails. */
   emailsSent: number
   opened: number
-  /** Opened over emails sent. */
+  /** Opened over delivered. */
   openRate: number
+  clicked: number
+  /** Clicked over delivered. */
+  clickRate: number
   /** Distinct contacted leads that replied. */
   replied: number
   /** Distinct leads replied over distinct leads contacted, as in the team table. */

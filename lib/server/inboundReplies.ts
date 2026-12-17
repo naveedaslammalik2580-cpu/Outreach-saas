@@ -18,6 +18,7 @@ import { markLeadReplied } from '@/lib/db/leads'
 import { markEmailReplied } from '@/lib/db/emails'
 import { normalizeMessageId, parseMessageIdList } from '@/lib/email/messageId'
 import { recordProviderReply } from './replies'
+import { classifyInboundReply, senderMatchesLead } from './replyGuards'
 
 // ─── Body text ────────────────────────────────────────────────────────────────
 
@@ -69,7 +70,7 @@ const ORIGINATING_SELECT = {
   // happens to appear under elsewhere.
   brandId: true,
   workspaceId: true,
-  lead: { select: { id: true, workspaceId: true } },
+  lead: { select: { id: true, workspaceId: true, email: true } },
 } as const
 
 export type OriginatingMessage = {
@@ -77,7 +78,7 @@ export type OriginatingMessage = {
   leadId: string
   brandId: string
   workspaceId: string | null
-  lead: { id: string; workspaceId: string } | null
+  lead: { id: string; workspaceId: string; email: string } | null
 }
 
 export interface ThreadingHeaders {
@@ -169,6 +170,7 @@ export async function resolveOriginatingMessage(
 export type AttachResult =
   | { status: 'attached'; matchedBy: string; leadId: string; emailLogId: string; created: boolean }
   | { status: 'unmatched'; reason: 'no-threading-headers' | 'no-matching-message' }
+  | { status: 'ignored'; reason: 'sender-mismatch' | 'auto-reply' | 'delivery-status' }
   | { status: 'no-workspace' }
 
 /**
@@ -187,6 +189,8 @@ export async function attachInboundReply(input: {
   threading: ThreadingHeaders
   /** Tokens from `replies+<token>@domain` recipients; see `extractReplyTokens`. */
   replyTokens?: readonly string[]
+  /** Raw inbound headers, for auto-reply / DSN classification. */
+  headers?: Record<string, string | undefined> | null
 }): Promise<AttachResult> {
   const resolution = await resolveOriginatingMessage(input.threading, input.replyTokens)
   if (!resolution.matched) return { status: 'unmatched', reason: resolution.reason }
@@ -196,6 +200,22 @@ export async function attachInboundReply(input: {
   // of the thing being answered, and `recordProviderReply` re-validates them.
   const workspaceId = originating.workspaceId ?? originating.lead?.workspaceId
   if (!workspaceId) return { status: 'no-workspace' }
+
+  // Finding #47: referencing the conversation is not proof the lead wrote
+  // this. An auto-reply/DSN is not a human reply, and a sender who is
+  // neither the lead nor on the lead's company domain must not be able to
+  // forge a reply, stop the sequence, or inject body text. The caller
+  // retains these for review instead of recording them.
+  const classification = classifyInboundReply({
+    fromEmail: input.fromEmail,
+    subject: input.subject,
+    bodyText: input.bodyText,
+    headers: input.headers,
+  })
+  if (classification !== 'human') return { status: 'ignored', reason: classification }
+  if (originating.lead && !senderMatchesLead(input.fromEmail, originating.lead.email)) {
+    return { status: 'ignored', reason: 'sender-mismatch' }
+  }
 
   let created = false
   if (input.emailId) {

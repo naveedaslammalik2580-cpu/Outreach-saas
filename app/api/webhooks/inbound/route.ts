@@ -35,7 +35,13 @@ interface ResendInboundPayload {
 }
 
 /** Reasons an inbound message is retained for review instead of attached. */
-type UnmatchedReason = 'no-threading-headers' | 'no-matching-message' | 'headers-unavailable'
+type UnmatchedReason =
+  | 'no-threading-headers'
+  | 'no-matching-message'
+  | 'headers-unavailable'
+  | 'sender-mismatch'
+  | 'auto-reply'
+  | 'delivery-status'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -137,11 +143,29 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // event was already received. That is the authoritative dedup answer: the
     // read above can be raced, this cannot.
     if (isUniqueViolation(err)) {
-      console.info('[webhook/inbound] Duplicate event rejected by unique index:', emailId)
-      return NextResponse.json({ ok: true, duplicate: true })
+      // The row exists. It is only a duplicate if the first attempt actually
+      // finished: a row left `processed: false` by a transient failure must
+      // be reprocessed on redelivery, or the reply is lost forever while the
+      // provider believes it was delivered (finding #45).
+      const prior = emailId
+        ? await prisma.webhookLog
+            .findFirst({
+              where: { provider: 'resend-inbound', eventType: 'email.received', emailId },
+              select: { id: true, processed: true },
+            })
+            .catch(() => null)
+        : null
+      if (!prior || prior.processed) {
+        console.info('[webhook/inbound] Duplicate event rejected by unique index:', emailId)
+        return NextResponse.json({ ok: true, duplicate: true })
+      }
+      console.info('[webhook/inbound] Reprocessing previously failed event:', emailId)
+      logId = prior.id
+    } else {
+      console.error('[webhook/inbound] Failed to create WebhookLog:', err)
+      // Any other database error is non-fatal — proceed with processing.
+      // If processing then fails we return 5xx, so the provider redelivers.
     }
-    console.error('[webhook/inbound] Failed to create WebhookLog:', err)
-    // Any other database error is non-fatal — proceed with processing.
   }
 
   // 7. Validate we have a usable from address; if not, log and acknowledge
@@ -158,6 +182,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const received = emailId ? await fetchReceivedEmail(emailId) : null
     if (received && !received.ok) {
       console.warn('[webhook/inbound] Could not fetch received email', { emailId, reason: received.reason, status: received.status })
+      // Without the fetched headers/body we cannot resolve the reply, and
+      // the payload itself carries neither. A transient fetch failure
+      // (5xx / 429 / network) must not be finalised as "unmatched": return
+      // 503 so the provider redelivers and the unprocessed log row above
+      // lets that redelivery reprocess instead of reading as a duplicate.
+      const status = typeof received.status === 'number' ? received.status : null
+      const hasPayloadFallback = Boolean(data.headers || data.text || data.html)
+      if (!hasPayloadFallback && (status === null || status === 429 || status >= 500)) {
+        await finaliseLog(logId, false, `received-fetch-failed:${received.reason}`, t0)
+        return NextResponse.json({ ok: false, error: 'transient_fetch_failure' }, { status: 503 })
+      }
     }
 
     const payloadHeaders = lowercaseKeys(data.headers)
@@ -181,7 +216,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const receivedAt = payload.created_at ? new Date(payload.created_at) : new Date()
 
     // 9. Resolve and attach, from message identifiers only.
-    const result = await attachInboundReply({ emailId, fromEmail, subject, bodyText, receivedAt, threading, replyTokens })
+    const result = await attachInboundReply({ emailId, fromEmail, subject, bodyText, receivedAt, threading, replyTokens, headers })
 
     if (result.status === 'unmatched') {
       // When the fetch failed we never saw the real headers, so "no threading
@@ -207,6 +242,25 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ ok: true, unmatched: true, reason })
     }
 
+    if (result.status === 'ignored') {
+      // Auto-reply / delivery-status / sender that does not match the lead:
+      // retained for review, never recorded as a reply, sequence untouched.
+      await retainUnmatched({
+        payload,
+        emailId,
+        fromEmail,
+        data,
+        inReplyToRaw: headers['in-reply-to'] ?? null,
+        referencesRaw: headers['references'] ?? null,
+        bodyText: bodyText || null,
+        bodyHtml: html,
+        reason: result.reason,
+      })
+      console.info('[webhook/inbound] Inbound message ignored as reply', { reason: result.reason, emailId })
+      await finaliseLog(logId, true, result.reason, t0)
+      return NextResponse.json({ ok: true, ignored: true, reason: result.reason })
+    }
+
     if (result.status === 'no-workspace') {
       console.warn('[webhook/inbound] Originating message has no workspace, skipping')
       await finaliseLog(logId, true, 'no-workspace-on-originating', t0)
@@ -224,12 +278,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     await finaliseLog(logId, true, null, t0)
     return NextResponse.json({ ok: true })
   } catch (err) {
-    // Processing error — log but always return 200 to prevent retry storms
+    // Processing error — return 503 so the provider redelivers. The log row
+    // stays `processed: false`, and the unique-violation path above
+    // reprocesses it instead of answering "duplicate" (finding #45).
+    // Reply recording is idempotent on the provider message id, so a retry
+    // after a partial success cannot double-record.
     // Deliberately no from-address here: a failure path is exactly where a
     // customer's address would otherwise end up in the logs.
     console.error('[webhook/inbound] Failed to process inbound email', { emailId }, err)
     await finaliseLog(logId, false, String(err), t0)
-    return NextResponse.json({ ok: true, error: 'processing_error' })
+    return NextResponse.json({ ok: false, error: 'processing_error' }, { status: 503 })
   }
 }
 
@@ -302,9 +360,11 @@ async function retainUnmatched(input: {
       console.info('[webhook/inbound] Unmatched reply already retained:', input.emailId)
       return
     }
-    // Never fail the webhook over bookkeeping — a 500 here would make the
-    // provider retry a message we already decided we cannot route.
+    // Retention is the only record of this message. Swallowing the failure
+    // and acknowledging would lose it permanently, so let it propagate:
+    // the caller returns 503 and the provider redelivers (finding #45).
     console.error('[webhook/inbound] Failed to retain unmatched reply:', err)
+    throw err
   }
 }
 

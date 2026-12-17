@@ -1,17 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/lib/auth/withAuth'
 import type { AuthContext } from '@/lib/auth/withAuth'
-import { getAllEmailLogs, createEmailLog } from '@/lib/db'
-import { successResponse, errorResponse, notFoundResponse } from '@/lib/api/response'
-import { createEmailLogSchema } from '@/lib/api/validation'
-import { prisma } from '@/lib/db/client'
+import { getAllEmailLogs } from '@/lib/db'
+import { successResponse, errorResponse } from '@/lib/api/response'
 import { resolveActor } from '@/lib/server/authz'
-import {
-  canAccessBrandRecord,
-  listAccessibleBrandIds,
-  resolveBrandContext,
-  scopedBrandIds,
-} from '@/lib/server/brandAccess'
+import { resolveBrandContext, scopedBrandIds } from '@/lib/server/brandAccess'
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
@@ -56,46 +49,19 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   })(request)
 }
 
-export async function POST(request: NextRequest): Promise<NextResponse> {
-  return withAuth(async (_req, ctx: AuthContext) => {
-    try {
-      const resolved = await resolveActor(ctx)
-      if ('error' in resolved) return resolved.error
-      const { actor } = resolved
-
-      const body: unknown = await request.json()
-      const parsed = createEmailLogSchema.safeParse(body)
-      if (!parsed.success) {
-        return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid input')
-      }
-
-      // The brand follows the lead, exactly as the dispatcher does it. This
-      // endpoint records a message rather than sending one, but the attribution
-      // rules are the same.
-      const lead = await prisma.lead.findFirst({
-        where: { id: parsed.data.leadId, workspaceId: actor.workspaceId },
-        select: { id: true, brandId: true, ownerId: true, workspaceId: true },
-      })
-      if (!lead) return notFoundResponse('Lead')
-
-      const brandIds = await listAccessibleBrandIds(actor, { includeArchived: true })
-      if (!canAccessBrandRecord(actor, brandIds, lead)) return notFoundResponse('Lead')
-
-      const log = await createEmailLog({
-        ...parsed.data,
-        brandId: lead.brandId,
-        scheduledAt: parsed.data.scheduledAt ? new Date(parsed.data.scheduledAt) : undefined,
-        sentById: ctx.userId,
-      }, actor)
-
-      if (!log) return notFoundResponse('Email log context')
-
-      return successResponse(log, 201)
-    } catch (err) {
-      if (err instanceof Error && err.message === 'Cannot send email to unsubscribed lead') {
-        return errorResponse(err.message, 422)
-      }
-      return errorResponse('Failed to create email log', 500)
-    }
-  })(request)
+/**
+ * Direct EmailLog creation is removed (finding #50).
+ *
+ * This endpoint let any authenticated user fabricate a SENT/ACCEPTED log row
+ * for an accessible lead with no provider send behind it, inflating sent /
+ * delivered metrics and history. Real sends are recorded by the dispatcher
+ * and Gmail mailbox paths; a reply received out of band is recorded through
+ * the manual-reply flow, which is marked MANUAL and counted separately.
+ * 410 (not 404) so any stale client fails loudly instead of silently.
+ */
+export async function POST(): Promise<NextResponse> {
+  return errorResponse(
+    'Direct email-log creation is no longer supported. Send through a campaign, sequence or mailbox, or record an external reply instead.',
+    410,
+  )
 }

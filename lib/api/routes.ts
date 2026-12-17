@@ -31,7 +31,7 @@
  *
  * Email Logs
  *   GET    /api/emails                 — list workspace emails (?limit=100)
- *   POST   /api/emails                 — log sent email (422 if lead unsubscribed)
+ *   POST   /api/emails                 — 410, direct log creation removed (#50)
  *   GET    /api/emails/:id             — get email log
  *   PATCH  /api/emails/:id/status      — update email status { status: EmailStatus }
  *

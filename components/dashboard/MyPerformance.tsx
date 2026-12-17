@@ -35,7 +35,7 @@ export function MyPerformance() {
 
       {isLoading && (
         <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
-          {Array.from({ length: 5 }).map((_, i) => <StatCardSkeleton key={i} />)}
+          {Array.from({ length: 6 }).map((_, i) => <StatCardSkeleton key={i} />)}
         </div>
       )}
 
@@ -46,6 +46,12 @@ export function MyPerformance() {
             label="Emails Opened"
             value={figures.opened}
             subtext={`${pct(figures.openRate)} of emails sent`}
+            accentColor="rgb(var(--color-success))"
+          />
+          <StatCard
+            label="Links Clicked"
+            value={figures.clicked}
+            subtext={`${pct(figures.clickRate)} of emails sent`}
             accentColor="rgb(var(--color-success))"
           />
           <StatCard

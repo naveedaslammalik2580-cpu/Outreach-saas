@@ -133,19 +133,6 @@ export const updateCampaignSchema = z.object({
   templateId: z.string().optional(),
 })
 
-export const createEmailLogSchema = z.object({
-  to: z.string().email(),
-  subject: sanitisedString(),
-  body: z
-    .string()
-    .min(1)
-    .transform((v) => sanitiseString(v)),
-  leadId: z.string().min(1),
-  campaignId: z.string().optional(),
-  senderAccountId: z.string().optional(),
-  scheduledAt: z.string().datetime().optional(),
-})
-
 export const createFollowUpSchema = z.object({
   scheduledAt: z.string().datetime(),
   note: sanitisedText(),

@@ -93,20 +93,49 @@ async function emailCounts(scope: Record<string, unknown>) {
   const [sentAgg, deliveredAgg] = await Promise.all([
     prisma.emailLog.aggregate({
       where: { ...scope, ...SENT },
-      _count: { _all: true, clickedAt: true, bouncedAt: true },
+      _count: { _all: true, bouncedAt: true },
     }),
     prisma.emailLog.aggregate({
       where: { ...scope, ...DELIVERED },
-      _count: { _all: true, openedAt: true },
+      _count: { _all: true, openedAt: true, clickedAt: true },
     }),
   ])
   return {
     sent: sentAgg._count._all,
-    clicked: sentAgg._count.clickedAt,
+    // Clicked/opened are counted inside the delivered set only, so a
+    // bounced message can never inflate an engagement rate (finding #49).
+    clicked: deliveredAgg._count.clickedAt,
     bounced: sentAgg._count.bouncedAt,
     delivered: deliveredAgg._count._all,
     opened: deliveredAgg._count.openedAt,
   }
+}
+
+/**
+ * Cohort reply count (finding #49): distinct leads who replied *and* are in
+ * the delivered cohort for this scope. The previous numerator was every
+ * LeadReply lead all-time (including manual records for leads never emailed
+ * in scope) over delivered emails — two different populations, capped at
+ * 100% to hide it. Now numerator ⊆ denominator's leads by construction.
+ */
+async function cohortRepliedLeadCount(
+  scope: Record<string, unknown>,
+  replyWhere: Record<string, unknown>,
+): Promise<number> {
+  const [deliveredLeads, repliedLeads] = await Promise.all([
+    prisma.emailLog.findMany({
+      where: { ...scope, ...DELIVERED },
+      select: { leadId: true },
+      distinct: ['leadId'],
+    }),
+    prisma.leadReply.findMany({
+      where: replyWhere,
+      select: { leadId: true },
+      distinct: ['leadId'],
+    }),
+  ])
+  const delivered = new Set(deliveredLeads.map((r: { leadId: string }) => r.leadId))
+  return repliedLeads.filter((r: { leadId: string }) => delivered.has(r.leadId)).length
 }
 
 async function workspaceTimeZone(workspaceId: string): Promise<string> {
@@ -136,19 +165,17 @@ export async function getUserMetrics(userId: string, workspaceId: string, brandI
   const [
     totalLeads,
     { sent: totalEmailsSent, delivered, opened, clicked },
-    repliedLeads,
+    repliedLeadCount,
     stageGroups,
     followUpsDue,
     followUpsOverdue,
   ] = await Promise.all([
     prisma.lead.count({ where: { ownerId: userId, workspaceId, brandId: { in: brandIds } } }),
     emailCounts(sentByUser),
-    // Leads, not messages: a lead who replies three times has replied once.
-    // Includes replies recorded by hand, which set no flag on any EmailLog.
-    prisma.leadReply.findMany({
-      where: { workspaceId, brandId: { in: brandIds }, lead: { ownerId: userId } },
-      select: { leadId: true },
-      distinct: ['leadId'],
+    // Cohort numerator: replied leads who were actually delivered mail
+    // from this user in scope (manual records included only then).
+    cohortRepliedLeadCount(sentByUser, {
+      workspaceId, brandId: { in: brandIds }, lead: { ownerId: userId },
     }),
     prisma.lead.groupBy({
       by: ['stage'],
@@ -169,7 +196,7 @@ export async function getUserMetrics(userId: string, workspaceId: string, brandI
   // as the dashboard defines it (Team Performance uses leads replied ÷ leads
   // contacted instead). Click rate: first clicks ÷ delivered.
   const openRate = percent(opened, delivered)
-  const replyRate = percent(repliedLeads.length, delivered)
+  const replyRate = percent(repliedLeadCount, delivered)
   const clickRate = percent(clicked, delivered)
 
   const leadsPerStage: Record<Stage, number> = {
@@ -215,16 +242,12 @@ export async function getAdminMetrics(workspaceId: string, brandIds: string[]): 
   // The workspace timezone read runs alongside the first wave instead of
   // before it: only the follow-up windows need it, so it should not add a
   // sequential round trip in front of every other figure.
-  const [timeZone, totalLeads, totalUsers, email, repliedLeads] = await Promise.all([
+  const [timeZone, totalLeads, totalUsers, email, repliedLeadCount] = await Promise.all([
     workspaceTimeZone(workspaceId),
     prisma.lead.count({ where: scope }),
     prisma.user.count({ where: { workspaceId } }),
     emailCounts(scope),
-    prisma.leadReply.findMany({
-      where: { workspaceId, brandId: { in: brandIds } },
-      select: { leadId: true },
-      distinct: ['leadId'],
-    }),
+    cohortRepliedLeadCount(scope, { workspaceId, brandId: { in: brandIds } }),
   ])
   const { sent: totalEmailsSent, delivered, opened, clicked, bounced } = email
   const { due: now, overdue: startOfToday } = followUpWindows(new Date(), timeZone)
@@ -251,7 +274,15 @@ export async function getAdminMetrics(workspaceId: string, brandIds: string[]): 
       select: {
         id: true,
         name: true,
-        _count: { select: { emailLogs: { where: { brandId: { in: brandIds } } } } },
+        // Accepted outreach only — failed/uncertain/transactional logs must
+        // not make somebody the "top performer" (finding #49).
+        _count: {
+          select: {
+            emailLogs: {
+              where: { brandId: { in: brandIds }, outcome: 'ACCEPTED', source: { not: 'TRANSACTIONAL' } },
+            },
+          },
+        },
       },
     }),
     prisma.campaign.findMany({
@@ -259,7 +290,13 @@ export async function getAdminMetrics(workspaceId: string, brandIds: string[]): 
       select: {
         id: true,
         name: true,
-        _count: { select: { emailLogs: { where: { brandId: { in: brandIds } } } } },
+        _count: {
+          select: {
+            emailLogs: {
+              where: { brandId: { in: brandIds }, outcome: 'ACCEPTED', source: { not: 'TRANSACTIONAL' } },
+            },
+          },
+        },
       },
     }),
     prisma.senderAccount.findMany({
@@ -277,7 +314,7 @@ export async function getAdminMetrics(workspaceId: string, brandIds: string[]): 
   // Same definitions as the member figures. Bounce rate is over everything sent,
   // since a bounced email is by definition not in the delivered set.
   const openRate = percent(opened, delivered)
-  const replyRate = percent(repliedLeads.length, delivered)
+  const replyRate = percent(repliedLeadCount, delivered)
   const clickRate = percent(clicked, delivered)
   const bounceRate = percent(bounced, totalEmailsSent)
 
@@ -308,24 +345,42 @@ export async function getAdminMetrics(workspaceId: string, brandIds: string[]): 
   // list above is brand-scoped, so adding a brand filter here would change
   // the numbers rather than preserve them.
   const campaignIds = campaigns.map((c) => c.id)
-  const campaignGroups = campaignIds.length === 0 ? [] : await prisma.emailLog.groupBy({
-    by: ['campaignId'],
-    where: { campaignId: { in: campaignIds } },
-    _count: { _all: true, openedAt: true, repliedAt: true, bouncedAt: true },
-  })
-  type CampaignCount = { _all: number; openedAt: number; repliedAt: number; bouncedAt: number }
+  // `sent` is provider-accepted outreach only (not every log row, which
+  // included failed/uncertain attempts), and opened/replied are counted
+  // inside the delivered subset so bounced mail cannot inflate them.
+  const [campaignGroups, campaignDeliveredGroups] = campaignIds.length === 0
+    ? [[], []]
+    : await Promise.all([
+        prisma.emailLog.groupBy({
+          by: ['campaignId'],
+          where: { campaignId: { in: campaignIds }, ...SENT },
+          _count: { _all: true, bouncedAt: true },
+        }),
+        prisma.emailLog.groupBy({
+          by: ['campaignId'],
+          where: { campaignId: { in: campaignIds }, ...DELIVERED },
+          _count: { openedAt: true, repliedAt: true },
+        }),
+      ])
+  type CampaignCount = { _all: number; bouncedAt: number }
+  type CampaignDeliveredCount = { openedAt: number; repliedAt: number }
   const byCampaignId = new Map<string, CampaignCount>(
     (campaignGroups as Array<{ campaignId: string | null; _count: CampaignCount }>)
       .filter((g): g is { campaignId: string; _count: CampaignCount } => g.campaignId !== null)
       .map((g) => [g.campaignId, g._count] as [string, CampaignCount]),
   )
+  const deliveredByCampaignId = new Map<string, CampaignDeliveredCount>(
+    (campaignDeliveredGroups as Array<{ campaignId: string | null; _count: CampaignDeliveredCount }>)
+      .filter((g): g is { campaignId: string; _count: CampaignDeliveredCount } => g.campaignId !== null)
+      .map((g) => [g.campaignId, g._count] as [string, CampaignDeliveredCount]),
+  )
 
   const campaignStats = campaigns.map((campaign) => ({
     campaignId: campaign.id,
     name: campaign.name,
-    sent: campaign._count.emailLogs,
-    opened: byCampaignId.get(campaign.id)?.openedAt ?? 0,
-    replied: byCampaignId.get(campaign.id)?.repliedAt ?? 0,
+    sent: byCampaignId.get(campaign.id)?._all ?? 0,
+    opened: deliveredByCampaignId.get(campaign.id)?.openedAt ?? 0,
+    replied: deliveredByCampaignId.get(campaign.id)?.repliedAt ?? 0,
     bounced: byCampaignId.get(campaign.id)?.bouncedAt ?? 0,
   }))
 
