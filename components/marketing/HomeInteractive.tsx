@@ -101,12 +101,14 @@ const FAQS = [
 export function FaqAccordion() {
   const [open, setOpen] = useState<number | null>(0)
   return (
-    <div className="sl-faq-grid">
+    <div className="sl-faq-list">
       {FAQS.map(([q, a], i) => (
         <div className="sl-qa" key={q}>
           <button className="sl-qa-btn" aria-expanded={open === i} onClick={() => setOpen(open === i ? null : i)}>
             <span>{q}</span>
-            <span className="sl-qa-plus" aria-hidden="true">{open === i ? '×' : '+'}</span>
+            <span className={`sl-qa-chevron${open === i ? ' sl-qa-chevron-open' : ''}`} aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+            </span>
           </button>
           {open === i && <p>{a}</p>}
         </div>

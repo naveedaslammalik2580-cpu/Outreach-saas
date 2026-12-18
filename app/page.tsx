@@ -172,9 +172,13 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="sl-section sl-reveal" id="faq">
-        <div className="sl-center"><h2>Frequently asked questions</h2></div>
-        <FaqAccordion />
+      <section className="sl-faq-section sl-reveal" id="faq">
+        <span className="sl-faq-shape sl-faq-shape-a" aria-hidden="true" />
+        <span className="sl-faq-shape sl-faq-shape-b" aria-hidden="true" />
+        <div className="sl-faq-card">
+          <h2 className="sl-faq-title">Frequently Asked <strong>Questions</strong></h2>
+          <FaqAccordion />
+        </div>
       </section>
 
       <section className="sl-cta sl-reveal">
