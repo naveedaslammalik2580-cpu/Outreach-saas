@@ -68,24 +68,41 @@ export default function HomePage() {
           <h2>Follow-ups should not live in your head.</h2>
           <p className="sl-sub">Leads in a spreadsheet. Replies buried in an inbox. The second email never sent.</p>
         </div>
-        <div className="sl-grid2">
-          <div className="sl-card sl-ba-before">
+        <div className="sl-ba-stage">
+          <div className="sl-ba-label sl-ba-label-before" aria-hidden="true"><span>|</span> Before</div>
+          <div className="sl-ba-label sl-ba-label-after" aria-hidden="true">After <span>|</span></div>
+          <div className="sl-card sl-ba-card sl-ba-before">
             <span className="sl-badge">BEFORE · MANUAL OUTREACH</span>
-            <ul>
-              <li>✕ Leads scattered across sheets and notes</li>
-              <li>✕ Follow-ups forgotten after the first email</li>
-              <li>✕ A reply arrives, but the sequence keeps sending</li>
-              <li>✕ No idea who opened, clicked or replied</li>
+            <ul className="sl-ba-list">
+              <li><span className="sl-ba-icon sl-ba-icon-x" aria-hidden="true">✕</span>Leads scattered across sheets and notes</li>
+              <li><span className="sl-ba-icon sl-ba-icon-x" aria-hidden="true">✕</span>Follow-ups forgotten after the first email</li>
+              <li><span className="sl-ba-icon sl-ba-icon-x" aria-hidden="true">✕</span>A reply arrives, but the sequence keeps sending</li>
+              <li><span className="sl-ba-icon sl-ba-icon-x" aria-hidden="true">✕</span>No idea who opened, clicked or replied</li>
             </ul>
+            <div className="sl-ba-visual sl-ba-visual-before">
+              <div className="sl-mini-row"><span>leads-final-v3.xlsx</span><span>?</span></div>
+              <div className="sl-mini-row"><span>Inbox · 1,248 unread</span><span>reply buried</span></div>
+              <div className="sl-mini-row"><span>Follow-up reminder</span><span>forgotten</span></div>
+            </div>
           </div>
-          <div className="sl-card sl-ba-after">
+          <div className="sl-card sl-ba-card sl-ba-after">
             <span className="sl-badge sl-badge-violet">AFTER · TETRAMAGNET</span>
-            <ul>
-              <li>✓ One lead list, duplicates checked on import</li>
-              <li>✓ Follow-up sequence approved once, sent on schedule</li>
-              <li>✓ Automated follow-ups stop the moment a lead replies</li>
-              <li>✓ Open, click and reply tracking on every campaign</li>
+            <ul className="sl-ba-list">
+              <li><span className="sl-ba-icon sl-ba-icon-ok" aria-hidden="true">✓</span>One lead list, duplicates checked on import</li>
+              <li><span className="sl-ba-icon sl-ba-icon-ok" aria-hidden="true">✓</span>Follow-up sequence approved once, sent on schedule</li>
+              <li><span className="sl-ba-icon sl-ba-icon-ok" aria-hidden="true">✓</span>Automated follow-ups stop the moment a lead replies</li>
+              <li><span className="sl-ba-icon sl-ba-icon-ok" aria-hidden="true">✓</span>Open, click and reply tracking on every campaign</li>
             </ul>
+            <div className="sl-ba-visual sl-ba-visual-after">
+              <div className="sl-ba-steps">
+                <span className="sl-ba-chip">Day 1 Email</span>
+                <span aria-hidden="true">→</span>
+                <span className="sl-ba-chip">Day 3 Follow-up</span>
+                <span aria-hidden="true">→</span>
+                <span className="sl-ba-chip sl-ba-chip-reply">✓ Reply · stopped</span>
+              </div>
+            </div>
+            <div className="sl-ba-note">Follow-ups stop on reply — automatically.</div>
           </div>
         </div>
       </section>
