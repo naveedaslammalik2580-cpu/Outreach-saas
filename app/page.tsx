@@ -48,6 +48,7 @@ export default function HomePage() {
       </header>
 
       <section className="sl-hero sl-reveal p2-hero">
+       <div className="p2-hero-split">
         <div className="p2-hero-text">
           <span className="sl-eyebrow">COLD EMAIL OUTREACH SOFTWARE</span>
           <h1>Send outreach from your own Gmail.<br /><span className="sl-grad">Never lose a reply.</span></h1>
@@ -66,6 +67,7 @@ export default function HomePage() {
             <span>Temporary development placeholder — genuine screenshot to be added</span>
           </div>
         </div>
+       </div>
       </section>
 
       <section className="sl-section sl-reveal">
