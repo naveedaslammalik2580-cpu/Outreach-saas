@@ -43,6 +43,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       mailboxConnectionId: connection.id,
     })
     if (!result.success) return errorResponse(result.error ?? 'Gmail test send failed', 502)
+    // A test send is still a send from this mailbox: count it in the daily
+    // usage display. It intentionally creates no EmailLog — that table is
+    // outreach history keyed to a lead, and a mailbox test has no lead.
+    await prisma.senderAccount.update({
+      where: { id: sender.id },
+      data: { dailySent: { increment: 1 } },
+    }).catch((error) => console.error('[api:gmail-test] usage increment failed', error))
     return successResponse({ ok: true, message: `Test email sent to ${sender.email}` })
   })(request)
 }

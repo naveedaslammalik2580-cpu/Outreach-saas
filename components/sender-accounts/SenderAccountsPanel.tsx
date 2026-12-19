@@ -90,7 +90,12 @@ export function SenderAccountsPanel() {
   const { data, error, isLoading, mutate } = useSWR(
     ready ? ['sender-accounts', selectedId, page] : null,
     () => listSenderAccounts(page),
+    { keepPreviousData: true },
   )
+  // The fetcher resolves with { data: null, error } instead of throwing, so
+  // SWR's own error is undefined on an API failure and the panel used to show
+  // the empty state ("No sender accounts") for a failed load.
+  const loadError = error || data?.error
 
   const blurField = (name: string, value: string) => {
     const err = validateField(name, value)
@@ -280,9 +285,9 @@ export function SenderAccountsPanel() {
 
   return (
     <>
-      {error && <p className="text-danger text-sm mb-4">Failed to load sender accounts.</p>}
+      {loadError && <p className="text-danger text-sm mb-4">Failed to load sender accounts. Please reload.</p>}
 
-      {!isLoading && !error && tableRows.length === 0 ? (
+      {!isLoading && !loadError && tableRows.length === 0 ? (
         <EmptyState
           icon="📧"
           title="No sender accounts"

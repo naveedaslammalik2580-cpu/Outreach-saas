@@ -76,3 +76,22 @@ export class DatabaseUnavailableError extends Error {
     this.name = 'DatabaseUnavailableError'
   }
 }
+
+/**
+ * Retry a read once or twice when the database was momentarily unavailable
+ * (pool timeout P2024, dropped connection). Live testing 2026-12-19 showed
+ * dashboard/replies/senders failing intermittently while the same query
+ * succeeded on reload — a transient pool saturation, not bad data. Only
+ * unavailability is retried; real errors surface immediately.
+ */
+export async function withDatabaseRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
+  let last: unknown
+  for (let i = 0; i < attempts; i++) {
+    try { return await fn() } catch (error) {
+      last = error
+      if (!isDatabaseUnavailable(error) && !(error instanceof DatabaseUnavailableError)) throw error
+      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 250 * (i + 1)))
+    }
+  }
+  throw last
+}

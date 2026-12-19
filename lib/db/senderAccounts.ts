@@ -1,4 +1,5 @@
 import { principalBrandAccessWithin } from '@/lib/server/brandAccess'
+import { DatabaseUnavailableError, isDatabaseUnavailable } from './availability'
 import { prisma } from './client'
 import type { CreateSenderAccountInput, UpdateSenderAccountInput } from './types'
 import { WarmupStatus, type Prisma } from '@prisma/client'
@@ -113,6 +114,7 @@ export async function getSenderAccountsPage(
     return { items, total }
   } catch (error) {
     console.error('[senderAccounts:getSenderAccountsPage]', error)
+    if (isDatabaseUnavailable(error)) throw new DatabaseUnavailableError()
     return null
   }
 }

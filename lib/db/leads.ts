@@ -1,4 +1,5 @@
 import { principalBrandAccessWithin } from '@/lib/server/brandAccess'
+import { DatabaseUnavailableError, isDatabaseUnavailable } from './availability'
 import { settleBatchCompletion } from '@/lib/server/batches'
 import { prisma } from './client'
 import { normalizeLeadEmail } from '@/lib/server/leadEmail'
@@ -465,6 +466,7 @@ export async function getRepliesPage(
     return { items, total }
   } catch (error) {
     console.error('[leads:getRepliesPage]', error)
+    if (isDatabaseUnavailable(error)) throw new DatabaseUnavailableError()
     return null
   }
 }

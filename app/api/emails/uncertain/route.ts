@@ -4,6 +4,7 @@ import { SendOutcome } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
 import { successResponse, forbiddenResponse } from '@/lib/api/response'
 import { withActor } from '@/lib/server/route'
+import { withDatabaseRetry } from '@/lib/db/availability'
 
 export const dynamic = 'force-dynamic'
 
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const brandIds = scopedBrandIds(await resolveBrandContext(actor, req.url))
     const where = { workspaceId: actor.workspaceId, brandId: { in: brandIds }, outcome: SendOutcome.UNCERTAIN }
 
-    const [rows, total] = await Promise.all([
+    const [rows, total] = await withDatabaseRetry(() => Promise.all([
       prisma.emailLog.findMany({
         where,
         // Only what is needed to identify and reconcile the attempt. No body,
@@ -55,7 +56,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         take: limit,
       }),
       prisma.emailLog.count({ where }),
-    ])
+    ]))
 
     const items = rows.map((row) => ({
       id: row.id,

@@ -5,7 +5,7 @@ import { withAuth } from '@/lib/auth/withAuth'
 import type { AuthContext } from '@/lib/auth/withAuth'
 import { getUserMetrics, getAdminMetrics } from '@/lib/db'
 import { successResponse, errorResponse } from '@/lib/api/response'
-import { isDatabaseUnavailable } from '@/lib/db/availability'
+import { isDatabaseUnavailable, withDatabaseRetry } from '@/lib/db/availability'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,11 +18,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       const ids = scopedBrandIds(await resolveBrandContext(actor, request.url))
 
       if (actor.isAdmin) {
-        const metrics = await getAdminMetrics(actor.workspaceId, ids)
+        const metrics = await withDatabaseRetry(() => getAdminMetrics(actor.workspaceId, ids))
         return successResponse(metrics)
       }
 
-      const metrics = await getUserMetrics(actor.userId, actor.workspaceId, ids)
+      const metrics = await withDatabaseRetry(() => getUserMetrics(actor.userId, actor.workspaceId, ids))
       return successResponse(metrics)
     } catch (error) {
       // This used to be a bare `catch {}`. Every failure — a pool timeout, a

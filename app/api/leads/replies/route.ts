@@ -5,6 +5,7 @@ import { getRepliesPage } from '@/lib/db'
 import { resolveActor, resolveTargetOwner } from '@/lib/server/authz'
 import { resolveBrandContext, scopedBrandIds } from '@/lib/server/brandAccess'
 import { successResponse, errorResponse } from '@/lib/api/response'
+import { isDatabaseUnavailable, withDatabaseRetry } from '@/lib/db/availability'
 
 export const dynamic = 'force-dynamic'
 
@@ -27,14 +28,14 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         ownerId = target.ownerId
       }
       const brandCtx = await resolveBrandContext(actor, request.url)
-      const result = await getRepliesPage(
+      const result = await withDatabaseRetry(() => getRepliesPage(
         actor.workspaceId,
         scopedBrandIds(brandCtx),
         ownerId,
         skip,
         limit,
         searchParams.get('handled') === 'true',
-      )
+      ))
       if (!result) return errorResponse('Failed to fetch replies', 500)
 
       return successResponse({
@@ -46,7 +47,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
           totalPages: Math.ceil(result.total / limit),
         },
       })
-    } catch {
+    } catch (error) {
+      console.error('[api:replies]', error)
+      if (isDatabaseUnavailable(error)) return errorResponse('Replies are temporarily unavailable. Please try again shortly.', 503)
       return errorResponse('Failed to fetch replies', 500)
     }
   })(request)

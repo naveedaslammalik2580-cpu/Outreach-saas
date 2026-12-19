@@ -5,6 +5,7 @@ import { getSenderAccountsPage, createSenderAccount, SenderSignatureError } from
 import { successResponse, errorResponse } from '@/lib/api/response'
 import { createSenderAccountSchema } from '@/lib/api/validation'
 import { resolveActor } from '@/lib/server/authz'
+import { isDatabaseUnavailable, withDatabaseRetry } from '@/lib/db/availability'
 import {
   requireBrandAccess,
   resolveBrandContext,
@@ -29,17 +30,19 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
       // Every sender on the caller's brands, whoever created it: senders are
       // shared by brand. Admins hold every brand, so they see the workspace.
-      const result = await getSenderAccountsPage(
+      const result = await withDatabaseRetry(() => getSenderAccountsPage(
         resolved.actor.workspaceId,
         skip,
         limit,
         scopedBrandIds(brandCtx),
-      )
+      ))
       if (!result) return errorResponse('Failed to fetch sender accounts', 500)
 
       const totalPages = Math.max(1, Math.ceil(result.total / limit))
       return successResponse({ items: result.items, pagination: { page, limit, total: result.total, totalPages } })
-    } catch {
+    } catch (error) {
+      console.error('[api:sender-accounts]', error)
+      if (isDatabaseUnavailable(error)) return errorResponse('Sender accounts are temporarily unavailable. Please try again shortly.', 503)
       return errorResponse('Failed to fetch sender accounts', 500)
     }
   })(request)
