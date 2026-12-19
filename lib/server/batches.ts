@@ -174,14 +174,13 @@ export async function createBatch(input: {
       steps: { create: [{ stepNumber: 1, delayDays: 0, subject: '', body: '' }] },
       recipients: {
         create: leads.map((lead) => ({
-          brandId: input.brandId,
           leadId: lead.id,
           leadEmail: lead.email,
           leadName: `${lead.firstName} ${lead.lastName}`.trim(),
           leadCompany: lead.company,
           steps: {
             create: [
-              { stepNumber: 1, state: RecipientStepState.PENDING, brandId: input.brandId },
+              { stepNumber: 1, state: RecipientStepState.PENDING },
             ],
           },
         })),
@@ -255,7 +254,6 @@ export async function addRecipients(
               create: batch.steps.map((s) => ({
                 stepNumber: s.stepNumber,
                 state: RecipientStepState.PENDING,
-                brandId: batch.brandId,
               })),
             },
           },
