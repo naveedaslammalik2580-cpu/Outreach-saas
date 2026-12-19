@@ -384,3 +384,33 @@
 @media (prefers-reduced-motion: reduce) {
   .sl-gmail-panel, .sl-gmail-approved, .sl-gmail-reply { animation:none !important; transition:none !important; }
 }
+
+/* Phase 2: Hero, Problem, How It Works */
+.p2-hero-text { max-width:760px; margin:0 auto; text-align:center; }
+.p2-hero .sl-btn { border-radius:8px; }
+.p2-support { margin:18px 0 0; color:#475569; font-size:14px; font-weight:650; }
+.p2-shot { max-width:1040px; margin:48px auto 0; background:#fff; border:1px solid #E2E8F0; border-radius:14px; box-shadow:0 18px 42px rgba(17,28,58,.10); overflow:hidden; text-align:left; }
+.p2-shot-bar { display:flex; align-items:center; gap:7px; padding:12px 16px; border-bottom:1px solid #EEF2F7; background:#F8FAFC; }
+.p2-shot-bar span { width:10px; height:10px; border-radius:50%; background:#CBD5E1; }
+.p2-shot-bar em { margin-left:10px; color:#64748B; font-size:12.5px; font-style:normal; }
+.p2-shot-body { min-height:360px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:40px 24px; text-align:center; background:#FBFAFF; color:#111C3A; }
+.p2-shot-body strong { font-size:20px; }
+.p2-shot-body span { color:#64748B; font-size:14px; }
+.sl-ba-stage { min-height:500px; }
+.sl-ba-before { transform:none; box-shadow:0 18px 42px rgba(17,28,58,.10); }
+.sl-ba-before:hover { transform:none; }
+.sl-ba-after { box-shadow:0 18px 42px rgba(17,28,58,.10); }
+.p2-steps { position:relative; display:grid; grid-template-columns:repeat(3,1fr); gap:22px; max-width:1040px; margin:42px auto 0; padding:0; list-style:none; }
+.p2-steps::before { content:''; position:absolute; top:25px; left:17%; right:17%; border-top:2px solid #DDD6FE; }
+.p2-step { position:relative; background:#fff; border:1px solid #E2E8F0; border-radius:14px; padding:28px 24px; box-shadow:0 18px 42px rgba(17,28,58,.10); }
+.p2-num { position:relative; z-index:1; display:flex; align-items:center; justify-content:center; width:50px; height:50px; border-radius:50%; background:#6D28D9; color:#fff; font-size:19px; font-weight:900; margin-bottom:18px; }
+.p2-step h3 { margin:0 0 10px; color:#111C3A; font-size:19px; }
+.p2-step p { margin:0; color:#475569; font-size:15px; line-height:1.65; }
+.p2-mobile-nav { display:none; position:relative; }
+.p2-mobile-nav summary { list-style:none; cursor:pointer; border:1px solid #E2E8F0; border-radius:8px; padding:9px 12px; font-weight:800; color:#111C3A; }
+.p2-mobile-nav summary::-webkit-details-marker { display:none; }
+.p2-mobile-nav nav { position:absolute; right:0; top:48px; z-index:30; display:flex; flex-direction:column; gap:4px; min-width:190px; padding:8px; background:#fff; border:1px solid #E2E8F0; border-radius:14px; box-shadow:0 18px 42px rgba(17,28,58,.10); }
+.p2-mobile-nav nav a { padding:10px 12px; border-radius:8px; color:#111C3A; text-decoration:none; font-weight:650; }
+@media (max-width:900px) { .p2-steps { grid-template-columns:1fr; max-width:620px; } .p2-steps::before { top:0; bottom:0; left:49px; right:auto; border-top:0; border-left:2px solid #DDD6FE; } }
+@media (max-width:760px) { .p2-mobile-nav { display:block; } .p2-shot { margin-top:36px; } .p2-shot-body { min-height:240px; } .sl-ba-stage { min-height:0; } }
+@media (prefers-reduced-motion: reduce) { .p2-step, .p2-shot, .sl-ba-before, .sl-ba-after { animation:none !important; transition:none !important; } }
