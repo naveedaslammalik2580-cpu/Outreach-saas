@@ -6,7 +6,7 @@
  * A member reaching this sees only their own row — the API refuses a
  * request for anyone else, so hiding the UI is not the only control.
  */
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import useSWR from 'swr'
 import { Spinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -30,22 +30,11 @@ const FIELD_STYLE: React.CSSProperties = {
 // instead of rendering "undefined".
 const COLUMNS: Array<{ key: keyof UserPerformance; label: string; accent?: string }> = [
   { key: 'leadsOwned', label: 'Leads' },
-  { key: 'emailsAttempted', label: 'Attempted' },
-  { key: 'emailsAccepted', label: 'Emails sent', accent: 'rgb(var(--color-success))' },
-  { key: 'gmailSent', label: 'via Gmail' },
-  { key: 'brevoSent', label: 'via Brevo' },
-  { key: 'resendSent', label: 'via Resend' },
-  { key: 'mailboxStatus', label: 'Gmail mailbox' },
-  { key: 'uniqueLeadsContacted', label: 'Leads contacted' },
+  { key: 'emailsAccepted', label: 'Sent', accent: 'rgb(var(--color-success))' },
   { key: 'delivered', label: 'Delivered' },
   { key: 'opened', label: 'Opened' },
   { key: 'leadsReplied', label: 'Replied', accent: 'rgb(var(--color-success))' },
   { key: 'replyRate', label: 'Reply %' },
-  { key: 'bounced', label: 'Bounced', accent: 'rgb(var(--color-warning))' },
-  { key: 'failed', label: 'Failed', accent: 'rgb(var(--color-danger))' },
-  { key: 'pendingFollowUps', label: 'Follow-ups' },
-  { key: 'activeBatches', label: 'Batches' },
-  { key: 'activeCampaigns', label: 'Campaigns' },
 ]
 
 export function PerformancePanel() {
@@ -54,6 +43,7 @@ export function PerformancePanel() {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [campaignId, setCampaignId] = useState('')
+  const [expandedId, setExpandedId] = useState<string | null>(null)
 
   const { data, isLoading } = useSWR(
     ['performance', userId, from, to, campaignId],
@@ -152,14 +142,16 @@ export function PerformancePanel() {
                     {c.label}
                   </th>
                 ))}
+                <th className="px-3 py-2.5" />
               </tr>
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.userId} style={{ borderTop: '1px solid rgb(var(--color-border))' }}>
+                <Fragment key={row.userId}>
+                <tr style={{ borderTop: '1px solid rgb(var(--color-border))' }}>
                   <td className="px-4 py-3 sticky left-0 bg-bg2">
                     <span className="block text-ink font-medium whitespace-nowrap">{row.name}</span>
-                    <span className="block text-[10px] text-muted font-mono">{row.role}</span>
+                    <span className="block text-[10px] text-muted">{row.role}{row.mailboxStatus ? ` · Gmail ${String(row.mailboxStatus).toLowerCase()}` : ''}</span>
                   </td>
                   {COLUMNS.map((c) => {
                     const value = row[c.key]
@@ -169,21 +161,30 @@ export function PerformancePanel() {
                         className="px-3 py-3 text-right whitespace-nowrap"
                         style={{ color: c.accent ?? 'rgb(var(--color-ink))' }}
                       >
-                        {c.key === 'replyRate' ? `${String(value)}%` : String(value ?? (c.key === 'mailboxStatus' ? '—' : 0))}
+                        {c.key === 'replyRate' ? `${String(value)}%` : String(value ?? 0)}
                       </td>
                     )
                   })}
+                  <td className="px-3 py-3 text-right whitespace-nowrap">
+                    <button type="button" onClick={() => setExpandedId(expandedId === row.userId ? null : row.userId)} className="text-accent font-medium">
+                      Details {expandedId === row.userId ? '▴' : '▾'}
+                    </button>
+                  </td>
                 </tr>
+                {expandedId === row.userId && (
+                  <tr>
+                    <td colSpan={COLUMNS.length + 2} className="px-4 py-3 text-muted" style={{ borderTop: '1px dashed rgb(var(--color-border))' }}>
+                      Via Gmail {row.gmailSent} · Via Brevo {row.brevoSent} · Via Resend {row.resendSent} · Bounced {row.bounced} · Failed {row.failed} · Follow-ups {row.pendingFollowUps} · Batches {row.activeBatches} · Campaigns {row.activeCampaigns}
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           </table>
         </div>
       )}
 
-      <p className="text-xs text-muted mt-4">
-        “Attempted” counts every dispatch; “Sent” counts only messages the
-        provider accepted. In mock mode these figures come from simulated sends.
-      </p>
     </>
   )
 }
