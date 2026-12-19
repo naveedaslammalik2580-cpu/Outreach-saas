@@ -258,12 +258,12 @@ export const updateSenderAccountSchema = z.object({
 })
 
 export const emailProviderSchema = z.object({
-  emailProvider: z.enum(['auto', 'brevo', 'resend']),
+  emailProvider: z.enum(['mailbox', 'auto', 'brevo', 'resend']),
 })
 
 export const updateWorkspaceSchema = z.object({
   name: sanitisedString().optional(),
-  emailProvider: z.enum(['auto', 'brevo', 'resend']).optional(),
+  emailProvider: z.enum(['mailbox', 'auto', 'brevo', 'resend']).optional(),
 })
 
 export const updatePlanSchema = z.object({

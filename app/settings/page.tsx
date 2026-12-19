@@ -19,7 +19,7 @@ const TABS: TabDefinition[] = [
   { id: 'brands', label: 'Brands', render: () => <BrandsPanel /> },
   { id: 'team', label: 'Team', render: () => <TeamPanel /> },
   { id: 'performance', label: 'Performance', render: () => <PerformancePanel /> },
-  { id: 'settings', label: 'Settings', render: () => <WorkspaceSettingsPanel /> },
+  { id: 'settings', label: 'General', render: () => <WorkspaceSettingsPanel /> },
 ]
 
 export default function SettingsPage() {

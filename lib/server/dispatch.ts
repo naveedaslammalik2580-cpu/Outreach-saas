@@ -437,7 +437,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       subject: renderedSubject,
       html: trackedHtmlBody,
       text: textBody,
-      forceProvider: (workspace.emailProvider ?? 'auto') as 'auto' | Provider,
+      forceProvider: (workspace.emailProvider ?? 'auto') as 'auto' | 'mailbox' | Provider,
       senderAccountId: sender.id,
       workspaceId: input.workspaceId,
       // `replies+<token>@domain`: the reply comes back to the address that

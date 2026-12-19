@@ -100,7 +100,7 @@ export interface WorkspaceInfo {
   plan: string
   /** IANA zone the workspace's calendar day (and sender reset) is measured in. */
   timezone?: string
-  emailProvider: 'auto' | 'brevo' | 'resend'
+  emailProvider: 'mailbox' | 'auto' | 'brevo' | 'resend'
   createdAt: string
   updatedAt: string
 }
@@ -110,7 +110,7 @@ export function getWorkspace(): Promise<ApiResponse<WorkspaceInfo>> {
 }
 
 export function updateWorkspace(
-  data: { name?: string; emailProvider?: 'auto' | 'brevo' | 'resend' },
+  data: { name?: string; emailProvider?: 'mailbox' | 'auto' | 'brevo' | 'resend' },
 ): Promise<ApiResponse<WorkspaceInfo>> {
   return apiRequest<WorkspaceInfo>('PATCH', API_ROUTES.workspace.update, data)
 }

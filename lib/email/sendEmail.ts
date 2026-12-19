@@ -13,7 +13,7 @@ export type Provider = 'brevo' | 'resend' | 'gmail'
 
 export interface SendEmailInput extends ProviderSendOptions {
   /** Override automatic provider selection for this send only */
-  forceProvider?: Provider | 'auto'
+  forceProvider?: Provider | 'auto' | 'mailbox'
   /**
    * The workspace this outreach belongs to. Required: suppression is
    * workspace-scoped, so a send without it cannot be checked and is refused
@@ -486,6 +486,17 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
         error: result.error ?? 'Gmail send failed',
         ...(result.ambiguous ? { ambiguous: true } : {}),
       }
+    }
+  }
+
+  // Mailbox-only mode: workspace chose Gmail mailbox sending. No connected
+  // Gmail for this sender means refuse — never fall back to Brevo/Resend.
+  if (forceProvider === 'mailbox') {
+    return {
+      success: false,
+      provider: 'gmail',
+      error: 'gmail_not_connected',
+      reason: 'This workspace sends from Gmail mailboxes only. Connect Gmail for this sender; the message was not sent via another provider.',
     }
   }
 
