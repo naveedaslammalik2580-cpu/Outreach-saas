@@ -147,41 +147,57 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="sl-section sl-reveal">
+      <section className="sl-section sl-reveal" id="safety">
         <div className="sl-center">
-          <span className="sl-eyebrow">Cold email tracking</span>
-          <h2>Know exactly what happened after you pressed send.</h2>
-          <p className="sl-sub">Track email opens, link clicks and replies for every campaign — and which leads are warm enough for a personal email today.</p>
+          <span className="sl-eyebrow">SAFETY &amp; SENDING CONTROLS</span>
+          <h2>Safety before sending.</h2>
+          <p className="sl-sub">Four controls protect your mailbox and your leads on every campaign.</p>
         </div>
-        <div className="sl-kpis">
-          <div className="sl-kpi"><b>46%</b><span>Open rate</span></div>
-          <div className="sl-kpi"><b>14%</b><span>Click rate</span></div>
-          <div className="sl-kpi"><b>18</b><span>Replies today</span></div>
+        <div className="p3-features">
+          <article className="p3-feature"><span className="p3-icon" aria-hidden="true">✓</span><h3>Campaign approval</h3><p>Nothing sends until you review and approve the batch.</p></article>
+          <article className="p3-feature"><span className="p3-icon" aria-hidden="true">◉</span><h3>Daily sending limits</h3><p>Each sender has a daily sending limit to help control campaign volume.</p></article>
+          <article className="p3-feature"><span className="p3-icon" aria-hidden="true">■</span><h3>Stop on reply</h3><p>The moment a lead replies, their follow-up sequence stops automatically. No awkward extra email.</p></article>
+          <article className="p3-feature"><span className="p3-icon" aria-hidden="true">⊘</span><h3>Unsubscribe protection</h3><p>Anyone who unsubscribes is added to your suppression list and removed from future sending.</p></article>
         </div>
       </section>
 
-      <section className="sl-section sl-reveal" id="safety">
-        <div className="sl-grid2">
-          <div className="sl-card">
-            <h3>Built for teams and brands.</h3>
-            <p>Admin and member roles, separate brands in one workspace, invite by email — each person sends from their own Gmail.</p>
-          </div>
-          <div className="sl-card">
-            <h3>Safety before sending.</h3>
-            <p>Daily sender limits, unsubscribe suppression, approval before a batch sends, and sequences that stop on reply or unsubscribe.</p>
+      <section className="sl-section sl-reveal">
+        <div className="sl-center">
+          <span className="sl-eyebrow">COLD EMAIL TRACKING</span>
+          <h2>Know exactly what happened after you pressed send.</h2>
+          <p className="sl-sub">See opens, clicks and replies for every campaign, and spot the leads who are warm enough for a personal email today.</p>
+        </div>
+        <div className="sl-grid3 p4-track-features">
+          <div className="sl-card"><h3>Open and click tracking</h3><p>Know who opened, who clicked, and which follow-up got the attention.</p></div>
+          <div className="sl-card"><h3>Reply statistics</h3><p>Reply counts and rates sit beside each campaign, not buried in an inbox.</p></div>
+          <div className="sl-card"><h3>Campaign performance</h3><p>Compare sent, opened, clicked and replied across campaigns and team members.</p></div>
+        </div>
+        {/* TEMPORARY DEVELOPMENT PLACEHOLDER — replace with a genuine dashboard/performance screenshot from a test workspace. Do not replace with fabricated UI. */}
+        <div className="p2-shot p4-shot" role="img" aria-label="Temporary placeholder for a genuine TetraMagnet performance screenshot">
+          <div className="p2-shot-bar" aria-hidden="true"><span /><span /><span /><em>app.tetramagnet.com</em></div>
+          <div className="p2-shot-body p4-shot-body">
+            <strong>Performance screenshot coming here</strong>
+            <span>Temporary development placeholder — genuine screenshot to be added</span>
           </div>
         </div>
+        <div className="sl-kpis p4-kpis">
+          <div className="sl-kpi"><b>46%</b><span>Open rate</span></div>
+          <div className="sl-kpi"><b>14%</b><span>Click rate</span></div>
+          <div className="sl-kpi"><b>18</b><span>Replies</span></div>
+        </div>
+        <p className="p4-sample">Sample data shown for illustration.</p>
       </section>
 
       <section className="sl-section sl-reveal" id="resources">
         <div className="sl-center">
-          <span className="sl-eyebrow">Free resources</span>
+          <span className="sl-eyebrow">FREE RESOURCES</span>
           <h2>Cold email templates that get replies.</h2>
+          <p className="sl-sub">Practical guides and copy-ready templates for small teams, written from the same workflow TetraMagnet automates.</p>
         </div>
         <div className="sl-grid3">
-          <div className="sl-card"><span className="sl-badge">TEMPLATES</span><h3 className="sl-mt">Cold email follow-up templates</h3><p>10 copy-ready follow-ups with timing.</p></div>
-          <div className="sl-card"><span className="sl-badge">GUIDE</span><h3 className="sl-mt">Follow-up after no response</h3><p>What to send on Day 3, Day 6 and the breakup email.</p></div>
-          <div className="sl-card"><span className="sl-badge">FREE TOOL</span><h3 className="sl-mt">Subject line tester</h3><p>Check length and spam words before you send.</p></div>
+          <div className="sl-card p4-resource"><span className="sl-badge">COMING SOON</span><h3 className="sl-mt">Cold email follow-up templates</h3><p>Copy-ready follow-ups with timing for Day 3, Day 6 and the breakup email.</p></div>
+          <div className="sl-card p4-resource"><span className="sl-badge">COMING SOON</span><h3 className="sl-mt">Follow-up email after no response</h3><p>What to send when a lead goes quiet, without sounding pushy.</p></div>
+          <div className="sl-card p4-resource"><span className="sl-badge">COMING SOON</span><h3 className="sl-mt">Follow-up email subject lines</h3><p>Short subject lines that earn the open.</p></div>
         </div>
       </section>
 
@@ -189,6 +205,7 @@ export default function HomePage() {
         <span className="sl-faq-shape sl-faq-shape-a" aria-hidden="true" />
         <span className="sl-faq-shape sl-faq-shape-b" aria-hidden="true" />
         <div className="sl-faq-card">
+          <div className="p4-faq-eyebrow"><span className="sl-eyebrow">FAQ</span></div>
           <h2 className="sl-faq-title">Frequently Asked <strong>Questions</strong></h2>
           <FaqAccordion />
         </div>
@@ -198,9 +215,9 @@ export default function HomePage() {
         <div className="sl-cta">
           <div className="sl-cta-waves" aria-hidden="true" />
           <div className="sl-cta-content">
-            <div className="sl-cta-eyebrow">Start today</div>
-            <h2>Send your first sequence from your own Gmail.</h2>
-            <p>Import your leads, approve the follow-ups once, and never lose a reply again.</p>
+            <div className="sl-cta-eyebrow">START TODAY</div>
+            <h2>Your next follow-up should not depend on memory.</h2>
+            <p>Create a workspace, import your first leads, and approve your first cold email sequence today.</p>
             <div className="sl-cta-btns">
               <Link href="/register" className="sl-cta-btn">Create your workspace <span className="sl-cta-arr">↗</span></Link>
               <Link href="#how-it-works" className="sl-cta-btn sl-cta-btn-ghost">See how it works <span className="sl-cta-arr">↗</span></Link>
@@ -216,20 +233,18 @@ export default function HomePage() {
         </div>
         <div>
           <h5>Product</h5>
-          <Link href="#features">Features</Link>
+          <Link href="#features">Core Features</Link>
           <Link href="#how-it-works">How it works</Link>
           <Link href="#safety">Safety</Link>
-        </div>
-        <div>
-          <h5>Resources</h5>
-          <Link href="#resources">Follow-up templates</Link>
-          <Link href="#resources">Cold email templates</Link>
           <Link href="#faq">FAQ</Link>
         </div>
         <div>
           <h5>Company</h5>
           <Link href="/login">Sign in</Link>
           <Link href="/register">Create workspace</Link>
+        </div>
+        <div>
+          <h5>Legal</h5>
           <Link href="/privacy">Privacy</Link>
           <Link href="/terms">Terms</Link>
         </div>

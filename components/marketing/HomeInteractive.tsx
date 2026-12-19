@@ -22,11 +22,11 @@ export function RevealRoot() {
 }
 
 const FAQS = [
-  ['Do emails send from my Gmail?', 'Yes. Connect your Gmail and cold outreach sends from your own mailbox, with daily limits you control.'],
-  ['Where do replies go?', 'Replies come back into Tetramagnet beside the lead, and automated follow-ups stop immediately.'],
-  ['Can my team use it?', 'Yes. Invite members by email, assign brands, and see performance by campaign and team member.'],
-  ['What happens when someone unsubscribes?', 'They are added to your suppression list and removed from future sending automatically.'],
-  ['How do I add leads?', 'Import a CSV or Excel file. Duplicates are checked before leads are added to a campaign.'],
+  ['Do emails send from my Gmail?', 'Yes. You connect your own Gmail and outreach sends from your address. See Gmail & Team Collaboration above.'],
+  ['Where do replies go?', 'Replies are shown beside the lead in TetraMagnet (see Core Features), and automatic follow-up stopping is covered under Safety & Sending Controls.'],
+  ['Can my team use it?', 'Yes. Invite members by email, assign roles and brands, and each person sends from their own mailbox.'],
+  ['What happens when someone unsubscribes?', 'They join your suppression list and are removed from future sending automatically.'],
+  ['How do I add leads?', 'Import a CSV or Excel file; duplicates are checked before leads join a campaign.'],
 ]
 
 export function FaqAccordion() {

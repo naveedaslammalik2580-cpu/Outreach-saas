@@ -405,3 +405,16 @@
 @media (max-width:900px) { .p3-split { grid-template-columns:1fr; } }
 @media (max-width:760px) { .p3-features { grid-template-columns:1fr; } .p3-shot-body { min-height:220px; } }
 @media (prefers-reduced-motion: reduce) { .p3-feature, .p3-shot { animation:none !important; transition:none !important; } }
+
+/* Phase 4: Safety, Tracking, Resources, FAQ, CTA, Footer */
+.p4-track-features { max-width:1040px; margin-left:auto; margin-right:auto; }
+.p4-track-features .sl-card, .p4-resource { border-radius:14px; box-shadow:0 18px 42px rgba(17,28,58,.10); }
+.p4-shot { margin-top:28px; }
+.p4-shot-body { min-height:300px; }
+.p4-kpis { max-width:1040px; }
+.p4-kpis .sl-kpi { animation:none; border-radius:14px; box-shadow:0 18px 42px rgba(17,28,58,.10); }
+.p4-sample { text-align:center; color:#64748B; font-size:13px; margin:14px 0 0; }
+.p4-resource:hover { transform:none; }
+.p4-faq-eyebrow { text-align:center; }
+@media (max-width:760px) { .p4-shot-body { min-height:200px; } }
+@media (prefers-reduced-motion: reduce) { .p4-kpis .sl-kpi, .p4-resource { animation:none !important; transition:none !important; } }
