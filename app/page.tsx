@@ -47,7 +47,7 @@ export default function HomePage() {
         <LandingNavActions />
       </header>
 
-      <section className="sl-hero sl-reveal p2-hero">
+      <section className="sl-hero sl-reveal p2-hero sec-bg-lavender">
        <div className="p2-hero-split">
         <div className="p2-hero-text">
           <span className="sl-eyebrow">COLD EMAIL OUTREACH SOFTWARE</span>
@@ -70,7 +70,7 @@ export default function HomePage() {
        </div>
       </section>
 
-      <section className="sl-section sl-reveal">
+      <section className="sl-section sl-reveal sec-bg-white">
         <div className="sl-center">
           <span className="sl-eyebrow">The problem</span>
           <h2>Follow-ups should not live in your head.</h2>
@@ -98,7 +98,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="sl-section sl-reveal" id="how-it-works">
+      <section className="sl-section sl-reveal sec-bg-lavender" id="how-it-works">
         <div className="sl-center">
           <span className="sl-eyebrow">How it works</span>
           <h2>From lead list to reply in three steps.</h2>
@@ -129,7 +129,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="sl-section sl-reveal" id="features">
+      <section className="sl-section sl-reveal sec-bg-white" id="features">
         <div className="sl-center">
           <span className="sl-eyebrow">CORE FEATURES</span>
           <h2>Everything cold email outreach needs. Nothing it doesn't.</h2>
@@ -146,7 +146,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="sl-section sl-reveal">
+      <section className="sl-section sl-reveal sec-bg-lavender">
         <div className="p3-split">
           <div className="p3-split-text">
             <span className="sl-eyebrow">SEND FROM YOUR OWN GMAIL</span>
@@ -185,7 +185,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="sl-section sl-reveal" id="safety">
+      <section className="sl-section sl-reveal sec-bg-white" id="safety">
         <div className="sl-center">
           <span className="sl-eyebrow">SAFETY &amp; SENDING CONTROLS</span>
           <h2>Safety before sending.</h2>
@@ -199,7 +199,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="sl-section sl-reveal">
+      <section className="sl-section sl-reveal sec-bg-dark sec-tracking">
         <div className="sl-center">
           <span className="sl-eyebrow">COLD EMAIL TRACKING</span>
           <h2>Know exactly what happened after you pressed send.</h2>
@@ -226,7 +226,7 @@ export default function HomePage() {
         <p className="p4-sample">Sample data shown for illustration.</p>
       </section>
 
-      <section className="sl-section sl-reveal" id="resources">
+      <section className="sl-section sl-reveal sec-bg-white" id="resources">
         <div className="sl-center">
           <span className="sl-eyebrow">FREE RESOURCES</span>
           <h2>Cold email templates that get replies.</h2>

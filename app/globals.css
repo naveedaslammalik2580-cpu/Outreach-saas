@@ -434,3 +434,28 @@
   .p2-hero .p2-shot-body { min-height:300px; }
 }
 @media (max-width:760px) { .p2-hero .p2-shot-body { min-height:240px; } }
+
+/* Alternating section backgrounds (approved 2026-12-19) — colour only */
+.sl-page { overflow-x:clip; }
+.sl-hero.sec-bg-lavender { background:#F5F3FF; }
+.sl-section.sec-bg-white, .sl-section.sec-bg-lavender, .sl-section.sec-bg-dark { position:relative; isolation:isolate; }
+.sl-section.sec-bg-white::before, .sl-section.sec-bg-lavender::before, .sl-section.sec-bg-dark::before { content:''; position:absolute; top:0; bottom:0; left:calc(50% - 50vw); width:100vw; z-index:-1; }
+.sl-section.sec-bg-white::before { background:#fff; }
+.sl-section.sec-bg-lavender::before { background:#F5F3FF; }
+.sl-section.sec-bg-dark::before { background:linear-gradient(135deg,#111C3A 0%,#2E1065 100%); }
+/* Gmail panel sits on lavender: white card so it stands out */
+.sec-bg-lavender .sl-gmail-panel { background-color:#fff; }
+/* Tracking on dark: white headings, gold numbers, readable sample label */
+.sec-tracking { color:#fff; }
+.sec-tracking h2 { color:#fff; }
+.sec-tracking .sl-sub { color:#CBD5E1; }
+.sec-tracking .sl-eyebrow { background:rgba(244,180,30,.14); border-color:rgba(244,180,30,.45); color:#FDE68A; }
+.sec-tracking .sl-card { background:rgba(255,255,255,.06); border-color:rgba(255,255,255,.16); }
+.sec-tracking .sl-card h3 { color:#fff; }
+.sec-tracking .sl-card p { color:#CBD5E1; }
+.sec-tracking .sl-kpi { background:rgba(255,255,255,.06); border-color:rgba(255,255,255,.16); box-shadow:none; }
+.sec-tracking .sl-kpi b { color:#F4B41E; }
+.sec-tracking .sl-kpi span { color:#E2E8F0; }
+.sec-tracking .p4-sample { color:#CBD5E1; }
+/* Footer dark navy */
+.sl-footer { background:#111C3A; }
