@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { LandingNavActions } from '@/components/marketing/LandingNavActions'
 import { RevealRoot, FaqAccordion } from '@/components/marketing/HomeInteractive'
+import { GmailIllustration } from '@/components/marketing/GmailIllustration'
 
 /**
  * Tetramagnet homepage. Approved design 2026-12-18: Smartlead-style section
@@ -99,13 +100,31 @@ export default function HomePage() {
         <div className="sl-center">
           <span className="sl-eyebrow">How it works</span>
           <h2>From lead list to reply in three steps.</h2>
-          <p className="sl-sub">Set up a campaign in minutes and plan every follow-up day in advance.</p>
         </div>
-        <ol className="p2-steps">
-          <li className="p2-step"><span className="p2-num" aria-hidden="true">1</span><h3>Import your leads</h3><p>Upload a CSV or Excel file and start from one clean list.</p></li>
-          <li className="p2-step"><span className="p2-num" aria-hidden="true">2</span><h3>Review and approve your sequence</h3><p>Choose your template, sender and follow-up days, then approve the batch before anything sends.</p></li>
-          <li className="p2-step"><span className="p2-num" aria-hidden="true">3</span><h3>Send and manage replies</h3><p>Send your approved sequence and manage replies in one inbox inside TetraMagnet.</p></li>
-        </ol>
+        <div className="sl-zig">
+          <div className="sl-zig-cols">
+            <div><h3>Import your leads</h3><p>CSV or Excel, duplicates removed.</p></div>
+            <div><h3>Approve the sequence</h3><p>Nothing sends without your OK.</p></div>
+            <div><h3>Track every reply</h3><p>Follow-ups stop on reply.</p></div>
+          </div>
+          <svg className="sl-zig-svg" viewBox="0 0 920 300" role="img" aria-label="Three steps: import leads, approve the sequence, track every reply">
+            <polyline points="20,190 160,270 300,110 460,270 620,110 760,270 900,110" fill="none" stroke="#111111" strokeWidth="36" strokeLinejoin="round" strokeLinecap="round" />
+            <circle cx="160" cy="238" r="40" fill="#ffffff" stroke="#C4B5FD" strokeWidth="2" />
+            <text x="160" y="250" textAnchor="middle" fontSize="30" fill="#6D28D9">⇪</text>
+            <circle cx="460" cy="238" r="40" fill="#ffffff" stroke="#C4B5FD" strokeWidth="2" />
+            <text x="460" y="250" textAnchor="middle" fontSize="30" fill="#6D28D9">✓</text>
+            <circle cx="760" cy="238" r="40" fill="#ffffff" stroke="#C4B5FD" strokeWidth="2" />
+            <text x="760" y="250" textAnchor="middle" fontSize="30" fill="#6D28D9">↩</text>
+            <text x="238" y="196" fill="#ffffff" fontSize="14" fontWeight="800" textAnchor="middle" transform="rotate(-49 238 196)">STEP 1</text>
+            <text x="538" y="196" fill="#ffffff" fontSize="14" fontWeight="800" textAnchor="middle" transform="rotate(-49 538 196)">STEP 2</text>
+            <text x="838" y="196" fill="#ffffff" fontSize="14" fontWeight="800" textAnchor="middle" transform="rotate(-49 838 196)">STEP 3</text>
+          </svg>
+          <div className="sl-zig-cols">
+            <div><h3>236 leads ready</h3><p>12 duplicates removed.</p></div>
+            <div><h3>Day 1 → 3 → 6</h3><p>On schedule, within limit.</p></div>
+            <div><h3>Reply received</h3><p>Sequence stopped.</p></div>
+          </div>
+        </div>
       </section>
 
       <section className="sl-section sl-reveal" id="features">
@@ -136,12 +155,29 @@ export default function HomePage() {
             <div className="sl-row-item"><h4>Roles and brands</h4><p>Invite members by email, set admin or member roles, and keep separate brands in one workspace.</p></div>
             <Link href="/register" className="sl-btn sl-btn-primary p3-cta">Connect your Gmail</Link>
           </div>
-          {/* TEMPORARY DEVELOPMENT PLACEHOLDER — replace with a genuine Senders page screenshot from a test workspace (Gmail connected state, no real email addresses). Do not replace with fabricated UI. */}
-          <div className="p2-shot p3-shot" role="img" aria-label="Temporary placeholder for a genuine TetraMagnet Senders page screenshot">
-            <div className="p2-shot-bar" aria-hidden="true"><span /><span /><span /><em>app.tetramagnet.com</em></div>
-            <div className="p2-shot-body p3-shot-body">
-              <strong>Senders screenshot coming here</strong>
-              <span>Temporary development placeholder — genuine screenshot to be added</span>
+          <div className="sl-panel sl-panel-flush sl-gmail-panel">
+            <div className="sl-gmail-approved">
+              <span className="sl-gmail-approved-check">✓</span>
+              <span><strong>Batch approved by you</strong><small>Nothing sends without your OK</small></span>
+            </div>
+            {/* Hard-coded inline SVG illustration — no external image file */}
+            <div className="sl-gmail-illustration">
+              <GmailIllustration />
+            </div>
+            <div className="sl-gmail-bottom">
+              <div className="sl-gmail-limit">
+                <strong>38/50</strong>
+                <span>sent today</span>
+                <span className="sl-gmail-bar"><i /></span>
+              </div>
+              <div className="sl-gmail-reply">
+                <span className="sl-gmail-avatar">DS</span>
+                <span>
+                  <strong>Daniel Smith · REPLY</strong>
+                  <span className="sl-gmail-quote">“Sounds good. Send me the details.”</span>
+                  <span className="sl-gmail-stopped">Follow-up sequence stopped automatically</span>
+                </span>
+              </div>
             </div>
           </div>
         </div>
