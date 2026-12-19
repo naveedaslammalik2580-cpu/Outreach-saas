@@ -1,12 +1,10 @@
 'use client'
 import { useBrands } from '@/lib/context/brand-context'
-import { useAuth } from '@/lib/context/auth-context'
 
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import type { Route } from 'next'
 import useSWR from 'swr'
-import { format } from 'date-fns'
 import { DashboardLayout } from '@/components/layout/DashboardLayout'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Button } from '@/components/ui/Button'
@@ -16,7 +14,7 @@ import { Table, type Column } from '@/components/ui/Table'
 import { Modal } from '@/components/ui/Modal'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { listLeads, createLead, updateLead, deleteLead, markReplied, markHandled, type Lead } from '@/lib/client/leads'
+import { listLeads, createLead, updateLead, deleteLead, markHandled, type Lead } from '@/lib/client/leads'
 import { joinLeadName, leadDisplayName } from '@/lib/names/leadName'
 import { XlsxImportModal } from '@/components/leads/import/XlsxImportModal'
 import { OneOffSendModal, usePreloadSendOptions } from '@/components/leads/OneOffSendModal'
@@ -34,21 +32,10 @@ const stageBadge = (stage: string) => {
   return <Badge variant={map[stage] ?? 'neutral'} label={stage} />
 }
 
-/**
- * Header for the ownership column.
- *
- * "Owner", not "Created by": `Lead` stores a single `ownerId` and the app lets
- * an admin reassign it (`reassignLeadOwner`). There is no record of who
- * originally added the lead, so calling this column "Created by" would state
- * something the data cannot support the moment a lead is moved between members.
- */
 const COLUMNS: Column<Record<string, unknown>>[] = [
   { key: 'name', header: 'Name' },
-  { key: 'company', header: 'Company' },
   { key: 'email', header: 'Email' },
   { key: 'stage', header: 'Stage' },
-  { key: 'owner', header: 'Owner' },
-  { key: 'createdAt', header: 'Added' },
   { key: 'actions', header: '' },
 ]
 
@@ -71,7 +58,6 @@ function validateField(name: string, value: string): string {
 }
 
 export default function LeadsPage() {
-  const { user } = useAuth()
   const { activeBrand, selectedId, ready } = useBrands()
   const router = useRouter()
   const [search, setSearch] = useState('')
@@ -125,13 +111,6 @@ export default function LeadsPage() {
     )
   }
 
-  async function handleMarkReplied(id: string) {
-    const { error: err } = await markReplied(id)
-    if (err) { toast.error(err); return }
-    toast.success('Marked as replied')
-    void mutate()
-  }
-
   async function handleMarkHandled(id: string) {
     const { error: err } = await markHandled(id)
     if (err) { toast.error(err); return }
@@ -158,32 +137,33 @@ export default function LeadsPage() {
           )}
         </span>
       ),
-      company: l.company,
-      // A member only ever sees their own leads, so this reads "You" for them
-      // throughout; for an admin it names the member the lead belongs to.
-      owner: l.ownerId === user?.id
-        ? <span className="text-ink">You</span>
-        : <span className="text-muted">{l.owner?.name ?? 'Unassigned'}</span>,
       email: <span className="text-accent font-mono text-xs">{l.email}</span>,
       stage: stageBadge(l.stage),
-      createdAt: format(new Date(l.createdAt), 'MMM d, yyyy'),
       actions: (
         <div className="flex gap-2 justify-end items-center" onClick={(e) => e.stopPropagation()}>
-          {/* "More" first, the batch button last: the primary action sits at
-              the row's right edge, where the eye ends. */}
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={l.unsubscribed}
+            onClick={() => setSendModal({ open: true, lead: l })}
+          >
+            Send email
+          </Button>
           <ActionMenu
             label={`More actions for ${leadDisplayName(l)}`}
             items={[
-              {
-                label: 'Send one-off email',
-                onSelect: () => setSendModal({ open: true, lead: l }),
-                disabled: l.unsubscribed,
-                hint: l.unsubscribed ? 'This lead has unsubscribed' : undefined,
-              },
               { label: 'Edit lead', onSelect: () => openEdit(l) },
-              needsAttention
-                ? { label: 'Mark reply handled', onSelect: () => void handleMarkHandled(l.id) }
-                : { label: 'Record external reply', onSelect: () => void handleMarkReplied(l.id) },
+              l.activeBatchId
+                ? { label: 'View batch', onSelect: () => router.push(`/batches/${l.activeBatchId}` as Route) }
+                : {
+                    label: 'Add to batch',
+                    onSelect: () => setBatchModal({ open: true, lead: l }),
+                    disabled: l.unsubscribed,
+                    hint: l.unsubscribed ? 'This lead has unsubscribed' : undefined,
+                  },
+              ...(needsAttention
+                ? [{ label: 'Mark reply handled', onSelect: () => void handleMarkHandled(l.id) }]
+                : []),
               {
                 label: 'Delete lead',
                 destructive: true,
@@ -191,26 +171,6 @@ export default function LeadsPage() {
               },
             ]}
           />
-          {/* Automated outreach is the main workflow, so it is the primary
-              button. A lead already enrolled links to its batch instead. */}
-          {l.activeBatchId ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => router.push(`/batches/${l.activeBatchId}` as Route)}
-            >
-              View batch
-            </Button>
-          ) : (
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={l.unsubscribed}
-              onClick={() => setBatchModal({ open: true, lead: l })}
-            >
-              Add to batch
-            </Button>
-          )}
         </div>
       ),
       _raw: l,

@@ -72,9 +72,7 @@ test('a one-off email is composed, reviewed and only then sent', async ({ page }
   await login(page); await navigate(page, 'Leads')
   const row = page.getByRole('row', { name: /Nadia Okafor/ })
 
-  // Optional manual sending now lives behind "More actions".
-  await row.getByRole('button', { name: /More actions for Nadia Okafor/ }).click()
-  await page.getByRole('menuitem', { name: 'Send one-off email' }).click()
+  await row.getByRole('button', { name: 'Send email' }).click()
 
   await page.getByLabel(/Start from a template/).selectOption({ index: 1 })
   // Opening the composer must not send anything on its own.

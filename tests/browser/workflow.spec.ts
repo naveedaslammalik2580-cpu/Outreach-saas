@@ -212,14 +212,15 @@ test('follow-ups list automated emails only; manual tasks are on the dashboard',
   await expect(page.getByRole('button', { name: '+ New task' })).toBeVisible()
 })
 
-test('adding a lead to a batch is the primary action', async ({ page }) => {
+test('sending one email is the primary action, batch lives in More', async ({ page }) => {
   await login(page, 'USER')
   await navigate(page, 'Leads')
 
   const row = page.getByRole('row', { name: /Nadia Okafor/ })
-  await expect(row.getByRole('button', { name: 'Add to batch' })).toBeVisible()
+  await expect(row.getByRole('button', { name: 'Send email' })).toBeVisible()
 
-  await row.getByRole('button', { name: 'Add to batch' }).click()
+  await row.getByRole('button', { name: /More actions for Nadia Okafor/ }).click()
+  await page.getByRole('menuitem', { name: 'Add to batch' }).click()
   await expect(page.getByText(/Nothing sends until the batch is approved/)).toBeVisible()
 })
 

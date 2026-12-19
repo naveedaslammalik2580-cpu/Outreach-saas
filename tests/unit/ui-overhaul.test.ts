@@ -221,10 +221,11 @@ test('the avatar shows the photo, offers "Change photo", and checks files before
 
 // ── 5, 6, 7, 8, 9 ───────────────────────────────────────────────────────────
 
-test('leads rows put "More" before the batch button', () => {
+test('leads rows put "Send email" before the More menu', () => {
   const page = read('app', 'leads', 'page.tsx')
   const actions = page.slice(page.indexOf('actions: ('))
-  assert.ok(actions.indexOf('<ActionMenu') < actions.indexOf('Add to batch'), '"More" must come first')
+  assert.ok(actions.indexOf('Send email') < actions.indexOf('<ActionMenu'), '"Send email" must come first')
+  assert.ok(actions.indexOf('<ActionMenu') < actions.indexOf('Add to batch'), '"Add to batch" lives in the More menu')
 })
 
 test('the brands page has no slug field or slug line, and styled Edit/Archive buttons', () => {
