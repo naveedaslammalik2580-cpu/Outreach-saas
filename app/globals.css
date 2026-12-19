@@ -283,7 +283,22 @@
 .sl-qa-btn:hover .sl-qa-chevron { border-color:#6D28D9; color:#6D28D9; }
 .sl-qa-chevron-open { transform:rotate(180deg); border-color:#6D28D9; color:#6D28D9; }
 .sl-qa p { font-size:14px; color:#475569; line-height:1.65; margin:0 40px 18px 2px; animation:sl-fade .35s ease both; }
-.sl-cta { background:radial-gradient(440px 270px at 0% 50%, rgba(217,119,6,.35), transparent 60%), radial-gradient(440px 270px at 100% 50%, rgba(217,119,6,.35), transparent 60%), #11122B; color:#fff; text-align:center; padding:72px 26px; }
+.sl-cta-wrap { padding:64px 26px; }
+.sl-cta { position:relative; overflow:hidden; max-width:1120px; margin:0 auto; border-radius:26px; background:linear-gradient(120deg,#5B21B6,#6D28D9 55%,#7C3AED); color:#fff; padding:56px 52px; min-height:300px; display:flex; flex-direction:column; justify-content:center; }
+.sl-cta-waves { position:absolute; right:-130px; top:50%; transform:translateY(-50%); width:520px; height:520px; border-radius:50%; background:radial-gradient(circle,rgba(255,255,255,.95) 0 8%,rgba(253,230,138,.55) 8% 18%,rgba(255,255,255,.28) 18% 30%,rgba(244,180,30,.30) 30% 43%,rgba(255,255,255,.16) 43% 58%,rgba(255,255,255,.08) 58% 74%,transparent 74%); }
+.sl-cta-content { position:relative; z-index:2; max-width:560px; }
+.sl-cta-eyebrow { font-size:11px; font-weight:900; letter-spacing:.14em; text-transform:uppercase; color:#FDE68A; margin-bottom:14px; }
+.sl-cta h2 { margin:0 0 14px; max-width:560px; }
+.sl-cta p { color:#EDE9FE; font-size:15.5px; line-height:1.65; margin:0 0 28px; max-width:500px; }
+.sl-cta-btns { display:flex; gap:12px; flex-wrap:wrap; }
+.sl-cta-btn { display:inline-flex; align-items:center; gap:10px; background:#111111; color:#fff; border-radius:999px; padding:13px 20px; font-weight:850; font-size:14px; text-decoration:none; }
+.sl-cta-arr { width:22px; height:22px; border-radius:50%; background:#fff; color:#111111; display:flex; align-items:center; justify-content:center; font-size:12px; }
+.sl-cta-btn-ghost { background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.45); }
+@media (max-width:760px) {
+  .sl-cta-wrap { padding:44px 16px; }
+  .sl-cta { padding:38px 26px; }
+  .sl-cta-waves { right:-260px; opacity:.75; }
+}
 .sl-footer { background:#17171E; color:#CBD5E1; padding:48px 26px 28px; display:grid; grid-template-columns:1.4fr 1fr 1fr 1fr; gap:24px; font-size:14px; }
 .sl-footer-logo { color:#fff; font-size:17px; }
 .sl-footer p { line-height:1.6; }

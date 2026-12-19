@@ -241,12 +241,18 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="sl-cta sl-reveal">
-        <h2>Your next reply should not get lost.</h2>
-        <p className="sl-sub sl-sub-light">Create a workspace, import your first leads and approve your first cold email sequence.</p>
-        <div className="sl-btns">
-          <Link href="/register" className="sl-btn sl-btn-primary">Create your workspace</Link>
-          <Link href="/login" className="sl-btn sl-btn-outline-light">Sign in</Link>
+      <section className="sl-cta-wrap sl-reveal">
+        <div className="sl-cta">
+          <div className="sl-cta-waves" aria-hidden="true" />
+          <div className="sl-cta-content">
+            <div className="sl-cta-eyebrow">Start today</div>
+            <h2>Send your first sequence from your own Gmail.</h2>
+            <p>Import your leads, approve the follow-ups once, and never lose a reply again.</p>
+            <div className="sl-cta-btns">
+              <Link href="/register" className="sl-cta-btn">Create your workspace <span className="sl-cta-arr">↗</span></Link>
+              <Link href="#how-it-works" className="sl-cta-btn sl-cta-btn-ghost">See how it works <span className="sl-cta-arr">↗</span></Link>
+            </div>
+          </div>
         </div>
       </section>
 
