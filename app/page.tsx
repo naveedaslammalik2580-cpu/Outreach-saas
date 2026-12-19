@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { LandingNavActions } from '@/components/marketing/LandingNavActions'
-import { RevealRoot, HowTabs, FaqAccordion } from '@/components/marketing/HomeInteractive'
+import { RevealRoot, FaqAccordion } from '@/components/marketing/HomeInteractive'
 import { GmailIllustration } from '@/components/marketing/GmailIllustration'
 
 /**
@@ -113,7 +113,30 @@ export default function HomePage() {
           <span className="sl-eyebrow">How it works</span>
           <h2>From lead list to reply in three steps.</h2>
         </div>
-        <HowTabs />
+        <div className="sl-zig">
+          <div className="sl-zig-cols">
+            <div><h3>Import your leads</h3><p>CSV or Excel, duplicates removed.</p></div>
+            <div><h3>Approve the sequence</h3><p>Nothing sends without your OK.</p></div>
+            <div><h3>Track every reply</h3><p>Follow-ups stop on reply.</p></div>
+          </div>
+          <svg className="sl-zig-svg" viewBox="0 0 920 300" role="img" aria-label="Three steps: import leads, approve the sequence, track every reply">
+            <polyline points="20,190 160,270 300,110 460,270 620,110 760,270 900,110" fill="none" stroke="#111111" strokeWidth="36" strokeLinejoin="round" strokeLinecap="round" />
+            <circle cx="160" cy="238" r="40" fill="#ffffff" stroke="#C4B5FD" strokeWidth="2" />
+            <text x="160" y="250" textAnchor="middle" fontSize="30" fill="#6D28D9">⇪</text>
+            <circle cx="460" cy="238" r="40" fill="#ffffff" stroke="#C4B5FD" strokeWidth="2" />
+            <text x="460" y="250" textAnchor="middle" fontSize="30" fill="#6D28D9">✓</text>
+            <circle cx="760" cy="238" r="40" fill="#ffffff" stroke="#C4B5FD" strokeWidth="2" />
+            <text x="760" y="250" textAnchor="middle" fontSize="30" fill="#6D28D9">↩</text>
+            <text x="238" y="196" fill="#ffffff" fontSize="14" fontWeight="800" textAnchor="middle" transform="rotate(-49 238 196)">STEP 1</text>
+            <text x="538" y="196" fill="#ffffff" fontSize="14" fontWeight="800" textAnchor="middle" transform="rotate(-49 538 196)">STEP 2</text>
+            <text x="838" y="196" fill="#ffffff" fontSize="14" fontWeight="800" textAnchor="middle" transform="rotate(-49 838 196)">STEP 3</text>
+          </svg>
+          <div className="sl-zig-cols">
+            <div><h3>236 leads ready</h3><p>12 duplicates removed.</p></div>
+            <div><h3>Day 1 → 3 → 6</h3><p>On schedule, within limit.</p></div>
+            <div><h3>Reply received</h3><p>Sequence stopped.</p></div>
+          </div>
+        </div>
       </section>
 
       <section className="sl-section sl-reveal" id="features">
