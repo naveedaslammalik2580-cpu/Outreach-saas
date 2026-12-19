@@ -5,8 +5,6 @@ import useSWR from 'swr'
 import { useTabActions } from '@/components/ui/TabLayout'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import { Badge } from '@/components/ui/Badge'
-import { Table, type Column } from '@/components/ui/Table'
 import { Pagination } from '@/components/ui/Pagination'
 import { Modal } from '@/components/ui/Modal'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
@@ -26,23 +24,6 @@ import { useBrands } from '@/lib/context/brand-context'
 import { BrandField } from '@/components/brands/BrandField'
 import { SignatureSelect } from '@/components/signatures/SignatureSelect'
 import toast from 'react-hot-toast'
-
-const warmupBadge = (status: string) => {
-  const map: Record<string, 'success' | 'warning' | 'info' | 'neutral'> = {
-    WARM: 'success', WARMING: 'warning', COLD: 'neutral',
-  }
-  return <Badge variant={map[status] ?? 'neutral'} label={status} />
-}
-
-const COLUMNS: Column<Record<string, unknown>>[] = [
-  { key: 'email', header: 'Email' },
-  { key: 'name', header: 'Name' },
-  { key: 'warmup', header: 'Warmup' },
-  { key: 'progress', header: 'Daily Usage' },
-  { key: 'status', header: 'Status' },
-  { key: 'mailbox', header: 'Gmail Mailbox' },
-  { key: 'actions', header: '' },
-]
 
 interface AccountForm {
   brandId: string
@@ -83,6 +64,7 @@ export function SenderAccountsPanel() {
   // The one add button creates the signed-in person's own sender: after it is
   // created we go straight into the Gmail consent flow.
   const [connectAfterCreate, setConnectAfterCreate] = useState(false)
+  const [menuId, setMenuId] = useState<string | null>(null)
 
   // Keyed by the selected brand and gated on brand readiness: without the
   // brand in the key, an empty list fetched before the brand context settled
@@ -209,71 +191,7 @@ export function SenderAccountsPanel() {
     void mutate()
   }
 
-  const tableRows = (data?.data?.items ?? []).map((a) => {
-    const pct = a.dailyLimit > 0 ? Math.min(100, (a.dailySent / a.dailyLimit) * 100) : 0
-    return {
-      id: a.id,
-      email: <span className="text-accent font-mono text-xs">{a.email}</span>,
-      name: a.name?.trim()
-        ? <span className="font-semibold text-ink">{a.name}</span>
-        : <span className="text-muted">—</span>,
-      warmup: warmupBadge(a.warmupStatus),
-      progress: (
-        <div className="min-w-[120px]">
-          <div className="flex justify-between text-xs mb-1">
-            <span className="text-muted">{a.dailySent}/{a.dailyLimit}</span>
-            <span className="text-muted">{pct.toFixed(0)}%</span>
-          </div>
-          <div className="h-1.5 bg-bg3 rounded-full overflow-hidden">
-            <div
-              className="h-full rounded-full transition-all"
-              style={{ width: `${pct}%`, backgroundColor: pct >= 90 ? 'rgb(var(--color-danger))' : 'rgb(var(--color-accent))' }}
-            />
-          </div>
-        </div>
-      ),
-      status: <Badge variant={a.isActive ? 'success' : 'neutral'} label={a.isActive ? 'Active' : 'Inactive'} />,
-      mailbox: (
-        <div className="flex flex-col items-start gap-1">
-          {a.mailboxConnection?.status === 'CONNECTED'
-            ? <Badge variant="success" label={`Gmail connected`} />
-            : a.mailboxConnection
-              ? <Badge variant="warning" label="Reconnect needed" />
-              : <Badge variant="neutral" label="Not connected" />}
-          {a.ownerId !== user?.id && a.mailboxConnection?.status !== 'CONNECTED' && (
-            <span className="text-xs text-muted">Owner connects their Gmail</span>
-          )}
-        </div>
-      ),
-      actions: isAdmin || a.ownerId === user?.id ? (
-        <div className="flex gap-2 justify-end" onClick={(e) => e.stopPropagation()}>
-          {a.ownerId === user?.id && a.mailboxConnection?.status !== 'CONNECTED' && (
-            <Button variant="secondary" size="sm" onClick={() => { window.location.href = gmailConnectUrl(a.id) }}>
-              {a.mailboxConnection ? 'Reconnect Gmail' : 'Connect Gmail'}
-            </Button>
-          )}
-          {a.ownerId === user?.id && a.mailboxConnection?.status === 'CONNECTED' && (
-            <>
-              <Button variant="ghost" size="sm" onClick={() => void handleGmailTest(a.id)}>Send test</Button>
-              <Button variant="ghost" size="sm" onClick={() => void handleGmailDisconnect(a.id)}>Disconnect</Button>
-            </>
-          )}
-          <Button variant="ghost" size="sm" onClick={() => openEdit(a)}>Edit</Button>
-          <Button variant="secondary" size="sm" loading={updating === a.id} onClick={() => void handleToggleActive(a)}>
-            {a.isActive ? 'Disable' : 'Enable'}
-          </Button>
-          <Button
-            variant="danger"
-            size="sm"
-            onClick={() => setConfirmState({ open: true, id: a.id, loading: false })}
-          >
-            Delete
-          </Button>
-        </div>
-      ) : null,
-      _raw: a,
-    }
-  }) as Record<string, unknown>[]
+  const accounts = data?.data?.items ?? []
 
   // Text inputs only. `signatureId` is nullable and has its own control.
   const field = (k: 'brandId' | 'email' | 'name' | 'dailyLimit') => ({
@@ -287,18 +205,55 @@ export function SenderAccountsPanel() {
     <>
       {loadError && <p className="text-danger text-sm mb-4">Failed to load sender accounts. Please reload.</p>}
 
-      {!isLoading && !loadError && tableRows.length === 0 ? (
-        <EmptyState
-          icon="📧"
-          title="No sender accounts"
-        />
+      {isLoading ? (
+        <p className="text-muted text-sm">Loading sender accounts…</p>
+      ) : !loadError && accounts.length === 0 ? (
+        <EmptyState icon="📧" title="No sender accounts" />
       ) : (
-        <Table
-          columns={COLUMNS}
-          data={tableRows}
-          loading={isLoading}
-          emptyMessage="No sender accounts found."
-        />
+        <div className="space-y-3">
+          {accounts.map((a) => {
+            const connected = a.mailboxConnection?.status === 'CONNECTED'
+            const canManage = isAdmin || a.ownerId === user?.id
+            return (
+              <div key={a.id} className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-2xl border border-border bg-surface px-5 py-4">
+                <div className="min-w-[200px]">
+                  <div className="font-semibold text-ink">{a.name?.trim() || a.email}</div>
+                  <div className="text-sm text-muted">{a.email}</div>
+                </div>
+                <div className="text-sm text-muted"><span className="font-semibold text-ink">{a.dailySent}/{a.dailyLimit}</span> today</div>
+                <span className={`rounded-full px-3 py-1 text-xs font-semibold ${connected ? 'bg-success/10 text-success' : a.mailboxConnection ? 'bg-warning/10 text-warning' : 'bg-bg3 text-muted'}`}>
+                  {connected ? 'Gmail connected' : a.mailboxConnection ? 'Reconnect needed' : 'Not connected'}
+                </span>
+                {a.ownerId !== user?.id && !connected && <span className="text-xs text-muted">Owner connects their Gmail</span>}
+                {!a.isActive && <span className="text-xs font-semibold text-muted">Inactive</span>}
+                {canManage && (
+                  <div className="ml-auto flex items-center gap-2">
+                    {a.ownerId === user?.id && (connected ? (
+                      <Button variant="secondary" size="sm" onClick={() => void handleGmailTest(a.id)}>Send test</Button>
+                    ) : (
+                      <Button variant="secondary" size="sm" onClick={() => { window.location.href = gmailConnectUrl(a.id) }}>
+                        {a.mailboxConnection ? 'Reconnect Gmail' : 'Connect Gmail'}
+                      </Button>
+                    ))}
+                    <div className="relative">
+                      <Button variant="ghost" size="sm" aria-label="More actions" onClick={() => setMenuId(menuId === a.id ? null : a.id)}>⋯</Button>
+                      {menuId === a.id && (
+                        <div className="absolute right-0 top-full z-20 mt-1 w-48 rounded-xl border border-border bg-surface p-1 shadow-lg">
+                          <button className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-bg3" onClick={() => { setMenuId(null); openEdit(a) }}>Edit</button>
+                          <button className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-bg3" disabled={updating === a.id} onClick={() => { setMenuId(null); void handleToggleActive(a) }}>{a.isActive ? 'Disable' : 'Enable'}</button>
+                          {a.ownerId === user?.id && connected && (
+                            <button className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-bg3" onClick={() => { setMenuId(null); void handleGmailDisconnect(a.id) }}>Disconnect Gmail</button>
+                          )}
+                          <button className="block w-full rounded-lg px-3 py-2 text-left text-sm text-danger hover:bg-bg3" onClick={() => { setMenuId(null); setConfirmState({ open: true, id: a.id, loading: false }) }}>Delete</button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
       )}
 
       {data?.data?.pagination && (
