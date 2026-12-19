@@ -73,7 +73,7 @@ export default function HomePage() {
           <div className="sl-ba-label sl-ba-label-before" aria-hidden="true"><span>|</span> Before</div>
           <div className="sl-ba-label sl-ba-label-after" aria-hidden="true">After <span>|</span></div>
           <div className="sl-card sl-ba-card sl-ba-before">
-            <span className="sl-badge">BEFORE · MANUAL OUTREACH</span>
+            <span className="sl-badge sl-badge-before">BEFORE · MANUAL OUTREACH</span>
             <ul className="sl-ba-list">
               <li><span className="sl-ba-icon sl-ba-icon-x" aria-hidden="true">✕</span>Leads scattered across sheets and notes</li>
               <li><span className="sl-ba-icon sl-ba-icon-x" aria-hidden="true">✕</span>Follow-ups forgotten after the first email</li>
@@ -81,9 +81,9 @@ export default function HomePage() {
               <li><span className="sl-ba-icon sl-ba-icon-x" aria-hidden="true">✕</span>No idea who opened, clicked or replied</li>
             </ul>
             <div className="sl-ba-visual sl-ba-visual-before">
-              <div className="sl-mini-row"><span>leads-final-v3.xlsx</span><span>?</span></div>
-              <div className="sl-mini-row"><span>Inbox · 1,248 unread</span><span>reply buried</span></div>
-              <div className="sl-mini-row"><span>Follow-up reminder</span><span>forgotten</span></div>
+              <div className="sl-mini-row"><span>leads-final-v3.xlsx</span><span className="sl-ba-tag">outdated</span></div>
+              <div className="sl-mini-row"><span>Inbox · 1,248 unread</span><span className="sl-ba-tag">reply buried</span></div>
+              <div className="sl-mini-row"><span>Follow-up reminder</span><span className="sl-ba-tag">forgotten</span></div>
             </div>
           </div>
           <div className="sl-card sl-ba-card sl-ba-after">
