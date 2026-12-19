@@ -333,30 +333,6 @@
 
 
 /* Features chevron timeline (approved mockup 2026-12-19, no animation) */
-.sl-chev { position:relative; max-width:900px; margin:34px auto 0; }
-.sl-chev::before { content:''; position:absolute; left:50%; top:0; bottom:0; width:10px; transform:translateX(-50%); background:linear-gradient(180deg,#6D28D9,#F4B41E); clip-path:polygon(50% 0,100% 14px,100% calc(100% - 14px),50% 100%,0 calc(100% - 14px),0 14px); }
-.sl-chev-row { position:relative; display:grid; grid-template-columns:1fr 1fr; align-items:center; margin-bottom:22px; min-height:64px; }
-.sl-chev-row:last-child { margin-bottom:0; }
-.sl-chev-bar { height:52px; display:flex; align-items:center; gap:12px; color:#fff; padding:0 24px; }
-.sl-chev-bar h3 { font-size:15.5px; font-weight:850; margin:0; }
-.sl-chev-icon { font-size:19px; line-height:1; }
-.sl-chev-right .sl-chev-bar { grid-column:2; margin-left:5px; clip-path:polygon(0 0,calc(100% - 22px) 0,100% 50%,calc(100% - 22px) 100%,0 100%); }
-.sl-chev-left .sl-chev-bar { grid-column:1; grid-row:1; margin-right:5px; flex-direction:row-reverse; text-align:right; clip-path:polygon(22px 0,100% 0,100% 100%,22px 100%,0 50%); }
-.sl-chev-txt { font-size:13.5px; color:#475569; line-height:1.6; margin:0; padding:0 26px; }
-.sl-chev-right .sl-chev-txt { grid-column:1; grid-row:1; text-align:right; }
-.sl-chev-left .sl-chev-txt { grid-column:2; }
-.sl-chev-b1 { background:#6D28D9; }
-.sl-chev-b2 { background:#17122B; }
-.sl-chev-b3 { background:#7C3AED; }
-.sl-chev-b4 { background:#B45309; }
-.sl-chev-b5 { background:#5B21B6; }
-.sl-chev-b6 { background:#047857; }
-@media (max-width:760px) {
-  .sl-chev::before { left:12px; }
-  .sl-chev-row { grid-template-columns:1fr; margin-left:30px; }
-  .sl-chev-right .sl-chev-bar, .sl-chev-left .sl-chev-bar { grid-column:1; grid-row:1; margin:0; flex-direction:row; text-align:left; clip-path:polygon(0 0,calc(100% - 22px) 0,100% 50%,calc(100% - 22px) 100%,0 100%); }
-  .sl-chev-txt, .sl-chev-right .sl-chev-txt, .sl-chev-left .sl-chev-txt { grid-column:1; grid-row:2; text-align:left; padding:10px 4px 0; }
-}
 
 /* Gmail section illustration panel (approved mockup 2026-12-19) */
 .sl-gmail-panel { border-radius:24px; padding:28px; box-shadow:0 28px 60px rgba(109,40,217,.14); }
@@ -414,3 +390,18 @@
 @media (max-width:900px) { .p2-steps { grid-template-columns:1fr; max-width:620px; } .p2-steps::before { top:0; bottom:0; left:49px; right:auto; border-top:0; border-left:2px solid #DDD6FE; } }
 @media (max-width:760px) { .p2-mobile-nav { display:block; } .p2-shot { margin-top:36px; } .p2-shot-body { min-height:240px; } .sl-ba-stage { min-height:0; } }
 @media (prefers-reduced-motion: reduce) { .p2-step, .p2-shot, .sl-ba-before, .sl-ba-after { animation:none !important; transition:none !important; } }
+
+/* Phase 3: Core Features + Gmail & Team */
+.p3-features { display:grid; grid-template-columns:1fr 1fr; gap:22px; max-width:1040px; margin:42px auto 0; }
+.p3-feature { background:#fff; border:1px solid #E2E8F0; border-radius:14px; padding:28px 26px; box-shadow:0 18px 42px rgba(17,28,58,.10); }
+.p3-icon { display:flex; align-items:center; justify-content:center; width:50px; height:50px; border-radius:14px; background:#F1EFFF; color:#6D28D9; font-size:22px; font-weight:900; margin-bottom:18px; }
+.p3-feature h3 { margin:0 0 10px; color:#111C3A; font-size:19px; }
+.p3-feature p { margin:0; color:#475569; font-size:15px; line-height:1.65; }
+.p3-split { display:grid; grid-template-columns:45fr 55fr; gap:40px; align-items:center; max-width:1040px; margin:auto; }
+.p3-desc { color:#475569; font-size:16px; line-height:1.65; margin:0 0 8px; }
+.p3-cta { border-radius:8px; margin-top:20px; }
+.p3-shot { margin:0; width:100%; }
+.p3-shot-body { min-height:320px; }
+@media (max-width:900px) { .p3-split { grid-template-columns:1fr; } }
+@media (max-width:760px) { .p3-features { grid-template-columns:1fr; } .p3-shot-body { min-height:220px; } }
+@media (prefers-reduced-motion: reduce) { .p3-feature, .p3-shot { animation:none !important; transition:none !important; } }

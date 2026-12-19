@@ -2,7 +2,6 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { LandingNavActions } from '@/components/marketing/LandingNavActions'
 import { RevealRoot, FaqAccordion } from '@/components/marketing/HomeInteractive'
-import { GmailIllustration } from '@/components/marketing/GmailIllustration'
 
 /**
  * Tetramagnet homepage. Approved design 2026-12-18: Smartlead-style section
@@ -17,12 +16,10 @@ export const metadata: Metadata = {
 }
 
 const FEATURES = [
-  { title: 'Replies in one place', icon: '↩', tone: 'sl-chev-b1', side: 'right', body: 'Read every reply beside the lead and campaign that produced it. No more searching your inbox to find who answered.' },
-  { title: 'Follow-up sequences', icon: '⟳', tone: 'sl-chev-b2', side: 'left', body: 'Plan Day 1, Day 3 and Day 6 emails once. Tetramagnet keeps the schedule and stops on reply.' },
-  { title: 'Cold email templates', icon: '✉', tone: 'sl-chev-b3', side: 'right', body: 'Personalise names, companies and details without rewriting every email.' },
-  { title: 'Open & click tracking', icon: '◔', tone: 'sl-chev-b4', side: 'left', body: 'Know who opened, who clicked and who needs attention first.' },
-  { title: 'Teams & brands', icon: '👥', tone: 'sl-chev-b5', side: 'right', body: 'Admin and member roles, separate brands in one workspace, invite by email.' },
-  { title: 'Safety first', icon: '🛡', tone: 'sl-chev-b6', side: 'left', body: 'Daily sender limits, unsubscribe handling and suppression checks before every send.' },
+  { title: 'Lead Management', icon: '◉', body: 'Import leads from CSV or Excel. Duplicates are checked before leads are added, so the same person never enters a campaign twice.' },
+  { title: 'Email Sequences', icon: '⟳', body: 'Plan Day 1, Day 3 and Day 6 follow-ups once, so every step is prepared in advance and no follow-up is forgotten.' },
+  { title: 'Templates', icon: '✉', body: 'Write once, personalise with names, companies and details, and reuse the same proven message across campaigns.' },
+  { title: 'Reply Management', icon: '↩', body: 'Read every reply beside the lead and campaign that produced it. No more searching your inbox to find who answered.' },
 ]
 
 export default function HomePage() {
@@ -113,54 +110,38 @@ export default function HomePage() {
 
       <section className="sl-section sl-reveal" id="features">
         <div className="sl-center">
-          <span className="sl-eyebrow">Features</span>
-          <h2>Everything cold email outreach needs. Nothing it doesn’t.</h2>
+          <span className="sl-eyebrow">CORE FEATURES</span>
+          <h2>Everything cold email outreach needs. Nothing it doesn't.</h2>
+          <p className="sl-sub">Four tools that cover the whole outreach workflow, without the clutter.</p>
         </div>
-        <div className="sl-chev">
+        <div className="p3-features">
           {FEATURES.map((f) => (
-            <div className={`sl-chev-row sl-chev-${f.side}`} key={f.title}>
-              <p className="sl-chev-txt">{f.body}</p>
-              <div className={`sl-chev-bar ${f.tone}`}>
-                <span className="sl-chev-icon" aria-hidden="true">{f.icon}</span>
-                <h3>{f.title}</h3>
-              </div>
-            </div>
+            <article className="p3-feature" key={f.title}>
+              <span className="p3-icon" aria-hidden="true">{f.icon}</span>
+              <h3>{f.title}</h3>
+              <p>{f.body}</p>
+            </article>
           ))}
         </div>
       </section>
 
       <section className="sl-section sl-reveal">
-        <div className="sl-split">
-          <div>
-            <span className="sl-eyebrow">Send from your own Gmail</span>
+        <div className="p3-split">
+          <div className="p3-split-text">
+            <span className="sl-eyebrow">SEND FROM YOUR OWN GMAIL</span>
             <h2 className="sl-left">Cold email from the mailbox your leads already trust.</h2>
-            <div className="sl-row-item"><h4>Your address, your reputation</h4><p>Connect your Gmail and every outreach email sends from your own address — not a shared sending pool.</p></div>
-            <div className="sl-row-item"><h4>Each member, own mailbox</h4><p>Each team member connects their own mailbox, with daily limits you control.</p></div>
-            <div className="sl-row-item"><h4>Approval before sending</h4><p>No batch goes out until you approve it.</p></div>
+            <p className="p3-desc">Connect your Gmail and every outreach email sends from your own address — not a shared sending pool your leads have never seen.</p>
+            <div className="sl-row-item"><h4>Your mailbox, your address</h4><p>Replies and reputation stay with the account your leads already recognise.</p></div>
+            <div className="sl-row-item"><h4>Every member sends from their own Gmail</h4><p>Each team member connects their own mailbox, so outreach always comes from a real person.</p></div>
+            <div className="sl-row-item"><h4>Roles and brands</h4><p>Invite members by email, set admin or member roles, and keep separate brands in one workspace.</p></div>
+            <Link href="/register" className="sl-btn sl-btn-primary p3-cta">Connect your Gmail</Link>
           </div>
-          <div className="sl-panel sl-panel-flush sl-gmail-panel">
-            <div className="sl-gmail-approved">
-              <span className="sl-gmail-approved-check">✓</span>
-              <span><strong>Batch approved by you</strong><small>Nothing sends without your OK</small></span>
-            </div>
-            {/* Hard-coded inline SVG illustration — no external image file */}
-            <div className="sl-gmail-illustration">
-              <GmailIllustration />
-            </div>
-            <div className="sl-gmail-bottom">
-              <div className="sl-gmail-limit">
-                <strong>38/50</strong>
-                <span>sent today</span>
-                <span className="sl-gmail-bar"><i /></span>
-              </div>
-              <div className="sl-gmail-reply">
-                <span className="sl-gmail-avatar">DS</span>
-                <span>
-                  <strong>Daniel Smith · REPLY</strong>
-                  <span className="sl-gmail-quote">“Sounds good. Send me the details.”</span>
-                  <span className="sl-gmail-stopped">Follow-up sequence stopped automatically</span>
-                </span>
-              </div>
+          {/* TEMPORARY DEVELOPMENT PLACEHOLDER — replace with a genuine Senders page screenshot from a test workspace (Gmail connected state, no real email addresses). Do not replace with fabricated UI. */}
+          <div className="p2-shot p3-shot" role="img" aria-label="Temporary placeholder for a genuine TetraMagnet Senders page screenshot">
+            <div className="p2-shot-bar" aria-hidden="true"><span /><span /><span /><em>app.tetramagnet.com</em></div>
+            <div className="p2-shot-body p3-shot-body">
+              <strong>Senders screenshot coming here</strong>
+              <span>Temporary development placeholder — genuine screenshot to be added</span>
             </div>
           </div>
         </div>
