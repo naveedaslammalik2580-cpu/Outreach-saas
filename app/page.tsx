@@ -132,7 +132,7 @@ export default function HomePage() {
       <section className="sl-section sl-reveal sec-bg-white" id="features">
         <div className="sl-center">
           <span className="sl-eyebrow">CORE FEATURES</span>
-          <h2>Everything cold email outreach needs. Nothing it doesn't.</h2>
+          <h2>Everything cold email outreach needs. Nothing it doesn&apos;t.</h2>
           <p className="sl-sub">Four tools that cover the whole outreach workflow, without the clutter.</p>
         </div>
         <div className="p3-features">
