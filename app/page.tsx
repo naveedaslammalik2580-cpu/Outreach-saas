@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { LandingNavActions } from '@/components/marketing/LandingNavActions'
 import { RevealRoot, HowTabs, FaqAccordion } from '@/components/marketing/HomeInteractive'
+import { GmailIllustration } from '@/components/marketing/GmailIllustration'
 
 /**
  * Tetramagnet homepage. Approved design 2026-12-18: Smartlead-style section
@@ -140,12 +141,29 @@ export default function HomePage() {
             <div className="sl-row-item"><h4>Each member, own mailbox</h4><p>Each team member connects their own mailbox, with daily limits you control.</p></div>
             <div className="sl-row-item"><h4>Approval before sending</h4><p>No batch goes out until you approve it.</p></div>
           </div>
-          <div className="sl-panel sl-panel-flush">
-            <div className="sl-panel-card">
-              <strong>Sender connected</strong>
-              <div className="sl-mini-row"><span>you@company.com</span><b className="sl-green">Gmail ✓</b></div>
-              <div className="sl-mini-row"><span>Daily limit</span><b>50 / day</b></div>
-              <div className="sl-mini-row"><span>Sent today</span><b>128</b></div>
+          <div className="sl-panel sl-panel-flush sl-gmail-panel">
+            <div className="sl-gmail-approved">
+              <span className="sl-gmail-approved-check">✓</span>
+              <span><strong>Batch approved by you</strong><small>Nothing sends without your OK</small></span>
+            </div>
+            {/* Hard-coded inline SVG illustration — no external image file */}
+            <div className="sl-gmail-illustration">
+              <GmailIllustration />
+            </div>
+            <div className="sl-gmail-bottom">
+              <div className="sl-gmail-limit">
+                <strong>38/50</strong>
+                <span>sent today</span>
+                <span className="sl-gmail-bar"><i /></span>
+              </div>
+              <div className="sl-gmail-reply">
+                <span className="sl-gmail-avatar">DS</span>
+                <span>
+                  <strong>Daniel Smith · REPLY</strong>
+                  <span className="sl-gmail-quote">“Sounds good. Send me the details.”</span>
+                  <span className="sl-gmail-stopped">Follow-up sequence stopped automatically</span>
+                </span>
+              </div>
             </div>
           </div>
         </div>

@@ -312,3 +312,30 @@
   .sl-play, .sl-kpi, .sl-panel-card { animation:none; }
   .sl-btn, .sl-card { transition:none; }
 }
+
+/* Gmail section illustration panel (approved mockup 2026-12-19) */
+.sl-gmail-panel { border-radius:24px; padding:28px; box-shadow:0 28px 60px rgba(109,40,217,.14); }
+.sl-gmail-approved { display:inline-flex; align-items:center; gap:12px; background:#17122B; color:#fff; border-radius:14px; padding:13px 20px 13px 14px; box-shadow:0 16px 36px rgba(23,18,43,.28); }
+.sl-gmail-approved strong { display:block; font-size:16px; }
+.sl-gmail-approved small { display:block; color:#CBD5E1; font-size:12.5px; margin-top:2px; }
+.sl-gmail-approved-check { width:32px; height:32px; flex:0 0 32px; border-radius:50%; background:#047857; display:flex; align-items:center; justify-content:center; font-weight:900; }
+.sl-gmail-illustration { margin-top:22px; border-radius:16px; overflow:hidden; background:#fff; box-shadow:0 18px 42px rgba(17,28,58,.10), 0 6px 0 rgba(196,181,253,.55); }
+.sl-gmail-illustration svg { display:block; width:100%; height:auto; }
+.sl-gmail-bottom { display:grid; grid-template-columns:104px 1fr; gap:14px; margin-top:22px; align-items:stretch; }
+.sl-gmail-limit { background:#fff; border-radius:14px; padding:14px; box-shadow:0 14px 32px rgba(17,28,58,.10); }
+.sl-gmail-limit strong { display:block; font-size:21px; }
+.sl-gmail-limit > span { display:block; color:#64748B; font-size:12px; margin:3px 0 10px; }
+.sl-gmail-bar { display:block; height:7px; border-radius:999px; background:#E2E8F0; overflow:hidden; margin:0 !important; }
+.sl-gmail-bar i { display:block; height:100%; width:76%; border-radius:999px; background:linear-gradient(90deg,#6D28D9,#F4B41E); }
+.sl-gmail-reply { display:flex; gap:13px; align-items:flex-start; background:#fff; border-radius:14px; padding:16px; box-shadow:0 14px 32px rgba(17,28,58,.10); }
+.sl-gmail-avatar { width:44px; height:44px; flex:0 0 44px; border-radius:50%; background:#6D28D9; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:850; font-size:13px; }
+.sl-gmail-reply strong { display:block; font-size:14.5px; }
+.sl-gmail-quote { display:block; color:#334155; font-size:13.5px; margin:4px 0 9px; }
+.sl-gmail-stopped { display:inline-block; background:#DCFCE7; color:#047857; border-radius:999px; padding:4px 11px; font-size:12px; font-weight:800; }
+@media (max-width:760px) {
+  .sl-gmail-panel { padding:18px; }
+  .sl-gmail-bottom { grid-template-columns:1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sl-gmail-panel, .sl-gmail-approved, .sl-gmail-reply { animation:none !important; transition:none !important; }
+}
