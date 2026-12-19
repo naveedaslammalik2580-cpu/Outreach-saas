@@ -19,12 +19,12 @@ export const metadata: Metadata = {
 const TRUST = ['Your own Gmail', 'Approval first', 'Suppression', 'Daily limits', 'CSV import', 'Sequences', 'Reply tracking', 'Teams & brands']
 
 const FEATURES = [
-  { title: 'Replies in one place', body: 'Read every reply beside the lead and campaign that produced it. No more searching your inbox to find who answered.', inset: <><div className="sl-mini-row"><span>Ayesha Khan</span><b className="sl-green">Replied</b></div><div className="sl-mini-row"><span>Daniel Smith</span><b className="sl-amber">Follow-up due</b></div></> },
-  { title: 'Follow-up sequences', body: 'Plan Day 1, Day 3 and Day 6 emails once. Tetramagnet keeps the schedule and stops on reply.', inset: <>Day 1 → Day 3 → Day 6 → <b className="sl-green">Reply stops it</b></> },
-  { title: 'Cold email templates', body: 'Personalise names, companies and details without rewriting every email.', inset: <>Hi {'{{first_name}}'}, quick idea for {'{{company}}'}…</> },
-  { title: 'Open & click tracking', body: 'Know who opened, who clicked and who needs attention first.', inset: <><div className="sl-mini-row"><span>Open rate</span><b>46%</b></div><div className="sl-mini-row"><span>Click rate</span><b>14%</b></div></> },
-  { title: 'Teams & brands', body: 'Admin and member roles, separate brands in one workspace, invite by email.', inset: <>Admin · Members · Brands</> },
-  { title: 'Safety first', body: 'Daily sender limits, unsubscribe handling and suppression checks before every send.', inset: <>✓ Limits&nbsp;&nbsp;✓ Suppression&nbsp;&nbsp;✓ Approval</> },
+  { title: 'Replies in one place', icon: '↩', tone: 'sl-chev-b1', side: 'right', body: 'Read every reply beside the lead and campaign that produced it. No more searching your inbox to find who answered.' },
+  { title: 'Follow-up sequences', icon: '⟳', tone: 'sl-chev-b2', side: 'left', body: 'Plan Day 1, Day 3 and Day 6 emails once. Tetramagnet keeps the schedule and stops on reply.' },
+  { title: 'Cold email templates', icon: '✉', tone: 'sl-chev-b3', side: 'right', body: 'Personalise names, companies and details without rewriting every email.' },
+  { title: 'Open & click tracking', icon: '◔', tone: 'sl-chev-b4', side: 'left', body: 'Know who opened, who clicked and who needs attention first.' },
+  { title: 'Teams & brands', icon: '👥', tone: 'sl-chev-b5', side: 'right', body: 'Admin and member roles, separate brands in one workspace, invite by email.' },
+  { title: 'Safety first', icon: '🛡', tone: 'sl-chev-b6', side: 'left', body: 'Daily sender limits, unsubscribe handling and suppression checks before every send.' },
 ]
 
 export default function HomePage() {
@@ -144,12 +144,14 @@ export default function HomePage() {
           <span className="sl-eyebrow">Features</span>
           <h2>Everything cold email outreach needs. Nothing it doesn’t.</h2>
         </div>
-        <div className="sl-grid3">
+        <div className="sl-chev">
           {FEATURES.map((f) => (
-            <div className="sl-card" key={f.title}>
-              <h3>{f.title}</h3>
-              <p>{f.body}</p>
-              <div className="sl-inset">{f.inset}</div>
+            <div className={`sl-chev-row sl-chev-${f.side}`} key={f.title}>
+              <p className="sl-chev-txt">{f.body}</p>
+              <div className={`sl-chev-bar ${f.tone}`}>
+                <span className="sl-chev-icon" aria-hidden="true">{f.icon}</span>
+                <h3>{f.title}</h3>
+              </div>
             </div>
           ))}
         </div>

@@ -246,7 +246,6 @@
 .sl-badge { display:inline-block; border-radius:999px; padding:3px 11px; font-size:11px; font-weight:850; background:#F1F5F9; color:#475569; }
 .sl-badge-violet { background:#EDE9FE; color:#6D28D9; }
 .sl-badge-before { background:#FEF2F2; color:#B91C1C; border:1px solid #FECACA; }
-.sl-inset { margin-top:16px; background:linear-gradient(135deg,#F1EFFF,#FFFBEB); border-radius:8px; padding:14px; font-size:13px; }
 .sl-mini-row { display:flex; justify-content:space-between; gap:12px; padding:7px 0; border-bottom:1px solid #E2E8F0; font-size:13.5px; }
 .sl-mini-row:last-child { border-bottom:0; }
 .sl-zig { max-width:960px; margin:22px auto 0; }
@@ -315,6 +314,33 @@
   .sl-reveal { opacity:1; transform:none; transition:none; }
   .sl-play, .sl-kpi { animation:none; }
   .sl-btn, .sl-card { transition:none; }
+}
+
+
+/* Features chevron timeline (approved mockup 2026-12-19, no animation) */
+.sl-chev { position:relative; max-width:900px; margin:34px auto 0; }
+.sl-chev::before { content:''; position:absolute; left:50%; top:0; bottom:0; width:10px; transform:translateX(-50%); background:linear-gradient(180deg,#6D28D9,#F4B41E); clip-path:polygon(50% 0,100% 14px,100% calc(100% - 14px),50% 100%,0 calc(100% - 14px),0 14px); }
+.sl-chev-row { position:relative; display:grid; grid-template-columns:1fr 1fr; align-items:center; margin-bottom:22px; min-height:64px; }
+.sl-chev-row:last-child { margin-bottom:0; }
+.sl-chev-bar { height:52px; display:flex; align-items:center; gap:12px; color:#fff; padding:0 24px; }
+.sl-chev-bar h3 { font-size:15.5px; font-weight:850; margin:0; }
+.sl-chev-icon { font-size:19px; line-height:1; }
+.sl-chev-right .sl-chev-bar { grid-column:2; margin-left:5px; clip-path:polygon(0 0,calc(100% - 22px) 0,100% 50%,calc(100% - 22px) 100%,0 100%); }
+.sl-chev-left .sl-chev-bar { grid-column:1; grid-row:1; margin-right:5px; flex-direction:row-reverse; text-align:right; clip-path:polygon(22px 0,100% 0,100% 100%,22px 100%,0 50%); }
+.sl-chev-txt { font-size:13.5px; color:#475569; line-height:1.6; margin:0; padding:0 26px; }
+.sl-chev-right .sl-chev-txt { grid-column:1; grid-row:1; text-align:right; }
+.sl-chev-left .sl-chev-txt { grid-column:2; }
+.sl-chev-b1 { background:#6D28D9; }
+.sl-chev-b2 { background:#17122B; }
+.sl-chev-b3 { background:#7C3AED; }
+.sl-chev-b4 { background:#B45309; }
+.sl-chev-b5 { background:#5B21B6; }
+.sl-chev-b6 { background:#047857; }
+@media (max-width:760px) {
+  .sl-chev::before { left:12px; }
+  .sl-chev-row { grid-template-columns:1fr; margin-left:30px; }
+  .sl-chev-right .sl-chev-bar, .sl-chev-left .sl-chev-bar { grid-column:1; grid-row:1; margin:0; flex-direction:row; text-align:left; clip-path:polygon(0 0,calc(100% - 22px) 0,100% 50%,calc(100% - 22px) 100%,0 100%); }
+  .sl-chev-txt, .sl-chev-right .sl-chev-txt, .sl-chev-left .sl-chev-txt { grid-column:1; grid-row:2; text-align:left; padding:10px 4px 0; }
 }
 
 /* Gmail section illustration panel (approved mockup 2026-12-19) */
