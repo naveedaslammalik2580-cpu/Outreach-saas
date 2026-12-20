@@ -13,6 +13,12 @@ function escapeHtml(value: string): string {
 }
 
 function substitute(template: string, variables: TemplateVariables, escapeValues: boolean): string {
+  // Block/partial/comment syntax ({{#if}}, {{/if}}, {{> x}}, {{! x}}) is not
+  // supported by this simple renderer. Fail the send instead of letting the
+  // raw markup go out (finding 54), as the old Handlebars compile error did.
+  if (/\{\{\s*[#\/>!]/.test(template)) {
+    throw new TemplateRenderError('Unsupported template syntax: block, partial and comment tags cannot be rendered')
+  }
   // Simple {{variable}} substitution only. Handlebars compile uses eval-like
   // code generation, which browser CSP can block and crash the preview when a
   // user types {{firstName}} in the batch wizard. Unknown variables render
@@ -46,7 +52,7 @@ export function renderSubjectTemplate(template: string, variables: TemplateVaria
 }
 
 export function extractVariables(template: string): string[] {
-  const regex = /\{\{([^}]+)\}\}/g
+  const regex = /\{\{\{?\s*([a-zA-Z0-9_]+)\s*\}\}\}?/g
   const variables: string[] = []
   let match: RegExpExecArray | null
 

@@ -86,7 +86,7 @@ export function WorkspaceSettingsPanel() {
               <span className="flex items-center justify-between gap-2">
                 <span className="text-sm font-semibold text-ink">{option.title}</span>
                 {option.badge && (
-                  <span className="text-[11px] font-bold text-success bg-success/10 rounded-full px-2 py-0.5">{option.badge}</span>
+                  <span className="text-xs font-bold text-success bg-success/10 rounded-full px-2 py-0.5">{option.badge}</span>
                 )}
               </span>
               <span className="block text-xs text-muted leading-relaxed mt-1">{option.description}</span>
