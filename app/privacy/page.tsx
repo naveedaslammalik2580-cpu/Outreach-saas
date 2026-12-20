@@ -1,7 +1,9 @@
 import Link from 'next/link'
+import { Footer } from '@/components/marketing/Footer'
 
 export default function PrivacyPage() {
   return (
+    <>
     <div className="min-h-screen bg-bg text-ink">
       <div className="max-w-3xl mx-auto px-6 py-12">
         <div className="mb-8">
@@ -93,5 +95,7 @@ export default function PrivacyPage() {
         </div>
       </div>
     </div>
+    <Footer />
+    </>
   )
 }

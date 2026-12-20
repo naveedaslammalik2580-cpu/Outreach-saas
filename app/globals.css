@@ -516,3 +516,36 @@
   .pricing-card { padding:32px 24px; }
   .pricing-table th, .pricing-table td { padding:12px 8px; }
 }
+
+/* FAQ, final CTA and footer (build39) */
+.faq-section { background:#fff; padding:72px 24px; }
+.faq-inner { max-width:820px; margin:0 auto; text-align:center; }
+.faq-title { font-size:clamp(28px,4vw,40px); line-height:1.15; letter-spacing:-.02em; font-weight:800; color:#111C3A; margin:0 0 40px; }
+.faq-list { text-align:left; border-top:1px solid #E2E8F0; }
+.faq-item { border-bottom:1px solid #E2E8F0; }
+.faq-question { margin:0; }
+.faq-button { width:100%; display:flex; align-items:center; justify-content:space-between; gap:24px; padding:24px 8px; background:none; border:0; cursor:pointer; text-align:left; font:inherit; font-size:17px; font-weight:700; color:#111C3A; }
+.faq-button:focus-visible { outline:3px solid rgba(109,40,217,.35); outline-offset:2px; border-radius:8px; }
+.faq-chevron { flex:none; width:32px; height:32px; border-radius:50%; background:#F5F3FF; color:#6D28D9; display:flex; align-items:center; justify-content:center; transition:transform .2s ease; }
+.faq-chevron-open { transform:rotate(180deg); }
+.faq-answer { margin:0; padding:0 8px 24px; max-width:720px; color:#475569; font-size:16px; line-height:1.65; }
+.final-cta { background:#F5F3FF; padding:72px 24px; text-align:center; }
+.final-cta-inner { max-width:760px; margin:0 auto; }
+.final-cta h2 { font-size:clamp(28px,4vw,42px); line-height:1.15; letter-spacing:-.02em; font-weight:800; color:#111C3A; margin:0 0 16px; }
+.final-cta p { color:#475569; font-size:18px; line-height:1.6; margin:0 auto 32px; max-width:640px; }
+.final-cta .final-cta-small { font-size:14px; margin:16px auto 0; }
+.site-footer { background:#111C3A; color:#CBD5E1; padding:56px 24px; }
+.site-footer-inner { max-width:1120px; margin:0 auto; display:grid; grid-template-columns:2fr 1fr 1fr; gap:40px; }
+.site-footer-logo { color:#fff; font-size:20px; font-weight:800; text-decoration:none; }
+.site-footer-logo span { color:#A78BFA; }
+.site-footer p { line-height:1.65; max-width:440px; margin:16px 0 0; }
+.site-footer h2 { color:#94A3B8; font-size:12px; letter-spacing:.14em; text-transform:uppercase; margin:0 0 16px; }
+.site-footer nav a { display:block; color:#CBD5E1; text-decoration:none; line-height:2.1; }
+.site-footer nav a:hover { color:#fff; }
+@media (max-width:760px) {
+  .faq-section, .final-cta { padding:48px 16px; }
+  .faq-button { padding:20px 4px; font-size:16px; }
+  .faq-answer { padding:0 4px 20px; }
+  .site-footer { padding:48px 16px; }
+  .site-footer-inner { grid-template-columns:1fr; gap:32px; }
+}

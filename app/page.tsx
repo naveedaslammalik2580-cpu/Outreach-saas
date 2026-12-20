@@ -1,7 +1,10 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { LandingNavActions } from '@/components/marketing/LandingNavActions'
-import { RevealRoot, FaqAccordion } from '@/components/marketing/HomeInteractive'
+import { RevealRoot } from '@/components/marketing/HomeInteractive'
+import { FAQ } from '@/components/marketing/FAQ'
+import { FinalCTA } from '@/components/marketing/FinalCTA'
+import { Footer } from '@/components/marketing/Footer'
 import { GmailIllustration } from '@/components/marketing/GmailIllustration'
 import { Hero } from '@/components/marketing/Hero'
 import { PricingCards } from '@/components/marketing/PricingCards'
@@ -208,18 +211,6 @@ export default function HomePage() {
         <p className="p4-sample">Sample data shown for illustration.</p>
       </section>
 
-      <section className="sl-section sl-reveal sec-bg-white" id="resources">
-        <div className="sl-center">
-          <span className="sl-eyebrow">FREE RESOURCES</span>
-          <h2>Cold email templates that get replies.</h2>
-          <p className="sl-sub">Practical guides and copy-ready templates for small teams, written from the same workflow TetraMagnet automates.</p>
-        </div>
-        <div className="sl-grid3">
-          <div className="sl-card p4-resource"><span className="sl-badge">COMING SOON</span><h3 className="sl-mt">Cold email follow-up templates</h3><p>Copy-ready follow-ups with timing for Day 3, Day 6 and the breakup email.</p></div>
-          <div className="sl-card p4-resource"><span className="sl-badge">COMING SOON</span><h3 className="sl-mt">Follow-up email after no response</h3><p>What to send when a lead goes quiet, without sounding pushy.</p></div>
-          <div className="sl-card p4-resource"><span className="sl-badge">COMING SOON</span><h3 className="sl-mt">Follow-up email subject lines</h3><p>Short subject lines that earn the open.</p></div>
-        </div>
-      </section>
 
       <section className="pricing-section sl-reveal" id="pricing">
         <div className="pricing-inner">
@@ -229,54 +220,11 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="sl-faq-section sl-reveal" id="faq">
-        <span className="sl-faq-shape sl-faq-shape-a" aria-hidden="true" />
-        <span className="sl-faq-shape sl-faq-shape-b" aria-hidden="true" />
-        <div className="sl-faq-card">
-          <div className="p4-faq-eyebrow"><span className="sl-eyebrow">FAQ</span></div>
-          <h2 className="sl-faq-title">Frequently Asked <strong>Questions</strong></h2>
-          <FaqAccordion />
-        </div>
-      </section>
+      <FAQ />
 
-      <section className="sl-cta-wrap sl-reveal">
-        <div className="sl-cta">
-          <div className="sl-cta-waves" aria-hidden="true" />
-          <div className="sl-cta-content">
-            <div className="sl-cta-eyebrow">START TODAY</div>
-            <h2>Your next follow-up should not depend on memory.</h2>
-            <p>Create a workspace, import your first leads, and approve your first cold email sequence today.</p>
-            <div className="sl-cta-btns">
-              <Link href="/register" className="sl-cta-btn">Create your workspace <span className="sl-cta-arr">↗</span></Link>
-              <Link href="#how-it-works" className="sl-cta-btn sl-cta-btn-ghost">See how it works <span className="sl-cta-arr">↗</span></Link>
-            </div>
-          </div>
-        </div>
-      </section>
+      <FinalCTA />
 
-      <footer className="sl-footer">
-        <div>
-          <strong className="sl-footer-logo">tetra<span>magnet</span></strong>
-          <p>Cold email outreach from your own Gmail, with replies you never lose.</p>
-        </div>
-        <div>
-          <h5>Product</h5>
-          <Link href="#features">Core Features</Link>
-          <Link href="#how-it-works">How it works</Link>
-          <Link href="#safety">Safety</Link>
-          <Link href="#faq">FAQ</Link>
-        </div>
-        <div>
-          <h5>Company</h5>
-          <Link href="/login">Sign in</Link>
-          <Link href="/register">Create workspace</Link>
-        </div>
-        <div>
-          <h5>Legal</h5>
-          <Link href="/privacy">Privacy</Link>
-          <Link href="/terms">Terms</Link>
-        </div>
-      </footer>
+      <Footer />
     </div>
   )
 }
