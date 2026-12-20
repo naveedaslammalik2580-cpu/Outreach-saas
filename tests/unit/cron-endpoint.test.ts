@@ -20,16 +20,51 @@ test('cron auth accepts only the exact bearer secret', () => {
   assert.equal(isCronAuthorized(null, 's3cret-value'), false)
 })
 
-test('cron route checks secret, then safety flag, then runs sequence worker once', () => {
+test('cron route checks secret, then safety flag, then dispatches by job name', () => {
   const src = readFileSync(
     path.join(process.cwd(), 'app', 'api', 'cron', 'run', 'route.ts'),
     'utf8',
   )
   const authAt = src.indexOf('isCronAuthorized')
   const flagAt = src.indexOf('isBackgroundJobsEnabled()')
-  const runAt = src.indexOf('sequenceWorkerJob(')
+  const runAt = src.indexOf('JOB_FUNCTIONS[job](')
   assert.ok(authAt > -1 && flagAt > authAt && runAt > flagAt, 'guard order: secret, flag, run')
   assert.match(src, /triggeredBy: 'cron'/)
-  assert.equal(src.match(/sequenceWorkerJob\(/g)?.length, 1, 'worker runs exactly once')
+  assert.match(src, /isJobName\(requested\)/, 'unknown job names are rejected')
+  assert.match(src, /'sequence-worker'/, 'no job in body defaults to sequence worker')
   assert.doesNotMatch(src, /console\.(log|error|warn)/, 'route logs nothing, secret included')
+})
+
+test('registry covers all five jobs and every job runs under the JobLock runner', () => {
+  const registry = readFileSync(path.join(process.cwd(), 'lib', 'jobs', 'registry.ts'), 'utf8')
+  const jobs: Array<[string, string]> = [
+    ['send-campaigns', 'send-campaigns.ts'],
+    ['sequence-worker', 'sequence-worker.ts'],
+    ['warmup-checker', 'warmup-checker.ts'],
+    ['reset-daily-limits', 'reset-daily-limits.ts'],
+    ['retry-emails', 'retry-emails.ts'],
+  ]
+  for (const [name, file] of jobs) {
+    assert.match(registry, new RegExp(`'${name}':`), `registry has ${name}`)
+    const jobSrc = readFileSync(path.join(process.cwd(), 'lib', 'jobs', file), 'utf8')
+    assert.match(jobSrc, /runJob\(/, `${name} goes through runJob (JobLock)`)
+  }
+})
+
+test('node-cron startup is retired: scheduler and init register no timers', () => {
+  for (const file of ['scheduler.ts', 'init.ts']) {
+    const src = readFileSync(path.join(process.cwd(), 'lib', 'jobs', file), 'utf8')
+    assert.doesNotMatch(src, /node-cron/, `${file} does not import node-cron`)
+    assert.doesNotMatch(src, /cron\.schedule/, `${file} registers no timers`)
+  }
+})
+
+test('jobs status reports last run per job from JobLock rows', () => {
+  const src = readFileSync(
+    path.join(process.cwd(), 'app', 'api', 'jobs', 'status', 'route.ts'),
+    'utf8',
+  )
+  assert.match(src, /jobLock\.findMany/)
+  assert.match(src, /lastRunAt/)
+  assert.match(src, /external-cron/)
 })

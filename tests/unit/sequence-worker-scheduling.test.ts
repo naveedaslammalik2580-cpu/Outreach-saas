@@ -6,15 +6,14 @@
  * worker whose two-minute lease lapsed mid-send could finish by ID alone,
  * overwriting an item another worker had reclaimed.
  *
- * These tests pin: scheduler registration is gated on the fail-closed
- * BACKGROUND_JOBS_ENABLED flag and includes the sequence job; a scheduled
+ * These tests pin: in-process scheduling is retired in favour of external
+ * pg_cron triggers; a scheduled
  * pass queues and sends due steps (including a follow-up that only became
  * due after step 1 sent); and conditional finish/renewal reject a stale
  * claim, both directly and when the reclaim lands mid-processing.
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import path from 'node:path'
 
 import { createHarness, seedBasics, type Harness } from './helpers/service-harness'
 
@@ -54,53 +53,20 @@ async function setup(backgroundJobs: 'true' | 'false') {
   return { h, worker }
 }
 
-// ── scheduler registration ─────────────────────────────────────────────────
+// ── external scheduling ────────────────────────────────────────────────────
 
-test('scheduler registers nothing while background jobs are disabled, and the sequence job when enabled', async () => {
-  const registered: Array<{ schedule: string; run: () => Promise<void> }> = []
-
-  // Stand in for node-cron so registration is observable without real timers.
-  const cronPath = require.resolve(
-    path.join(__dirname, '..', '..', '..', 'node_modules', 'node-cron'),
-  )
-  require.cache[cronPath] = {
-    id: cronPath,
-    filename: cronPath,
-    loaded: true,
-    exports: {
-      schedule: (schedule: string, run: () => Promise<void>) => {
-        registered.push({ schedule, run })
-        return {}
-      },
-    },
-  } as unknown as NodeJS.Module
-
-  const globalForCron = globalThis as unknown as { cronRegistered: boolean }
-
+test('in-process scheduler registers nothing; jobs are triggered externally', async () => {
   const h = createHarness()
   await seedBasics(h.prisma)
-
-  process.env['BACKGROUND_JOBS_ENABLED'] = 'false'
-  globalForCron.cronRegistered = false
   const scheduler = h.load<typeof import('@/lib/jobs/scheduler')>('lib/jobs/scheduler.js')
+  // No-op by design: Vercel has no long-lived process for node-cron, so
+  // Supabase pg_cron triggers POST /api/cron/run per job instead. Calling
+  // it must not throw or register timers, whatever the flag says.
+  process.env['BACKGROUND_JOBS_ENABLED'] = 'false'
   scheduler.startScheduler()
-  assert.equal(registered.length, 0, 'fail-closed: no cron entries while the flag is off')
-  assert.equal(globalForCron.cronRegistered, false)
-
   process.env['BACKGROUND_JOBS_ENABLED'] = 'true'
   scheduler.startScheduler()
-  const schedules = registered.map((r) => r.schedule)
-  assert.ok(schedules.includes('2-59/5 * * * *'), 'sequence worker runs every five minutes')
-  assert.ok(schedules.includes('*/5 * * * *'), 'send-campaigns still registered')
-  assert.ok(schedules.includes('*/15 * * * *'), 'retry-emails still registered')
-  assert.equal(registered.length, 5)
-
-  // A second start is a no-op, not a duplicate set of timers.
-  scheduler.startScheduler()
-  assert.equal(registered.length, 5)
-
   process.env['BACKGROUND_JOBS_ENABLED'] = 'false'
-  globalForCron.cronRegistered = false
 })
 
 // ── scheduled pass ─────────────────────────────────────────────────────────
