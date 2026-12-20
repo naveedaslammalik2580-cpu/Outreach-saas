@@ -1,0 +1,93 @@
+# Tetramagnet CI — runs on every pull request (and pushes to main).
+# Fails the check if install, Prisma generate, lint, typecheck, build,
+# or unit tests fail. No real secrets are needed: every env value below
+# is a safe dummy that only satisfies lib/config/validateEnv.ts during
+# the production build. Nothing here connects to a real database or
+# sends email (all safety flags are off).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      # --- Dummy values only. Never replace with real secrets. ---
+      # outreach_app role name is required: validateEnv refuses to start
+      # in production if DATABASE_URL authenticates as the schema owner.
+      DATABASE_URL: postgresql://outreach_app:ci-dummy-password@localhost:5432/ci_dummy
+      DIRECT_URL: postgresql://postgres:ci-dummy-password@localhost:5432/ci_dummy
+      WORKER_DATABASE_URL: postgresql://outreach_worker:ci-dummy-password@localhost:5432/ci_dummy
+      JWT_ACCESS_SECRET: ci-dummy-access-secret-at-least-32-chars
+      JWT_REFRESH_SECRET: ci-dummy-refresh-secret-at-least-32-chars
+      TRACKING_SECRET: ci-dummy-tracking-secret-at-least-32-chars
+      CRON_SECRET: ci-dummy-cron-secret
+      NEXT_PUBLIC_APP_URL: https://ci.example.com
+      INBOUND_REPLY_ADDRESS: reply@ci.example.com
+      # Account email off in CI, so no Resend keys are required.
+      TRANSACTIONAL_EMAIL_ENABLED: "false"
+      # Gmail trio intentionally unset, so validateEnv requires Brevo;
+      # dummies satisfy it. No mail is sent (delivery flag off).
+      BREVO_API_KEY: ci-dummy-brevo-key
+      BREVO_WEBHOOK_SECRET: ci-dummy-brevo-webhook-secret
+      TRUSTED_PROXY: none
+      # Safety flags: everything that can touch data or send mail is off.
+      EMAIL_DELIVERY_ENABLED: "false"
+      BACKGROUND_JOBS_ENABLED: "false"
+      DATABASE_OPERATIONS_ENABLED: "false"
+      ALLOW_EXTERNAL_DIAGNOSTICS: "false"
+      ALLOW_DATABASE_SEED: "false"
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # Cache node_modules keyed on the lockfile. On a cache hit the
+      # install step is skipped; Prisma generate still runs explicitly
+      # below so the client always matches the schema in this commit.
+      - name: Cache node_modules
+        id: node-modules-cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-node22-modules-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node22-modules-
+
+      - name: Install dependencies
+        if: steps.node-modules-cache.outputs.cache-hit != 'true'
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Unit tests
+        run: npm run test:unit
