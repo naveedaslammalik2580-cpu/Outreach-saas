@@ -5,6 +5,7 @@ import { TemplateSignatureError, validateTemplateSignatureWithin } from '@/lib/s
 import { prisma } from './client'
 import { EmailStatus } from '@prisma/client'
 import type { CreateTemplateInput, UpdateTemplateInput } from './types'
+import { stripC0Controls } from '@/lib/security/sanitiser'
 
 export async function getTemplateById(id: string) {
   try {
@@ -137,12 +138,19 @@ export async function getTemplatesPage(
 
 export async function createTemplate(data: CreateTemplateInput) {
   try {
+    const cleanData = {
+      ...data,
+      name: stripC0Controls(data.name),
+      subject: stripC0Controls(data.subject),
+      body: stripC0Controls(data.body),
+      variables: data.variables.map(stripC0Controls),
+    }
     return await prisma.$transaction(async tx => {
       await lockSignatureBrand(tx, { workspaceId: data.workspaceId }, data.brandId)
       if (!await principalBrandAccessWithin(tx, data.ownerId, data.workspaceId, data.brandId)) return null
       const config = { signatureMode: data.signatureMode ?? 'NONE', signatureId: data.signatureId ?? null }
       await validateTemplateSignatureWithin(tx, data.workspaceId, data.brandId, config)
-      return tx.emailTemplate.create({ data: { ...data, ...config } })
+      return tx.emailTemplate.create({ data: { ...cleanData, ...config } })
     })
   } catch (error) {
     if (error instanceof TemplateSignatureError) throw error
@@ -153,6 +161,15 @@ export async function createTemplate(data: CreateTemplateInput) {
 
 export async function updateTemplate(id: string, data: UpdateTemplateInput, actor: Actor) {
   try {
+    const cleanData = {
+      ...data,
+      ...(data.name !== undefined ? { name: stripC0Controls(data.name) } : {}),
+      ...(data.subject !== undefined ? { subject: stripC0Controls(data.subject) } : {}),
+      ...(data.body !== undefined ? { body: stripC0Controls(data.body) } : {}),
+      ...(data.variables !== undefined
+        ? { variables: data.variables.map(stripC0Controls) }
+        : {}),
+    }
     return await prisma.$transaction(async tx => {
       const existing = await tx.emailTemplate.findFirst({ where: { id, workspaceId: actor.workspaceId }, select: { brandId: true, ownerId: true } })
       if (!existing) return null
@@ -170,7 +187,7 @@ export async function updateTemplate(id: string, data: UpdateTemplateInput, acto
         config = { signatureMode: data.signatureMode, signatureId: data.signatureId ?? null }
         await validateTemplateSignatureWithin(tx, actor.workspaceId, existing.brandId, { signatureMode: data.signatureMode, signatureId: data.signatureId ?? null })
       }
-      return tx.emailTemplate.update({ where: { id, workspaceId: actor.workspaceId }, data: { ...data, ...config } })
+      return tx.emailTemplate.update({ where: { id, workspaceId: actor.workspaceId }, data: { ...cleanData, ...config } })
     })
   } catch (error) {
     if (error instanceof TemplateSignatureError) throw error

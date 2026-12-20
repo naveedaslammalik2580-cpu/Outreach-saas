@@ -12,6 +12,7 @@ import type {
   RecipientStep,
   StopReason,
 } from './types'
+import { stripC0Controls } from '@/lib/security/sanitiser'
 
 /** Sequence steps a lead is still eligible to receive. */
 export const MAX_SEQUENCE_STEPS = 5
@@ -33,18 +34,20 @@ export function sequenceSnapshot(input: {
 }): string {
   const steps = [...input.steps]
     .sort((a, b) => a.stepNumber - b.stepNumber)
-    .map((s) => [s.stepNumber, s.delayDays, s.subject, s.body].join('\0'))
-    .join('')
-  // The brand is part of the fingerprint, so moving a batch to a different
-  // business identity invalidates its approval exactly as editing the copy
-  // does: "is this the right message?" and "is this the right company
-  // sending it?" are the same review question.
-  return [
+    .map((s) => [
+      s.stepNumber,
+      s.delayDays,
+      stripC0Controls(s.subject),
+      stripC0Controls(s.body),
+    ])
+  // JSON preserves field boundaries without embedding PostgreSQL-invalid
+  // control-character delimiters. The brand remains part of the approval.
+  return JSON.stringify([
     steps,
-    input.senderAccountId ?? '',
+    input.senderAccountId === null ? '' : stripC0Controls(input.senderAccountId),
     input.scheduledAt ?? '',
-    input.brandId ?? '',
-  ].join('')
+    input.brandId == null ? '' : stripC0Controls(input.brandId),
+  ])
 }
 
 /** True when the batch's current content differs from what was approved. */

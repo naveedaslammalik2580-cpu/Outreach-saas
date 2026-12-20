@@ -18,6 +18,7 @@ import { sequenceIdempotencyKey } from './dispatch'
 import { notifyUser, notifyOwnerAndAdmins } from './notifications'
 import { checkSenderEligibility } from './senderPolicy'
 import { principalBrandAccessWithin } from './brandAccess'
+import { stripC0Controls } from '@/lib/security/sanitiser'
 
 /** States from which a user may pause. */
 const PAUSABLE: BatchState[] = [BatchState.APPROVED, BatchState.SCHEDULED, BatchState.SENDING]
@@ -293,8 +294,8 @@ export async function replaceSteps(
     // previous accepted send.
     delayDays: index === 0 ? 0 : Math.max(1, Math.trunc(step.delayDays ?? 3)),
     templateId: step.templateId ?? null,
-    subject: (step.subject ?? '').trim(),
-    body: (step.body ?? '').trim(),
+    subject: stripC0Controls(step.subject ?? '').trim(),
+    body: stripC0Controls(step.body ?? '').trim(),
   }))
 
   const incomplete = normalised.find((s) => !s.subject || !s.body)
@@ -490,8 +491,8 @@ export async function approveBatch(
         sequenceJson: batch.steps.map((s) => ({
           stepNumber: s.stepNumber,
           delayDays: s.delayDays,
-          subject: s.subject,
-          body: s.body,
+          subject: stripC0Controls(s.subject),
+          body: stripC0Controls(s.body),
         })) as unknown as Prisma.InputJsonValue,
       },
     })

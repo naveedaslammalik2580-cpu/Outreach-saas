@@ -6,6 +6,7 @@ import { normalizeLeadEmail } from '@/lib/server/leadEmail'
 import { createActivity } from './activity'
 import type { CreateLeadInput, UpdateLeadInput } from './types'
 import type { Prisma, Stage } from '@prisma/client'
+import { stripC0Controls } from '@/lib/security/sanitiser'
 
 export async function getLeadById(id: string) {
   try {
@@ -71,13 +72,25 @@ export class DuplicateLeadError extends Error {
 
 export async function createLead(data: CreateLeadInput) {
   try {
+    const cleanData = {
+      ...data,
+      firstName: stripC0Controls(data.firstName),
+      lastName: stripC0Controls(data.lastName),
+      email: stripC0Controls(data.email),
+      company: stripC0Controls(data.company),
+      ...(data.phone !== undefined ? { phone: stripC0Controls(data.phone) } : {}),
+      ...(data.linkedinUrl !== undefined ? { linkedinUrl: stripC0Controls(data.linkedinUrl) } : {}),
+      ...(data.notes !== undefined ? { notes: stripC0Controls(data.notes) } : {}),
+      ...(data.country !== undefined ? { country: stripC0Controls(data.country) } : {}),
+      ...(data.channelUrl !== undefined ? { channelUrl: stripC0Controls(data.channelUrl) } : {}),
+    }
     // Normalization happens here so every caller — API, import, seed — stores
     // the same canonical form the per-owner unique index is built on.
     return await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       if (!await principalBrandAccessWithin(tx, data.ownerId, data.workspaceId, data.brandId)) return null
       return tx.lead.create({
-      data: { ...data, normalizedEmail: normalizeLeadEmail(data.email) },
-    })
+        data: { ...cleanData, normalizedEmail: normalizeLeadEmail(cleanData.email) },
+      })
     })
   } catch (error) {
     if (isUniqueViolation(error)) throw new DuplicateLeadError()
@@ -88,11 +101,25 @@ export async function createLead(data: CreateLeadInput) {
 
 export async function updateLead(id: string, data: UpdateLeadInput) {
   try {
+    const cleanData = {
+      ...data,
+      ...(data.firstName !== undefined ? { firstName: stripC0Controls(data.firstName) } : {}),
+      ...(data.lastName !== undefined ? { lastName: stripC0Controls(data.lastName) } : {}),
+      ...(data.email !== undefined ? { email: stripC0Controls(data.email) } : {}),
+      ...(data.company !== undefined ? { company: stripC0Controls(data.company) } : {}),
+      ...(data.phone !== undefined && data.phone !== null ? { phone: stripC0Controls(data.phone) } : {}),
+      ...(data.linkedinUrl !== undefined ? { linkedinUrl: stripC0Controls(data.linkedinUrl) } : {}),
+      ...(data.notes !== undefined ? { notes: stripC0Controls(data.notes) } : {}),
+      ...(data.country !== undefined ? { country: stripC0Controls(data.country) } : {}),
+      ...(data.channelUrl !== undefined ? { channelUrl: stripC0Controls(data.channelUrl) } : {}),
+    }
     // Changing the address must move the normalized form with it, or the
     // duplicate rule would compare against a stale value.
     return await prisma.lead.update({
       where: { id },
-      data: data.email ? { ...data, normalizedEmail: normalizeLeadEmail(data.email) } : data,
+      data: cleanData.email !== undefined
+        ? { ...cleanData, normalizedEmail: normalizeLeadEmail(cleanData.email) }
+        : cleanData,
     })
   } catch (error) {
     if (isUniqueViolation(error)) throw new DuplicateLeadError()

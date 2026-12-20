@@ -93,6 +93,28 @@ test('editing approved copy invalidates the approval', async () => {
   )
 })
 
+test('sequence snapshots sanitize C0 controls and preserve allowed whitespace', async () => {
+  const h = createHarness()
+  const sequence = h.load<typeof import('@/lib/workflow/sequence')>('lib/workflow/sequence.js')
+  const snapshot = sequence.sequenceSnapshot({
+    steps: [{
+      id: 's1',
+      stepNumber: 1,
+      delayDays: 0,
+      templateId: null,
+      subject: 'Sub\u0000ject\u0001',
+      body: 'Line\u0002 one\r\n\tLine two',
+    }],
+    senderAccountId: 'snd1',
+    scheduledAt: null,
+    brandId: 'brand1',
+  })
+
+  assert.doesNotMatch(snapshot, /[\x00-\x08\x0B\x0C\x0E-\x1F]/)
+  const [steps] = JSON.parse(snapshot) as [Array<[number, number, string, string]>]
+  assert.deepEqual(steps[0], [1, 0, 'Subject', 'Line one\r\n\tLine two'])
+})
+
 test('moving a batch to another brand invalidates the approval', async () => {
   const h = createHarness()
   const batches = h.load<typeof import('@/lib/server/batches')>('lib/server/batches.js')

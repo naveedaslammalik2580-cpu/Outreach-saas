@@ -615,6 +615,75 @@ async function approvedBatchWithSteps(h: Harness) {
   })
 }
 
+test('approving a batch strips C0 controls from saved steps and approval snapshots', async () => {
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  setActor('owner1')
+
+  const stepsRoute = h.load<typeof import('@/app/api/batches/[id]/steps/route')>(
+    'app/api/batches/[id]/steps/route.js',
+  )
+  const batchItem = h.load<typeof import('@/app/api/batches/[id]/route')>(
+    'app/api/batches/[id]/route.js',
+  )
+  const approveRoute = h.load<typeof import('@/app/api/batches/[id]/approve/route')>(
+    'app/api/batches/[id]/approve/route.js',
+  )
+
+  const savedSteps = await callJson(
+    stepsRoute.PUT,
+    'PUT',
+    '/api/batches/bat-owner/steps',
+    {
+      steps: [{
+        subject: 'Sub\u0000ject\u0001',
+        body: 'Line\u0002 one\r\n\tLine two',
+      }],
+    },
+    { params: { id: 'bat-owner' } },
+  )
+  assert.equal(savedSteps.status, 200)
+
+  const step = h.prisma.batchStep.rows.find((row) => row['batchId'] === 'bat-owner')!
+  assert.equal(step['subject'], 'Subject')
+  assert.equal(step['body'], 'Line one\r\n\tLine two')
+
+  const scheduledAt = new Date(Date.now() + 60_000).toISOString()
+  const scheduled = await callJson(
+    batchItem.PATCH,
+    'PATCH',
+    '/api/batches/bat-owner',
+    { senderAccountId: 'snd1', scheduledAt },
+    { params: { id: 'bat-owner' } },
+  )
+  assert.equal(scheduled.status, 200)
+
+  const approved = await callJson(
+    approveRoute.POST,
+    'POST',
+    '/api/batches/bat-owner/approve',
+    undefined,
+    { params: { id: 'bat-owner' } },
+  )
+  assert.equal(approved.status, 200)
+
+  const batch = h.prisma.outreachBatch.rows.find((row) => row['id'] === 'bat-owner')!
+  const snapshot = batch['approvedSnapshot'] as string
+  assert.doesNotMatch(snapshot, /[\x00-\x08\x0B\x0C\x0E-\x1F]/)
+  const [steps] = JSON.parse(snapshot) as [Array<[number, number, string, string]>]
+  assert.deepEqual(steps[0], [1, 0, 'Subject', 'Line one\r\n\tLine two'])
+
+  const approval = h.prisma.batchApproval.rows.find((row) => row['batchId'] === 'bat-owner')!
+  assert.equal(approval['snapshot'], snapshot)
+  const sequenceJson = approval['sequenceJson'] as Array<{ subject: string; body: string }>
+  assert.deepEqual(sequenceJson[0], {
+    stepNumber: 1,
+    delayDays: 0,
+    subject: 'Subject',
+    body: 'Line one\r\n\tLine two',
+  })
+})
+
 test('a sequence sends step one, then waits for the follow-up to fall due', async () => {
   const restore = setClockForTesting(new Date())
   try {

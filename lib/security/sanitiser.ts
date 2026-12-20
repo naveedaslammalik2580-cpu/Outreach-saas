@@ -7,13 +7,18 @@ const HTML_ESCAPE_MAP: Record<string, string> = {
   '"': '&quot;',
   "'": '&#x27;',
 }
+const C0_CONTROLS_EXCEPT_WHITESPACE = /[\x00-\x08\x0B\x0C\x0E-\x1F]/g
 
 export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch] ?? ch)
 }
 
+export function stripC0Controls(value: string): string {
+  return value.replace(C0_CONTROLS_EXCEPT_WHITESPACE, '')
+}
+
 export function sanitiseString(value: string): string {
-  return value.trim().replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
+  return stripC0Controls(value).replace(/\x7F/g, '').trim()
 }
 
 /**
