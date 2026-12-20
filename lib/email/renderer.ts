@@ -1,11 +1,48 @@
 export type TemplateVariables = Record<string, string>
 
-export function renderTemplate(template: string, variables: TemplateVariables): string {
+/** A template that cannot be rendered must fail the send, never go out raw. */
+export class TemplateRenderError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'TemplateRenderError'
+  }
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')
+}
+
+function substitute(template: string, variables: TemplateVariables, escapeValues: boolean): string {
   // Simple {{variable}} substitution only. Handlebars compile uses eval-like
   // code generation, which browser CSP can block and crash the preview when a
   // user types {{firstName}} in the batch wizard. Unknown variables render
-  // empty, matching the previous behaviour for missing values.
-  return template.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_m, name: string) => variables[name] ?? '')
+  // empty, matching the previous behaviour for missing values. Triple-stache
+  // is normalised to the same escaped form (finding 54).
+  return template.replace(/\{\{\{?\s*([a-zA-Z0-9_]+)\s*\}\}\}?/g, (_m, name: string) => {
+    const value = variables[name] ?? ''
+    return escapeValues ? escapeHtml(value) : value
+  })
+}
+
+/** HTML body: variable values are HTML-escaped (finding 54). */
+export function renderTemplate(template: string, variables: TemplateVariables): string {
+  return substitute(template, variables, true)
+}
+
+/** Strips CR/LF and other control characters from a single-line value. */
+export function stripHeaderControls(value: string): string {
+  return value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
+/** Plain text: no HTML entities, values flattened to one line. */
+export function renderPlainTextTemplate(template: string, variables: TemplateVariables): string {
+  const flattened = Object.fromEntries(Object.entries(variables).map(([k,v])=>[k,stripHeaderControls(v)]))
+  return substitute(template, flattened, false)
+}
+
+/** Subject line: plain text, CR/LF stripped, no header injection (finding 54). */
+export function renderSubjectTemplate(template: string, variables: TemplateVariables): string {
+  return stripHeaderControls(renderPlainTextTemplate(template, variables))
 }
 
 export function extractVariables(template: string): string[] {
