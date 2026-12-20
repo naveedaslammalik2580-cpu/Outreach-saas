@@ -250,7 +250,7 @@ test('the campaign client wrapper posts to the real approval endpoint', async ()
   assert.equal(seen.method, 'POST')
 })
 
-test('approving records review without sending', async () => {
+test('approving a legacy campaign answers 410 and sends nothing', async () => {
   const h = createHarness()
   await seedBasics(h.prisma)
   actorId = 'admin1'
@@ -276,13 +276,13 @@ test('approving records review without sending', async () => {
     { params: { id: 'camp1' } },
   )
 
-  assert.equal(res.status, 200)
+  assert.equal(res.status, 410, 'Campaigns are retired')
   const updated = await h.prisma.campaign.findUnique({ where: { id: 'camp1' } })
-  assert.ok(updated?.['approvedAt'])
+  assert.ok(!updated?.['approvedAt'], 'nothing was approved')
   assert.equal(h.provider.calls.length, 0, 'approving sends nothing')
 })
 
-test('a campaign with no sender cannot be approved', async () => {
+test('a campaign with no sender also answers 410 on approve', async () => {
   const h = createHarness()
   await seedBasics(h.prisma)
   actorId = 'admin1'
@@ -307,7 +307,7 @@ test('a campaign with no sender cannot be approved', async () => {
     new NextRequest('http://localhost/api/campaigns/camp1/approve', { method: 'POST' }),
     { params: { id: 'camp1' } },
   )
-  assert.equal(res.status, 422)
+  assert.equal(res.status, 410, 'Campaigns are retired')
 })
 
 test('an unapproved campaign is blocked from dispatch', async () => {

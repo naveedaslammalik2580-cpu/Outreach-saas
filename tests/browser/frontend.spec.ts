@@ -84,27 +84,12 @@ test('a one-off email is composed, reviewed and only then sent', async ({ page }
   await expect(page.getByText(/Email sent to Nadia Okafor/)).toBeVisible({ timeout: 20_000 })
 })
 
-test('campaign creation uses sender and template', async ({ page }) => {
-  await login(page); await openTab(page, 'Outreach', 'Campaigns')
-  await page.getByRole('button', { name: /New Campaign/ }).first().click()
-  await page.getByLabel('Campaign Name').fill('Browser Campaign')
-  await page.getByLabel('Sender Account').selectOption({ index: 1 })
-  await page.getByLabel('Template').selectOption({ index: 1 })
-  await page.getByRole('button', { name: 'Create', exact: true }).click()
-  await expect(page.getByRole('table').getByText('Browser Campaign')).toBeVisible()
-})
-
-test('campaign lead assignment and simulated send work', async ({ page }) => {
-  await login(page); await openTab(page, 'Outreach', 'Campaigns')
-  const campaignRow = page.getByRole('row', { name: /Q3 SaaS founders/ })
-  await campaignRow.click()
-  await page.getByRole('button', { name: /Add Lead/ }).click()
-  await page.getByPlaceholder('Search leads…').fill('Victor')
-  await page.getByRole('button', { name: /Victor Almeida/ }).click()
-  await expect(page.getByText('Lead added to campaign')).toBeVisible()
-  await page.getByRole('button', { name: 'Send Campaign' }).click()
-  await page.getByRole('button', { name: 'Send Now' }).click()
-  await expect(page.getByText(/Sent:/)).toBeVisible()
+test('legacy Campaigns is retired: no tab, old URL lands on Batches', async ({ page }) => {
+  await login(page); await navigate(page, 'Outreach')
+  await expect(page.getByRole('tab', { name: 'Campaigns', exact: true })).toHaveCount(0)
+  await page.goto('/campaigns')
+  await expect(page).toHaveURL(/\/outreach\?tab=batches/)
+  await expect(page.getByRole('tab', { name: 'Batches', exact: true })).toHaveAttribute('aria-selected', 'true')
 })
 
 test('template CRUD and preview work', async ({ page }) => {

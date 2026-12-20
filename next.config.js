@@ -35,7 +35,7 @@ const nextConfig = {
       { source: '/admin/unmatched-replies', destination: '/replies?tab=unmatched', permanent: true },
       // Outreach
       { source: '/batches', destination: '/outreach?tab=batches', permanent: true },
-      { source: '/campaigns', destination: '/outreach?tab=campaigns', permanent: true },
+      { source: '/campaigns', destination: '/outreach?tab=batches', permanent: true },
       { source: '/followups', destination: '/outreach?tab=follow-ups', permanent: true },
       { source: '/emails', destination: '/outreach?tab=email-history', permanent: true },
       // Templates & Senders

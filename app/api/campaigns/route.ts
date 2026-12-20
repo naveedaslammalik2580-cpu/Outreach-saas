@@ -1,14 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/lib/auth/withAuth'
 import type { AuthContext } from '@/lib/auth/withAuth'
-import { getCampaignsPage, createCampaign } from '@/lib/db'
+import { getCampaignsPage } from '@/lib/db'
 import { successResponse, errorResponse } from '@/lib/api/response'
-import { createCampaignSchema } from '@/lib/api/validation'
 import { resolveActor } from '@/lib/server/authz'
 import {
-  assertSameBrand,
   ownerFilter,
-  requireBrandAccess,
   resolveBrandContext,
   scopedBrandIds,
 } from '@/lib/server/brandAccess'
@@ -46,43 +43,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   })(request)
 }
 
-export async function POST(request: NextRequest): Promise<NextResponse> {
-  return withAuth(async (_req, ctx: AuthContext) => {
-    try {
-      const resolved = await resolveActor(ctx)
-      if ('error' in resolved) return resolved.error
-
-      const body: unknown = await request.json()
-      const parsed = createCampaignSchema.safeParse(body)
-      if (!parsed.success) {
-        return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid input')
-      }
-
-      const access = await requireBrandAccess(resolved.actor, parsed.data.brandId, {
-        requireActive: true,
-      })
-      if (!access.ok) return access.error
-
-      // The sender and template must belong to this campaign's brand. The
-      // composite keys on Campaign reject a mismatch at write time; this is the
-      // readable 404 that comes first, and it also covers the case where the
-      // caller may not see the referenced record at all.
-      const mismatch = await assertSameBrand(resolved.actor, access.value.id, {
-        senderAccountId: parsed.data.senderAccountId ?? null,
-        templateId: parsed.data.templateId ?? null,
-      })
-      if (mismatch) return mismatch
-
-      const campaign = await createCampaign({
-        ...parsed.data,
-        brandId: access.value.id,
-        ownerId: resolved.actor.userId,
-        workspaceId: resolved.actor.workspaceId,
-      })
-
-      return successResponse(campaign, 201)
-    } catch {
-      return errorResponse('Failed to create campaign', 500)
-    }
-  })(request)
+/**
+ * Legacy Campaigns is retired (2026-12-20): creating a campaign answers
+ * 410 Gone. GET above stays read-only so old campaign history can still be
+ * read; the tables are kept. Use Batches instead.
+ */
+export async function POST(): Promise<NextResponse> {
+  return errorResponse('Campaigns are retired. Use Batches instead.', 410)
 }

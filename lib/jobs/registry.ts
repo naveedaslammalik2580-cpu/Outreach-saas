@@ -1,4 +1,3 @@
-import { sendCampaignsJob } from './send-campaigns'
 import { sequenceWorkerJob } from './sequence-worker'
 import { resetDailyLimitsJob } from './reset-daily-limits'
 import { warmupCheckerJob } from './warmup-checker'
@@ -16,7 +15,6 @@ import type { JobContext, JobResult } from './types'
  * route both dispatch through this map.
  */
 export const JOB_FUNCTIONS: Record<JobName, (ctx: JobContext) => Promise<JobResult>> = {
-  'send-campaigns': sendCampaignsJob,
   'sequence-worker': sequenceWorkerJob,
   'warmup-checker': warmupCheckerJob,
   'reset-daily-limits': resetDailyLimitsJob,

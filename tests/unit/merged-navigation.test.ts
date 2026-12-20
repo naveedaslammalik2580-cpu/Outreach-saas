@@ -24,7 +24,7 @@ async function redirects(): Promise<Redirect[]> {
 test('every old list URL redirects to its new tab', async () => {
   const expected: Record<string, string> = {
     '/batches': '/outreach?tab=batches',
-    '/campaigns': '/outreach?tab=campaigns',
+    '/campaigns': '/outreach?tab=batches',
     '/followups': '/outreach?tab=follow-ups',
     '/emails': '/outreach?tab=email-history',
     '/templates': '/resources?tab=templates',
@@ -99,7 +99,7 @@ function tabIds(source: string): string[] {
 }
 
 test('each merged page offers the specified tabs in order', () => {
-  assert.deepEqual(tabIds(read('app', 'outreach', 'page.tsx')), ['batches', 'campaigns', 'follow-ups', 'email-history'])
+  assert.deepEqual(tabIds(read('app', 'outreach', 'page.tsx')), ['batches', 'follow-ups', 'email-history'])
   assert.deepEqual(tabIds(read('app', 'resources', 'page.tsx')), ['templates', 'senders', 'signatures'])
   assert.deepEqual(tabIds(read('app', 'settings', 'page.tsx')), ['brands', 'team', 'performance', 'settings'])
 })
@@ -133,7 +133,7 @@ test('the dashboard shows Recent Activity: ten entries, then View all', () => {
 
 test('dashboard cards link to the new tabs', () => {
   const dashboard = read('app', 'dashboard', 'page.tsx')
-  assert.match(dashboard, /href="\/outreach\?tab=campaigns"/)
+  assert.match(dashboard, /href="\/outreach\?tab=batches"/)
   assert.equal(dashboard.match(/href="\/outreach\?tab=follow-ups"/g)?.length, 2)
   assert.ok(!/href="\/(campaigns|followups)"/.test(dashboard))
 })

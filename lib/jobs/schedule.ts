@@ -6,9 +6,8 @@
  * its bundle. `scheduler.ts` pairs each name with its job function.
  */
 export const JOB_SCHEDULE = [
-  { name: 'send-campaigns', schedule: '*/5 * * * *' },
-  // Offset two minutes from send-campaigns so the two sending jobs do not
-  // start in the same minute and race each other's sender-quota checks.
+  // Legacy send-campaigns was removed when Campaigns retired (2026-12-20);
+  // the offset is kept so the existing pg_cron schedule needs no change.
   { name: 'sequence-worker', schedule: '2-59/5 * * * *' },
   { name: 'warmup-checker', schedule: '0 * * * *' },
   { name: 'reset-daily-limits', schedule: '5 * * * *' },

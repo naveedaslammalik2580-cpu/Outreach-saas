@@ -38,7 +38,7 @@ function MetricsContent({ metrics, isAdmin, adminMetrics }: {
         <Link href="/leads" className="block h-full">
           <StatCard label="Total Leads" value={metrics.totalLeads} accentColor="rgb(var(--color-gold))" compact />
         </Link>
-        <Link href="/outreach?tab=campaigns" className="block h-full">
+        <Link href="/outreach?tab=batches" className="block h-full">
           <StatCard label="Emails Sent" value={metrics.totalEmailsSent} accentColor="rgb(var(--color-gold))" compact />
         </Link>
         <StatCard label="Open Rate" value={`${metrics.openRate.toFixed(1)}%`} accentColor="rgb(var(--color-success))" compact />

@@ -35,10 +35,9 @@ test('cron route checks secret, then safety flag, then dispatches by job name', 
   assert.doesNotMatch(src, /console\.(log|error|warn)/, 'route logs nothing, secret included')
 })
 
-test('registry covers all five jobs and every job runs under the JobLock runner', () => {
+test('registry covers the four remaining jobs and every job runs under the JobLock runner', () => {
   const registry = readFileSync(path.join(process.cwd(), 'lib', 'jobs', 'registry.ts'), 'utf8')
   const jobs: Array<[string, string]> = [
-    ['send-campaigns', 'send-campaigns.ts'],
     ['sequence-worker', 'sequence-worker.ts'],
     ['warmup-checker', 'warmup-checker.ts'],
     ['reset-daily-limits', 'reset-daily-limits.ts'],
@@ -49,6 +48,10 @@ test('registry covers all five jobs and every job runs under the JobLock runner'
     const jobSrc = readFileSync(path.join(process.cwd(), 'lib', 'jobs', file), 'utf8')
     assert.match(jobSrc, /runJob\(/, `${name} goes through runJob (JobLock)`)
   }
+  // Legacy Campaigns retired 2026-12-20: its job must not come back.
+  assert.doesNotMatch(registry, /send-campaigns/, 'send-campaigns is retired with Campaigns')
+  const schedule = readFileSync(path.join(process.cwd(), 'lib', 'jobs', 'schedule.ts'), 'utf8')
+  assert.doesNotMatch(schedule, /name: 'send-campaigns'/, 'send-campaigns is not scheduled')
 })
 
 test('node-cron startup is retired: scheduler and init register no timers', () => {
