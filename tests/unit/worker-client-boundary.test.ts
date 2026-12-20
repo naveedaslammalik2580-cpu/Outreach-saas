@@ -208,13 +208,19 @@ test('the boundary tests are reading the real source tree', () => {
 /**
  * Every module the worker client must not reach from a request path.
  *
- * `app/api/jobs/run/route.ts` is the one deliberate exception: it is the
- * admin-only manual job trigger, it is guarded by `isBackgroundJobsEnabled()`
- * before anything else runs, and invoking job code is its entire purpose. It is
- * allowlisted by name so that any *other* route importing the worker client
- * fails this test rather than passing silently.
+ * Two routes are the deliberate exceptions: `app/api/jobs/run/route.ts` is the
+ * admin-only manual job trigger, and `app/api/cron/run/route.ts` is the
+ * CRON_SECRET bearer trigger for external schedulers (Supabase pg_cron),
+ * since Vercel has no long-lived process for node-cron. Both are guarded by
+ * `isBackgroundJobsEnabled()` before any job runs, and invoking job code is
+ * their entire purpose. They are allowlisted by name so that any *other*
+ * route importing the worker client fails this test rather than passing
+ * silently.
  */
-const JOB_TRIGGER_ALLOWLIST = new Set([path.join('app', 'api', 'jobs', 'run', 'route.ts')])
+const JOB_TRIGGER_ALLOWLIST = new Set([
+  path.join('app', 'api', 'jobs', 'run', 'route.ts'),
+  path.join('app', 'api', 'cron', 'run', 'route.ts'),
+])
 
 function sourceFilesUnder(dir: string): string[] {
   const absolute = path.join(REPO_ROOT, dir)
