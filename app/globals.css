@@ -459,3 +459,27 @@
 .sec-tracking .p4-sample { color:#CBD5E1; }
 /* Footer dark navy */
 .sl-footer { background:#111C3A; }
+
+/* Hero — approved spec 2026-12-20: centered, calm, one focal point.
+   Existing tokens: Inter, violet #6D28D9, ink #111C3A, muted #475569,
+   border #E2E8F0, card radius 14px, button radius 8px, max width 1120px. */
+.hero { background:#fff; padding:72px 24px 64px; }
+.hero-inner { max-width:1120px; margin:0 auto; text-align:center; }
+.hero-title { font-size:clamp(32px,5vw,56px); line-height:1.08; letter-spacing:-.03em; font-weight:800; color:#111C3A; margin:0 auto 16px; max-width:820px; }
+.hero-sub { font-size:18px; line-height:1.6; color:#475569; max-width:640px; margin:0 auto 32px; }
+.hero-btns { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
+.hero-btn { border-radius:8px; padding:14px 28px; font-size:15px; font-weight:700; text-decoration:none; display:inline-block; }
+.hero-btn-primary { background:#6D28D9; color:#fff; }
+.hero-btn-ghost { border:1.5px solid #6D28D9; color:#6D28D9; background:#fff; }
+.hero-small { margin:16px 0 0; color:#475569; font-size:14px; font-weight:600; }
+.hero-shot { max-width:960px; margin:48px auto 0; background:#fff; border:1px solid #E2E8F0; border-radius:14px; box-shadow:0 12px 32px rgba(17,28,58,.08); overflow:hidden; }
+.hero-shot-body { min-height:360px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:40px 24px; text-align:center; background:#FBFAFF; color:#111C3A; }
+.hero-shot-body strong { font-size:20px; }
+.hero-shot-body span { color:#64748B; font-size:14px; }
+@media (max-width:760px) {
+  .hero { padding:48px 16px 48px; }
+  .hero-btns { flex-direction:column; }
+  .hero-btn { width:100%; box-sizing:border-box; }
+  .hero-shot { margin-top:40px; }
+  .hero-shot-body { min-height:240px; }
+}

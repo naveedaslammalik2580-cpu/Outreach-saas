@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { LandingNavActions } from '@/components/marketing/LandingNavActions'
 import { RevealRoot, FaqAccordion } from '@/components/marketing/HomeInteractive'
 import { GmailIllustration } from '@/components/marketing/GmailIllustration'
+import { Hero } from '@/components/marketing/Hero'
 
 /**
  * Tetramagnet homepage. Approved design 2026-12-18: Smartlead-style section
@@ -47,28 +48,7 @@ export default function HomePage() {
         <LandingNavActions />
       </header>
 
-      <section className="sl-hero sl-reveal p2-hero sec-bg-lavender">
-       <div className="p2-hero-split">
-        <div className="p2-hero-text">
-          <span className="sl-eyebrow">COLD EMAIL OUTREACH SOFTWARE</span>
-          <h1>Send outreach from your own Gmail.<br /><span className="sl-grad">Never lose a reply.</span></h1>
-          <p className="sl-sub">TetraMagnet helps small teams run cold email follow-ups from their own Gmail accounts — import your leads, approve the sequence once, and manage every reply in one place.</p>
-          <div className="sl-btns">
-            <Link href="/register" className="sl-btn sl-btn-primary">Create your workspace</Link>
-            <Link href="#how-it-works" className="sl-btn sl-btn-ghost">See how it works</Link>
-          </div>
-          <p className="p2-support">Send from your own Gmail · No shared sending pool</p>
-        </div>
-        {/* TEMPORARY DEVELOPMENT PLACEHOLDER — replace with a genuine TetraMagnet product screenshot before publishing as final. Do not replace with fabricated UI. */}
-        <div className="p2-shot" role="img" aria-label="Temporary placeholder for a genuine TetraMagnet product screenshot">
-          <div className="p2-shot-bar" aria-hidden="true"><span /><span /><span /><em>app.tetramagnet.com</em></div>
-          <div className="p2-shot-body">
-            <strong>Product screenshot coming here</strong>
-            <span>Temporary development placeholder — genuine screenshot to be added</span>
-          </div>
-        </div>
-       </div>
-      </section>
+      <Hero />
 
       <section className="sl-section sl-reveal sec-bg-white">
         <div className="sl-center">
