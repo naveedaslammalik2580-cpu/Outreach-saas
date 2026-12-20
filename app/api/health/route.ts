@@ -7,30 +7,15 @@ export const dynamic = 'force-dynamic'
 // Returns 200 when the DB is reachable, 503 otherwise.
 // No auth required — load balancers probe this without credentials.
 export async function GET(): Promise<NextResponse> {
-  const start = Date.now()
   let dbOk = false
-  let dbError: string | undefined
-
   try {
     await prisma.$queryRaw`SELECT 1`
     dbOk = true
-  } catch (err) {
-    dbError = err instanceof Error ? err.message : 'unknown'
+  } catch {
+    dbOk = false
   }
-
-  const latencyMs = Date.now() - start
-  const status = dbOk ? 200 : 503
-
   return NextResponse.json(
-    {
-      status: dbOk ? 'ok' : 'degraded',
-      checks: {
-        database: dbOk ? 'ok' : 'error',
-        ...(dbError ? { databaseError: dbError } : {}),
-      },
-      latencyMs,
-      timestamp: new Date().toISOString(),
-    },
-    { status },
+    { status: dbOk ? 'ok' : 'error', database: dbOk ? 'ok' : 'error' },
+    { status: dbOk ? 200 : 503 },
   )
 }

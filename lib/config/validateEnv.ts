@@ -42,6 +42,13 @@ export function validateEnv(): void {
 
   const missing: string[] = required.filter((v) => !process.env[v]?.trim())
 
+  // Tracking links are signed with TRACKING_SECRET; without it they fall
+  // back to JWT_REFRESH_SECRET, coupling tracking to auth-token rotation.
+  // Required in production, optional in dev.
+  if (prod && !process.env.TRACKING_SECRET?.trim()) {
+    missing.push('TRACKING_SECRET (required in production; signs open/click tracking links)')
+  }
+
   // Account email must be an explicit decision in production, not a default:
   // unset used to mean "send" with no operator ever choosing it (finding 56).
   // Set TRANSACTIONAL_EMAIL_ENABLED=true to send, or =false to suppress.
