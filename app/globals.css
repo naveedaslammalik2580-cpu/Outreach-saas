@@ -483,3 +483,36 @@
   .hero-shot { margin-top:40px; }
   .hero-shot-body { min-height:240px; }
 }
+
+/* Pricing — one free early-access plan (user decision 2026-12-20).
+   Same tokens as hero: Inter, violet #6D28D9, ink #111C3A, muted
+   #475569, border #E2E8F0, card radius 14px, button radius 8px. */
+.pricing-section { background:#fff; padding:72px 24px; }
+.pricing-page { background:#fff; padding:72px 24px 96px; }
+.pricing-inner { max-width:1120px; margin:0 auto; text-align:center; }
+.pricing-eyebrow { font-size:13px; font-weight:700; letter-spacing:.12em; color:#6D28D9; margin:0 0 16px; }
+.pricing-title { font-size:clamp(28px,4vw,40px); line-height:1.15; letter-spacing:-.02em; font-weight:800; color:#111C3A; margin:0 auto 16px; max-width:720px; }
+.pricing-sub { font-size:18px; line-height:1.6; color:#475569; max-width:640px; margin:0 auto 40px; }
+.pricing-card { max-width:440px; margin:32px auto 0; background:#fff; border:1px solid #E2E8F0; border-radius:14px; box-shadow:0 12px 32px rgba(17,28,58,.08); padding:40px 32px; text-align:left; }
+.pricing-plan { font-size:14px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:#6D28D9; margin:0 0 8px; }
+.pricing-price { font-size:44px; font-weight:800; color:#111C3A; margin:0; }
+.pricing-price span { font-size:16px; font-weight:600; color:#475569; }
+.pricing-note { color:#475569; font-size:15px; margin:8px 0 24px; }
+.pricing-list { list-style:none; margin:0 0 32px; padding:0; display:grid; gap:12px; }
+.pricing-list li { color:#111C3A; font-size:15px; line-height:1.5; padding-left:28px; position:relative; }
+.pricing-list li::before { content:'✓'; position:absolute; left:0; color:#6D28D9; font-weight:800; }
+.pricing-cta { display:inline-block; text-align:center; }
+.pricing-card .pricing-cta { display:block; }
+.pricing-h2 { font-size:28px; font-weight:800; color:#111C3A; margin:64px auto 24px; }
+.pricing-table { width:100%; max-width:720px; margin:0 auto; border-collapse:collapse; text-align:left; }
+.pricing-table th, .pricing-table td { padding:14px 16px; border-bottom:1px solid #E2E8F0; font-size:15px; }
+.pricing-table th { color:#111C3A; font-weight:700; width:40%; }
+.pricing-table td { color:#475569; }
+.pricing-faq { max-width:720px; margin:0 auto 48px; text-align:left; display:grid; gap:24px; }
+.pricing-faq-item h3 { font-size:17px; font-weight:700; color:#111C3A; margin:0 0 8px; }
+.pricing-faq-item p { color:#475569; font-size:15px; line-height:1.6; margin:0; }
+@media (max-width:760px) {
+  .pricing-section, .pricing-page { padding:48px 16px; }
+  .pricing-card { padding:32px 24px; }
+  .pricing-table th, .pricing-table td { padding:12px 8px; }
+}

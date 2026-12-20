@@ -4,6 +4,7 @@ import { LandingNavActions } from '@/components/marketing/LandingNavActions'
 import { RevealRoot, FaqAccordion } from '@/components/marketing/HomeInteractive'
 import { GmailIllustration } from '@/components/marketing/GmailIllustration'
 import { Hero } from '@/components/marketing/Hero'
+import { PricingCards } from '@/components/marketing/PricingCards'
 
 /**
  * Tetramagnet homepage. Approved design 2026-12-18: Smartlead-style section
@@ -34,6 +35,7 @@ export default function HomePage() {
           <Link href="#features">Features</Link>
           <Link href="#how-it-works">How it works</Link>
           <Link href="#safety">Safety</Link>
+          <Link href="/pricing">Pricing</Link>
           <Link href="#faq">FAQ</Link>
         </nav>
         <details className="p2-mobile-nav">
@@ -216,6 +218,14 @@ export default function HomePage() {
           <div className="sl-card p4-resource"><span className="sl-badge">COMING SOON</span><h3 className="sl-mt">Cold email follow-up templates</h3><p>Copy-ready follow-ups with timing for Day 3, Day 6 and the breakup email.</p></div>
           <div className="sl-card p4-resource"><span className="sl-badge">COMING SOON</span><h3 className="sl-mt">Follow-up email after no response</h3><p>What to send when a lead goes quiet, without sounding pushy.</p></div>
           <div className="sl-card p4-resource"><span className="sl-badge">COMING SOON</span><h3 className="sl-mt">Follow-up email subject lines</h3><p>Short subject lines that earn the open.</p></div>
+        </div>
+      </section>
+
+      <section className="pricing-section sl-reveal" id="pricing">
+        <div className="pricing-inner">
+          <p className="pricing-eyebrow">PRICING</p>
+          <h2 className="pricing-title">One plan. Free while in early access.</h2>
+          <PricingCards />
         </div>
       </section>
 
