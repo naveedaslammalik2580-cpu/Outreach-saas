@@ -81,6 +81,7 @@ export default function HomePage() {
             <Link href="#features">Features</Link>
             <Link href="#how-it-works">How it works</Link>
             <Link href="#safety">Safety</Link>
+            <Link href="/pricing">Pricing</Link>
             <Link href="#faq">FAQ</Link>
           </nav>
         </details>
@@ -145,6 +146,7 @@ export default function HomePage() {
             <div><h3>Day 1 → 3 → 6</h3><p>On schedule, within limit.</p></div>
             <div><h3>Reply received</h3><p>Sequence stopped.</p></div>
           </div>
+          <p className="p4-sample">Sample data shown for illustration.</p>
         </div>
       </section>
 
@@ -200,6 +202,7 @@ export default function HomePage() {
                 </span>
               </div>
             </div>
+            <p className="p4-sample">Sample data shown for illustration.</p>
           </div>
         </div>
       </section>

@@ -55,6 +55,7 @@ export default function PricingPage() {
         <PricingCards />
 
         <h2 className="pricing-h2">What is included</h2>
+        <div className="pricing-table-wrap">
         <table className="pricing-table">
           <tbody>
             {LIMITS.map(([label, value]) => (
@@ -65,6 +66,7 @@ export default function PricingPage() {
             ))}
           </tbody>
         </table>
+        </div>
 
         <h2 className="pricing-h2">Questions</h2>
         <div className="pricing-faq">

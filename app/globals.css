@@ -562,3 +562,26 @@
 .contact-sent { color:#047857; font-weight:600; margin-top:32px; }
 .about-copy { max-width:720px; margin-top:32px; display:grid; gap:16px; color:#475569; line-height:1.7; font-size:16px; }
 .about-copy p, .about-copy ul { margin:0; }
+
+/* Marketing review fixes (build42): one width/radius scale, darker
+   small text, overflow guards, opacity-only reveal (less layout shift).
+   Placeholders/brackets remain until genuine screenshots and the
+   support email are supplied. */
+.sl-section { max-width:1120px; padding-left:24px; padding-right:24px; }
+.p3-features, .p3-split, .p4-track-features, .p4-kpis, .p2-shot { max-width:1120px; }
+.sl-cta, .sl-gmail-panel, .sl-card { border-radius:14px; }
+.sl-btn { border-radius:8px; }
+.site-footer h2, .sl-footer h5 { color:#CBD5E1; }
+.p4-sample, .hero-shot-body span, .p2-shot-body span, .p2-shot-bar em,
+.sl-gmail-limit > span, .sl-kpi span { color:#475569; }
+.sl-reveal { transform:none; transition:opacity .65s ease; }
+.sl-ba-stage { max-width:100%; box-sizing:border-box; }
+.sl-ba-card { box-sizing:border-box; overflow-wrap:break-word; }
+.sl-page img, .sl-page svg { max-width:100%; }
+.pricing-table-wrap { overflow-x:auto; }
+.pricing-table { min-width:320px; }
+@media (max-width:760px) {
+  .sl-section { padding-left:16px; padding-right:16px; }
+  .sl-ba-stage { min-height:0; }
+  .sl-ba-after { width:calc(100% - 14px); }
+}
