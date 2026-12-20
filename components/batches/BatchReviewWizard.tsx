@@ -24,7 +24,9 @@ import {
   type BatchView,
   type SequenceStepInput,
 } from '@/lib/client/batches'
-import { getMemberSenders, type MemberSender } from '@/lib/client/workspace'
+import { getMemberSenders, getWorkspace, type MemberSender } from '@/lib/client/workspace'
+import { SchedulePicker } from '@/components/batches/SchedulePicker'
+import { browserTimeZone, formatInZone, resolveScheduleZone, zoneLabel } from '@/lib/time/zoned'
 import { readItems } from '@/lib/client/shape'
 import { renderEmailTemplate } from '@/lib/email/renderTemplate'
 import { MAX_SEQUENCE_STEPS } from '@/lib/workflow/sequence'
@@ -70,9 +72,11 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
     setSequence((prev) => prev.map((x, i) => (i === index ? { ...x, ...patch } : x)))
   }, [])
   const [senderAccountId, setSenderAccountId] = useState(batch.senderAccountId ?? '')
-  const [scheduledAt, setScheduledAt] = useState(
-    batch.scheduledAt ? batch.scheduledAt.slice(0, 16) : '',
-  )
+  // The exact instant (ISO), never a wall-clock string: the picker converts
+  // the clicked date/time in the schedule zone to this instant, and the
+  // summary converts it back in the same zone, so what is shown is what
+  // will send. (Slicing the UTC ISO into a local input shifted sends.)
+  const [scheduledAt, setScheduledAt] = useState(batch.scheduledAt ?? '')
   const [saving, setSaving] = useState(false)
   const [approving, setApproving] = useState(false)
 
@@ -85,6 +89,9 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
   // `readItems` rather than `?? []`: the payload is an envelope, and a shape
   // this build does not understand must render as empty, never throw.
   const senders = readItems<MemberSender>(sendersRes?.data)
+
+  const { data: workspaceRes } = useSWR('workspace', getWorkspace)
+  const scheduleZone = resolveScheduleZone(workspaceRes?.data?.timezone, browserTimeZone())
 
   const { data: recipientsRes } = useSWR(`wizard-recipients-${batch.id}`, () =>
     listBatchRecipients(batch.id, 1, 200),
@@ -141,7 +148,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
     const { error } = await updateBatch(batch.id, {
       templateId: templateId || null,
       senderAccountId: senderAccountId || undefined,
-      scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null,
+      scheduledAt: scheduledAt || null,
     })
     setSaving(false)
     if (error) {
@@ -495,15 +502,13 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
         {/* 6 — Schedule */}
         {step === 5 && (
           <div className="space-y-3">
-            <label htmlFor="wizard-schedule" className="block text-xs font-semibold text-ink">
+            <span className="block text-xs font-semibold text-ink">
               Start sending at
-            </label>
-            <input
-              id="wizard-schedule"
-              type="datetime-local"
+            </span>
+            <SchedulePicker
               value={scheduledAt}
-              onChange={(e) => setScheduledAt(e.target.value)}
-              style={FIELD_STYLE}
+              onChange={setScheduledAt}
+              timeZone={scheduleZone}
             />
             {scheduleInPast && (
               <p className="text-xs text-warning">
@@ -512,8 +517,8 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
               </p>
             )}
             <p className="text-xs text-muted">
-              Scheduling records the intended time. Nothing is dispatched until the
-              batch is approved, and in mock mode sending is simulated on demand.
+              This time is in {zoneLabel(scheduleZone)}. After you approve, sending
+              starts by itself at this time — you do not need to press anything else.
             </p>
           </div>
         )}
@@ -529,7 +534,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                 ['Sequence', `${sequence.length} step${sequence.length === 1 ? '' : 's'}`],
                 ['First subject', subject || '—'],
                 ['Sender', chosenSender ? `${chosenSender.name} (${chosenSender.email})` : 'Not selected'],
-                ['Scheduled', scheduledAt ? new Date(scheduledAt).toLocaleString() : 'Not scheduled'],
+                ['Scheduled', scheduledAt ? `${formatInZone(new Date(scheduledAt), scheduleZone)} (${zoneLabel(scheduleZone)})` : 'Not scheduled'],
               ].map(([label, value]) => (
                 <div key={label} className="flex gap-3 px-3 py-2">
                   <dt className="w-28 shrink-0 text-muted">{label}</dt>

@@ -264,6 +264,21 @@ export const emailProviderSchema = z.object({
 export const updateWorkspaceSchema = z.object({
   name: sanitisedString().optional(),
   emailProvider: z.enum(['mailbox', 'auto', 'brevo', 'resend']).optional(),
+  // IANA zone the workspace clock runs on (schedules, daily sender reset).
+  timezone: z
+    .string()
+    .refine(
+      (zone) => {
+        try {
+          new Intl.DateTimeFormat('en-US', { timeZone: zone })
+          return true
+        } catch {
+          return false
+        }
+      },
+      { message: 'Choose a valid timezone' },
+    )
+    .optional(),
 })
 
 export const updatePlanSchema = z.object({

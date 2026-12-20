@@ -110,7 +110,7 @@ export function getWorkspace(): Promise<ApiResponse<WorkspaceInfo>> {
 }
 
 export function updateWorkspace(
-  data: { name?: string; emailProvider?: 'mailbox' | 'auto' | 'brevo' | 'resend' },
+  data: { name?: string; emailProvider?: 'mailbox' | 'auto' | 'brevo' | 'resend'; timezone?: string },
 ): Promise<ApiResponse<WorkspaceInfo>> {
   return apiRequest<WorkspaceInfo>('PATCH', API_ROUTES.workspace.update, data)
 }

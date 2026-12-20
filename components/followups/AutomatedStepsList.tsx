@@ -10,7 +10,6 @@
 import { useMemo, useState } from 'react'
 import useSWR from 'swr'
 import Link from 'next/link'
-import { format } from 'date-fns'
 import type { Route } from 'next'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -20,6 +19,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { describeSendDue, pauseBatch, resumeBatch, sendDueSteps, type SendDueResult } from '@/lib/client/batches'
 import { STOP_REASON_LABELS, type StopReason } from '@/lib/workflow/types'
 import toast from 'react-hot-toast'
+import { formatInZone, isValidTimeZone, zoneLabel } from '@/lib/time/zoned'
 
 type Filter = 'all' | 'PENDING' | 'SENT' | 'SKIPPED' | 'FAILED'
 
@@ -222,9 +222,9 @@ export function AutomatedStepsList() {
                       </span>
                       <span>
                         {step.sentAt
-                          ? `Sent ${format(new Date(step.sentAt), 'd MMM yyyy, HH:mm')}`
+                          ? `Sent ${formatInZone(new Date(step.sentAt), isValidTimeZone(step.timezone) ? step.timezone : 'UTC')} (${zoneLabel(isValidTimeZone(step.timezone) ? step.timezone : 'UTC')})`
                           : step.plannedAt
-                            ? `Planned ${format(new Date(step.plannedAt), 'd MMM yyyy, HH:mm')} (${step.timezone})`
+                            ? `Planned ${formatInZone(new Date(step.plannedAt), isValidTimeZone(step.timezone) ? step.timezone : 'UTC')} (${zoneLabel(isValidTimeZone(step.timezone) ? step.timezone : 'UTC')})`
                             : 'Starts after the previous step is sent'}
                       </span>
                       <span>From: {step.senderName ?? 'No sender assigned'}</span>

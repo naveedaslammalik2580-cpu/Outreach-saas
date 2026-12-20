@@ -6,6 +6,19 @@ import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { getWorkspace, updateWorkspace } from '@/lib/client/workspace'
 import toast from 'react-hot-toast'
+import { browserTimeZone } from '@/lib/time/zoned'
+
+/** Every IANA zone the browser knows, for the workspace clock setting. */
+function allTimeZones(): string[] {
+  try {
+    const supported = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] })
+      .supportedValuesOf?.('timeZone')
+    if (supported && supported.length > 0) return supported
+  } catch {
+    // Fall through to the short list below.
+  }
+  return ['UTC', 'Asia/Karachi', 'Asia/Dubai', 'Europe/London', 'America/New_York']
+}
 
 type EmailProvider = 'mailbox' | 'auto' | 'brevo' | 'resend'
 
@@ -27,6 +40,7 @@ const PROVIDER_OPTIONS: { value: EmailProvider; title: string; description: stri
 export function WorkspaceSettingsPanel() {
   const [workspaceName, setWorkspaceName] = useState('')
   const [emailProvider, setEmailProvider] = useState<EmailProvider>('auto')
+  const [timezone, setTimezone] = useState('')
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [saving, setSaving] = useState(false)
 
@@ -36,12 +50,15 @@ export function WorkspaceSettingsPanel() {
     if (workspaceData?.data?.name) {
       setWorkspaceName(workspaceData.data.name)
     }
+    if (workspaceData?.data?.timezone) {
+      setTimezone(workspaceData.data.timezone)
+    }
     if (workspaceData?.data?.emailProvider) {
       const provider = workspaceData.data.emailProvider as EmailProvider
       setEmailProvider(provider)
       if (provider === 'brevo' || provider === 'resend') setShowAdvanced(true)
     }
-  }, [workspaceData?.data?.name, workspaceData?.data?.emailProvider])
+  }, [workspaceData?.data?.name, workspaceData?.data?.emailProvider, workspaceData?.data?.timezone])
 
   const handleSaveWorkspace = async () => {
     if (!workspaceName.trim()) {
@@ -49,7 +66,11 @@ export function WorkspaceSettingsPanel() {
       return
     }
     setSaving(true)
-    const { error } = await updateWorkspace({ name: workspaceName.trim(), emailProvider })
+    const { error } = await updateWorkspace({
+      name: workspaceName.trim(),
+      emailProvider,
+      ...(timezone ? { timezone } : {}),
+    })
     setSaving(false)
     if (error) { toast.error(error); return }
     toast.success('Workspace settings saved')
@@ -69,6 +90,36 @@ export function WorkspaceSettingsPanel() {
         onChange={(v) => setWorkspaceName(v)}
         disabled={workspaceLoading}
       />
+
+      <div className="flex flex-col gap-2">
+        <label
+          htmlFor="workspace-timezone"
+          className="text-xs font-medium text-muted uppercase tracking-wide"
+        >
+          Timezone
+        </label>
+        <select
+          id="workspace-timezone"
+          value={timezone}
+          disabled={workspaceLoading}
+          onChange={(e) => setTimezone(e.target.value)}
+          className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink outline-none focus:border-accent"
+        >
+          <option value="" disabled>
+            Choose a timezone…
+          </option>
+          {allTimeZones().map((zone) => (
+            <option key={zone} value={zone}>
+              {zone.replace(/_/g, ' ')}
+              {zone === browserTimeZone() ? ' (your device)' : ''}
+            </option>
+          ))}
+        </select>
+        <p className="text-xs text-muted">
+          Schedule times and the daily sending limit follow this clock. Pick the
+          city you work from, for example Asia/Karachi.
+        </p>
+      </div>
 
       <div className="flex flex-col gap-2">
         <span className="text-xs font-medium text-muted uppercase tracking-wide">Email Provider</span>
