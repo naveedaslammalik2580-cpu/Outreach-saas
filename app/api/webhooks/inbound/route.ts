@@ -8,6 +8,7 @@ import {
   parseThreadingHeaders,
   sanitizeBodyText,
 } from '@/lib/server/inboundReplies'
+import { captureServerError } from '@/lib/observability/capture'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -123,7 +124,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       }
     } catch (err) {
       // DB error on dedup check — proceed rather than block
-      console.error('[webhook/inbound] Dedup check failed:', err)
+      captureServerError(err, { area: 'webhook/inbound:dedup', provider: 'resend' })
     }
   }
 
@@ -164,7 +165,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       console.info('[webhook/inbound] Reprocessing previously failed event:', emailId)
       logId = prior.id
     } else {
-      console.error('[webhook/inbound] Failed to create WebhookLog:', err)
+      captureServerError(err, { area: 'webhook/inbound:webhookLog', provider: 'resend' })
       // Any other database error is non-fatal — proceed with processing.
       // If processing then fails we return 5xx, so the provider redelivers.
     }
@@ -293,7 +294,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // after a partial success cannot double-record.
     // Deliberately no from-address here: a failure path is exactly where a
     // customer's address would otherwise end up in the logs.
-    console.error('[webhook/inbound] Failed to process inbound email', { emailId }, err)
+    captureServerError(err, { area: 'webhook/inbound:process', provider: 'resend' })
     await finaliseLog(logId, false, String(err), t0)
     return NextResponse.json({ ok: false, error: 'processing_error' }, { status: 503 })
   }
@@ -371,7 +372,7 @@ async function retainUnmatched(input: {
     // Retention is the only record of this message. Swallowing the failure
     // and acknowledging would lose it permanently, so let it propagate:
     // the caller returns 503 and the provider redelivers (finding #45).
-    console.error('[webhook/inbound] Failed to retain unmatched reply:', err)
+    captureServerError(err, { area: 'webhook/inbound:retainUnmatched', provider: 'resend' })
     throw err
   }
 }

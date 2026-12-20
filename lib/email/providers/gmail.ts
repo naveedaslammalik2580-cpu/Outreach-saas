@@ -21,6 +21,7 @@ import { prisma } from '@/lib/db/client'
 import { decrypt } from '@/lib/security/encryption'
 import { gmailConfig } from '@/lib/email/mailbox/gmail'
 import type { ProviderSendOptions, ProviderSendResult } from './brevo'
+import { captureServerError, captureServerMessage } from '@/lib/observability/capture'
 
 export interface GmailSendOptions extends ProviderSendOptions {
   /** MailboxConnection row to send through. Set by sendEmail routing only. */
@@ -83,7 +84,7 @@ async function markExpired(connectionId: string, error: string): Promise<void> {
       data: { status: 'EXPIRED', lastError: error.slice(0, 500) },
     })
   } catch (err) {
-    console.error('[gmail:markExpired]', err)
+    captureServerError(err, { area: 'gmail:markExpired', provider: 'gmail' })
   }
 }
 
@@ -117,7 +118,7 @@ export async function refreshGmailAccessToken(
     // The send call was never made, so this is a definite failure — the
     // message definitely did not go out, whatever the network did.
     const message = err instanceof Error ? err.message : 'Gmail token refresh failed'
-    console.error('[gmail:refreshGmailAccessToken]', err)
+    captureServerError(err, { area: 'gmail:refreshAccessToken', provider: 'gmail' })
     return { error: `Gmail connection could not be refreshed. (${message})` }
   }
   const data = (await response.json().catch(() => ({}))) as {
@@ -149,7 +150,7 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
   try {
     const connection = await prisma.mailboxConnection.findUnique({
       where: { id: opts.mailboxConnectionId },
-      select: { id: true, status: true, encryptedRefreshToken: true },
+      select: { id: true, status: true, encryptedRefreshToken: true, workspaceId: true },
     })
     if (!connection || connection.status !== 'CONNECTED') {
       return { success: false, error: 'Gmail connection expired — reconnect Gmail.' }
@@ -178,7 +179,7 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
     if (!response.ok) {
       const message = data?.error?.message ?? `Gmail error ${response.status}`
       if (response.status === 401) await markExpired(connection.id, message)
-      console.error('[gmail:sendViaGmail]', response.status, message)
+      captureServerMessage(message, { area: 'gmail:send', workspaceId: connection.workspaceId, provider: 'gmail', status: response.status })
       // 5xx/408 do not prove Gmail rejected the message. Uncertain; and
       // Gmail sends never fail over to another provider regardless.
       return {
@@ -190,7 +191,7 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
     if (!data?.id) {
       // 2xx with a malformed body or no message id: Gmail said success, so
       // the message was very likely accepted. Uncertain, not a failure.
-      console.error('[gmail:sendViaGmail] success response without a message id', response.status)
+      captureServerMessage('Gmail success response without a message id', { area: 'gmail:send', workspaceId: connection.workspaceId, provider: 'gmail', status: response.status })
       return {
         success: false,
         error: 'Gmail returned a success response that could not be verified',
@@ -200,7 +201,7 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
     return { success: true, providerMessageId: data.id }
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Gmail send failed'
-    console.error('[gmail:sendViaGmail]', err)
+    captureServerError(err, { area: 'gmail:send', provider: 'gmail' })
     return { success: false, error: message, ambiguous: isAmbiguousProviderError(err) }
   }
 }

@@ -12,6 +12,7 @@ import {
   providerTimeoutSignal,
 } from '@/lib/email/providerAmbiguity'
 import { listUnsubscribeHeaders } from '@/lib/email/listUnsubscribe'
+import { captureServerError, captureServerMessage } from '@/lib/observability/capture'
 
 export type { ProviderSendOptions, ProviderSendResult }
 
@@ -76,7 +77,7 @@ export async function sendViaResend(opts: ProviderSendOptions): Promise<Provider
     )
 
     if (error) {
-      console.error('[resend:sendViaResend]', error)
+      captureServerError(error, { area: 'resend:send', provider: 'resend' })
       // The SDK reports a request that never got a response (network error,
       // or our timeout aborting it) as an error with no status code; that is
       // a case where Resend may have accepted the message. A 5xx/408 answer
@@ -94,7 +95,7 @@ export async function sendViaResend(opts: ProviderSendOptions): Promise<Provider
       // Success with no message id (including a malformed success body the
       // SDK could not parse into one): Resend very likely accepted it.
       // Uncertain, never resent through Brevo.
-      console.error('[resend:sendViaResend] success response without an id')
+      captureServerMessage('Resend success response without an id', { area: 'resend:send', provider: 'resend' })
       return {
         success: false,
         error: 'Resend returned a success response that could not be verified',
@@ -105,7 +106,7 @@ export async function sendViaResend(opts: ProviderSendOptions): Promise<Provider
     return { success: true, providerMessageId: data.id }
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Resend send failed'
-    console.error('[resend:sendViaResend]', err)
+    captureServerError(err, { area: 'resend:send', provider: 'resend' })
     return { success: false, error: message, ambiguous: isAmbiguousProviderError(err) }
   }
 }

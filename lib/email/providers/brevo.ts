@@ -10,6 +10,7 @@ import {
   providerTimeoutSignal,
 } from '@/lib/email/providerAmbiguity'
 import { listUnsubscribeHeaders } from '@/lib/email/listUnsubscribe'
+import { captureServerError, captureServerMessage } from '@/lib/observability/capture'
 
 export interface ProviderSendOptions {
   to: string
@@ -115,7 +116,7 @@ export async function sendViaBrevo(opts: ProviderSendOptions): Promise<ProviderS
     if (!response.ok) {
       const body = (await response.json().catch(() => ({}))) as { message?: string; code?: string }
       const message = body.message ?? `Brevo error ${response.status}`
-      console.error('[brevo:sendViaBrevo]', response.status, message)
+      captureServerMessage(message, { area: 'brevo:send', provider: 'brevo', status: response.status })
       // 5xx/408 do not prove Brevo rejected the message — it may already be
       // queued. Uncertain, and never failed over to Resend. A definite 4xx
       // is a stated rejection and may fail over.
@@ -131,7 +132,7 @@ export async function sendViaBrevo(opts: ProviderSendOptions): Promise<ProviderS
     // very likely accepted. Uncertain; resending elsewhere could duplicate.
     const data = (await response.json().catch(() => null)) as { messageId?: string } | null
     if (!data?.messageId) {
-      console.error('[brevo:sendViaBrevo] success response without a messageId', response.status)
+      captureServerMessage('Brevo success response without a messageId', { area: 'brevo:send', provider: 'brevo', status: response.status })
       return {
         success: false,
         error: 'Brevo returned a success response that could not be verified',
@@ -141,7 +142,7 @@ export async function sendViaBrevo(opts: ProviderSendOptions): Promise<ProviderS
     return { success: true, providerMessageId: data.messageId }
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Brevo send failed'
-    console.error('[brevo:sendViaBrevo]', err)
+    captureServerError(err, { area: 'brevo:send', provider: 'brevo' })
     // No response from Brevo: the message may have gone out.
     return { success: false, error: message, ambiguous: isAmbiguousProviderError(err) }
   }

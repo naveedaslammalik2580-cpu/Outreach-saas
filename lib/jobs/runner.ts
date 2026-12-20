@@ -5,6 +5,7 @@ import {
   isBackgroundJobsEnabled,
 } from '@/lib/safety/controls'
 import { runAsWorker } from '@/lib/db/context'
+import { captureServerError, captureServerMessage } from '@/lib/observability/capture'
 
 /**
  * Distributed-safe job runner.
@@ -77,12 +78,13 @@ export async function runJob(
         // mid-send, so downstream idempotency remains the guard.
         if (!held && !lockLost) {
           lockLost = true
-          console.error(
-            `[job:${name}] Lock lost during run — another instance may start this job concurrently`,
+          captureServerMessage(
+            'Lock lost during run — another instance may start this job concurrently',
+            { area: 'job', job: name },
           )
         }
       })
-      .catch((err) => console.error(`[job:${name}] Lock renewal failed`, err))
+      .catch((err) => captureServerError(err, { area: 'job:lock-renewal', job: name }))
   }, Math.max(10_000, Math.floor(lockTtlMs / 3)))
   renewTimer.unref?.()
 
@@ -106,7 +108,7 @@ export async function runJob(
     const durationMs = finishedAt.getTime() - startedAt.getTime()
     const message = error instanceof Error ? error.message : 'Unknown error'
 
-    console.error(`[job:${name}] Failed in ${durationMs}ms:`, message)
+    captureServerError(error, { area: 'job', job: name, durationMs })
 
     return {
       jobName: name,

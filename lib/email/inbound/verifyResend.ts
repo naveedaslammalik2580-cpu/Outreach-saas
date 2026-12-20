@@ -1,5 +1,6 @@
 import crypto from 'crypto'
 import type { NextRequest } from 'next/server'
+import { captureServerMessage } from '@/lib/observability/capture'
 
 /**
  * Verifies a Resend (Svix) webhook signature.
@@ -22,10 +23,7 @@ export function verifyResendWebhook(
 ): boolean {
   if (!secret) {
     if (process.env.NODE_ENV !== 'development') {
-      console.error(
-        '[verifyResendWebhook] No webhook secret configured in production — rejecting request. ' +
-        'Set the appropriate RESEND_*_WEBHOOK_SECRET env var.',
-      )
+      captureServerMessage('No webhook secret configured in production — rejecting request', { area: 'webhook:verifyResend', provider: 'resend' })
       return false
     }
     // development only: accept without verification
@@ -46,7 +44,7 @@ export function verifyResendWebhook(
   try {
     keyBytes = Buffer.from(keyRaw, 'base64')
   } catch {
-    console.error('[verifyResendWebhook] Failed to decode RESEND_WEBHOOK_SECRET')
+    captureServerMessage('Failed to decode webhook secret', { area: 'webhook:verifyResend', provider: 'resend' })
     return false
   }
 

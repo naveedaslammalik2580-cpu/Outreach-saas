@@ -3,6 +3,7 @@ import { sendViaBrevo } from './providers/brevo'
 import { sendViaResend } from './providers/resend'
 import { sendViaGmail } from './providers/gmail'
 import { validateEmail } from './validateEmail'
+import { captureServerError, captureServerMessage } from '@/lib/observability/capture'
 import type { ProviderSendOptions, ProviderSendResult } from './providers/brevo'
 import {
   EMAIL_DELIVERY_DISABLED_MESSAGE,
@@ -275,7 +276,7 @@ export async function releaseProviderUsage(buckets: UsageBucket[]): Promise<void
         data: { count: { decrement: 1 } },
       })
     } catch (err) {
-      console.error('[sendEmail:releaseProviderUsage]', err)
+      captureServerError(err, { area: 'sendEmail:releaseProviderUsage', workspaceId: bucket.workspaceId })
     }
   }
 }
@@ -305,7 +306,7 @@ export async function recordProviderUsage(provider: Provider, at = new Date()): 
       })
     }
   } catch (err) {
-    console.error('[sendEmail:recordProviderUsage]', err)
+    captureServerError(err, { area: 'sendEmail:recordProviderUsage', provider })
   }
 }
 
@@ -343,7 +344,7 @@ async function checkProvider(
       }
     }
   } catch (err) {
-    console.error('[sendEmail:providerUnavailable] usage read failed; failing closed:', err)
+    captureServerError(err, { area: 'sendEmail:providerUnavailable', workspaceId, provider })
     return {
       unavailable: `${provider === 'brevo' ? 'Brevo' : 'Resend'} usage could not be verified`,
       usageCheckFailed: true,
@@ -403,7 +404,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
   // ── 1. Pre-send validation (does not count against usage) ────────────────
   const validation = await validateEmail(opts.to)
   if (!validation.valid) {
-    console.warn('[sendEmail] invalid recipient:', opts.to, validation.reason)
+    console.warn('[sendEmail] invalid recipient:', validation.reason)
     return { success: false, error: 'invalid_recipient', reason: validation.reason }
   }
 
@@ -413,7 +414,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
   // context, or the database read fails — the message is not sent. The
   // caller records the failure, and a later retry re-checks from scratch.
   if (!workspaceId?.trim()) {
-    console.error('[sendEmail] outreach send without workspaceId refused:', opts.to)
+    captureServerMessage('Outreach send without workspaceId refused', { area: 'sendEmail:missingWorkspace' })
     return {
       success: false,
       error: 'missing_workspace_context',
@@ -427,7 +428,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
       select: { reason: true },
     })
     if (suppressed) {
-      console.info('[sendEmail] suppressed recipient:', recipientNormalised, suppressed.reason)
+      console.info('[sendEmail] suppressed recipient:', suppressed.reason)
       return {
         success: false,
         error: 'suppressed',
@@ -435,7 +436,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
       }
     }
   } catch (err) {
-    console.error('[sendEmail] suppression check failed; not sending:', err)
+    captureServerError(err, { area: 'sendEmail:suppressionCheck', workspaceId })
     return {
       success: false,
       error: 'suppression_check_failed',
@@ -457,7 +458,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
     } catch (err) {
       // Fail closed: if we cannot tell whether this sender is Gmail-bound,
       // sending via Brevo/Resend could silently switch identity.
-      console.error('[sendEmail] mailbox lookup failed; not sending:', err)
+      captureServerError(err, { area: 'sendEmail:mailboxLookup', workspaceId, provider: 'gmail' })
       return {
         success: false,
         provider: 'gmail',
@@ -537,7 +538,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
     } catch (err) {
       // No reservation, no send. The other candidate faces the same database,
       // but trying it costs nothing and keeps the refusal accurate.
-      console.error('[sendEmail] usage reservation failed; not sending via', provider, err)
+      captureServerError(err, { area: 'sendEmail:usageReservation', workspaceId, provider })
       usageCheckFailed = true
       skipped.push(`${provider === 'brevo' ? 'Brevo' : 'Resend'} usage could not be verified`)
       continue

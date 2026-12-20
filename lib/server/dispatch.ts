@@ -38,6 +38,7 @@ import { sendEmail as dispatchToProvider } from '@/lib/email/sendEmail'
 import type { Provider } from '@/lib/email/sendEmail'
 import { renderTemplate, renderSubjectTemplate, buildLeadVariables } from '@/lib/email/renderer'
 import { normalizeProviderMessageId, generateRfcMessageId } from '@/lib/email/messageId'
+import { captureServerError } from '@/lib/observability/capture'
 import { generateReplyToken, inboundReplyAddressForToken } from '@/lib/email/replyAddress'
 import { openPixelHtml } from '@/lib/email/openTracking'
 import { rewriteLinksForClickTracking } from '@/lib/email/clickTracking'
@@ -645,7 +646,7 @@ async function announceSendOutcome(
     })
   } catch (error) {
     // A notification must never turn a delivered email into a failed one.
-    console.error('[dispatch:announceSendOutcome]', error)
+    captureServerError(error, { area: 'dispatch:announceSendOutcome', workspaceId: input.workspaceId })
   }
 }
 

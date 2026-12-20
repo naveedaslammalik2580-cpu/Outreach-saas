@@ -10,6 +10,7 @@ import {
 } from '@/lib/server/replyGuards'
 import { consumeRateLimit } from '@/lib/security/rate-limiter'
 import { getClientIp } from '@/lib/api/request'
+import { captureServerError, captureServerMessage } from '@/lib/observability/capture'
 
 // ─── Signature verification ───────────────────────────────────────────────────
 
@@ -17,7 +18,7 @@ function verifyBrevoSignature(request: NextRequest): boolean {
   const secret = process.env.BREVO_WEBHOOK_SECRET
   if (!secret) {
     if (process.env.NODE_ENV !== 'development') {
-      console.error('[verifyBrevoSignature] No BREVO_WEBHOOK_SECRET configured in production — rejecting request.')
+      captureServerMessage('No BREVO_WEBHOOK_SECRET configured in production — rejecting request', { area: 'webhook/email:verify', provider: 'brevo' })
       return false
     }
     return true // development only
@@ -363,7 +364,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // Return 503 so the provider redelivers; every transition above is
     // idempotent, so a retry cannot double-count. Acknowledging here would
     // lose the bounce/complaint permanently.
-    console.error('[webhook/email] Failed to process event', { provider, rawEventType }, err)
+    captureServerError(err, { area: `webhook/email:${rawEventType}`, provider })
     return NextResponse.json({ ok: false, error: 'processing_error' }, { status: 503 })
   }
 

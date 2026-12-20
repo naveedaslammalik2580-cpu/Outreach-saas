@@ -19,6 +19,7 @@ import { notifyUser, notifyOwnerAndAdmins } from './notifications'
 import { checkSenderEligibility } from './senderPolicy'
 import { principalBrandAccessWithin } from './brandAccess'
 import { stripC0Controls } from '@/lib/security/sanitiser'
+import { captureServerError } from '@/lib/observability/capture'
 
 /** States from which a user may pause. */
 const PAUSABLE: BatchState[] = [BatchState.APPROVED, BatchState.SCHEDULED, BatchState.SENDING]
@@ -766,7 +767,7 @@ export async function enqueueDueWork(batch: BatchWithRelations, at = new Date())
   } catch (error) {
     // Anything other than a duplicate. Fall back to the original per-item
     // behaviour, so one bad row cannot stop the rest of the batch being queued.
-    console.error('[batches:enqueueDueWork] bulk insert failed; queuing individually', error)
+    captureServerError(error, { area: 'batches:enqueueDueWork', workspaceId: batch.workspaceId })
     let queued = 0
     for (const data of due) {
       try {

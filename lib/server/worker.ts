@@ -27,6 +27,7 @@ import { batchNeedsReapproval, enqueueDueWork, loadBatch, recordStepSent, settle
 import { createActivity } from '@/lib/db/activity'
 import { notifyOwnerAndAdmins, notifyUser } from './notifications'
 import { classifyFailure } from './retryPolicy'
+import { captureServerError } from '@/lib/observability/capture'
 import {
   BACKGROUND_JOBS_DISABLED_MESSAGE,
   isBackgroundJobsEnabled,
@@ -140,7 +141,7 @@ async function releaseAfterException(id: string, workerId: string, error: unknow
     })
   } catch (releaseError) {
     // Lease expiry remains the backstop recovery path.
-    console.error(`[worker] Could not release item ${id} after exception`, releaseError)
+    captureServerError(releaseError, { area: 'worker:release', job: 'sequence-worker' })
   }
 }
 
@@ -223,7 +224,7 @@ async function claimAndProcess(
     try {
       await processItem(id, workerId, result)
     } catch (error) {
-      console.error(`[worker] Item ${id} threw; releasing for retry`, error)
+      captureServerError(error, { area: 'worker:item', job: 'sequence-worker' })
       await releaseAfterException(id, workerId, error)
       result.failed += 1
     }
@@ -371,7 +372,7 @@ export async function sendDueForBatch(input: {
       try {
         await processItem(id, workerId, result)
       } catch (error) {
-        console.error(`[worker] Item ${id} threw; releasing for retry`, error)
+        captureServerError(error, { area: 'worker:item', job: 'sequence-worker' })
         await releaseAfterException(id, workerId, error)
         result.failed += 1
       }
