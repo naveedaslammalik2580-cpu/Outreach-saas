@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { pageMetadata, SITE_URL } from '@/lib/marketing/metadata'
 import { LandingNavActions } from '@/components/marketing/LandingNavActions'
 import { RevealRoot } from '@/components/marketing/HomeInteractive'
 import { FAQ } from '@/components/marketing/FAQ'
@@ -15,10 +16,39 @@ import { PricingCards } from '@/components/marketing/PricingCards'
  * Copy claims only proven features. Video placeholder: swap the
  * Hero screenshot placeholder must be replaced with a genuine product screenshot.
  */
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: 'Send Cold Email from Your Own Gmail | Tetramagnet',
   description:
     'Tetramagnet is cold email outreach software for small teams. Import leads, approve follow-up sequences, send from your own Gmail, and track opens, clicks and replies in one place.',
+  path: '/',
+})
+
+/** Organization + SoftwareApplication structured data. No invented
+ * ratings, reviews or user counts. */
+const JSON_LD = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'Organization',
+      name: 'Tetramagnet',
+      url: SITE_URL,
+    },
+    {
+      '@type': 'SoftwareApplication',
+      name: 'Tetramagnet',
+      url: SITE_URL,
+      applicationCategory: 'BusinessApplication',
+      operatingSystem: 'Web',
+      description:
+        'Cold email outreach for small teams: send from your own Gmail, approve every batch, and manage every reply in one simple workspace.',
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'USD',
+        description: 'Free while in early access, no card required.',
+      },
+    },
+  ],
 }
 
 const FEATURES = [
@@ -31,6 +61,10 @@ const FEATURES = [
 export default function HomePage() {
   return (
     <div className="sl-page">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }}
+      />
       <RevealRoot />
       <header className="sl-nav">
         <Link href="/" className="sl-logo">tetra<span>magnet</span></Link>
@@ -140,7 +174,7 @@ export default function HomePage() {
             <div className="sl-row-item"><h4>Your mailbox, your address</h4><p>Replies and reputation stay with the account your leads already recognise.</p></div>
             <div className="sl-row-item"><h4>Every member sends from their own Gmail</h4><p>Each team member connects their own mailbox, so outreach always comes from a real person.</p></div>
             <div className="sl-row-item"><h4>Roles and brands</h4><p>Invite members by email, set admin or member roles, and keep separate brands in one workspace.</p></div>
-            <Link href="/register" className="sl-btn sl-btn-primary p3-cta">Connect your Gmail</Link>
+            <Link href="/register" className="sl-btn sl-btn-primary p3-cta">Create workspace</Link>
           </div>
           <div className="sl-panel sl-panel-flush sl-gmail-panel">
             <div className="sl-gmail-approved">

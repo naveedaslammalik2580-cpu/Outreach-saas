@@ -1,11 +1,13 @@
 import type { Metadata } from 'next'
+import { pageMetadata } from '@/lib/marketing/metadata'
 import Link from 'next/link'
 import { Footer } from '@/components/marketing/Footer'
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: 'About — Tetramagnet',
   description: 'Why I built Tetramagnet: cold email with control, sent from your own Gmail.',
-}
+  path: '/about',
+})
 
 export default function AboutPage() {
   return (

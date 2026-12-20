@@ -1,13 +1,15 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { pageMetadata } from '@/lib/marketing/metadata'
 import { PricingCards } from '@/components/marketing/PricingCards'
 import { Footer } from '@/components/marketing/Footer'
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: 'Pricing — Tetramagnet',
   description:
     'Tetramagnet is free while in early access, no card required. Send cold email from your own Gmail, approve every batch, and manage every reply in one simple workspace.',
-}
+  path: '/pricing',
+})
 
 const LIMITS: Array<[string, string]> = [
   ['Price', 'Free while in early access'],

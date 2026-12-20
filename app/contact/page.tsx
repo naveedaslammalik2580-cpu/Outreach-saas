@@ -1,11 +1,13 @@
 import type { Metadata } from 'next'
+import { pageMetadata } from '@/lib/marketing/metadata'
 import { ContactForm } from '@/components/marketing/ContactForm'
 import { Footer } from '@/components/marketing/Footer'
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: 'Contact — Tetramagnet',
   description: 'Contact Tetramagnet support.',
-}
+  path: '/contact',
+})
 
 export default function ContactPage() {
   const supportEmail = process.env.SUPPORT_EMAIL?.trim()

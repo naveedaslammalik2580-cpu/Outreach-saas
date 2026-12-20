@@ -1,10 +1,12 @@
 import type { Metadata } from 'next'
+import { pageMetadata } from '@/lib/marketing/metadata'
 import { Footer } from '@/components/marketing/Footer'
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: 'Refund and cancellation policy — Tetramagnet',
   description: 'Tetramagnet refund and cancellation policy.',
-}
+  path: '/refund',
+})
 
 export default function RefundPage() {
   return (

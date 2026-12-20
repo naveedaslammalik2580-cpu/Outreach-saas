@@ -1,5 +1,13 @@
+import type { Metadata } from 'next'
 import Link from 'next/link'
+import { pageMetadata } from '@/lib/marketing/metadata'
+
 import { Footer } from '@/components/marketing/Footer'
+export const metadata: Metadata = pageMetadata({
+  title: 'Privacy Policy — Tetramagnet',
+  description: 'How Tetramagnet handles your data, including Gmail sending access.',
+  path: '/privacy',
+})
 
 export default function PrivacyPage() {
   return (

@@ -1,5 +1,13 @@
+import type { Metadata } from 'next'
 import Link from 'next/link'
+import { pageMetadata } from '@/lib/marketing/metadata'
+
 import { Footer } from '@/components/marketing/Footer'
+export const metadata: Metadata = pageMetadata({
+  title: 'Terms of Service — Tetramagnet',
+  description: 'Tetramagnet terms of service.',
+  path: '/terms',
+})
 
 export default function TermsPage() {
   return (
