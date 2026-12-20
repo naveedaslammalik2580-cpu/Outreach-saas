@@ -33,7 +33,7 @@ test('the sidebar has no account footer, for any role', () => {
 
 test('the sidebar wordmark links to the landing page, outside any role check', () => {
   const sidebar = read('components', 'layout', 'Sidebar.tsx')
-  const wordmark = sidebar.match(/<Link\s+href="\/"[\s\S]*?out<span className="text-accent">reach<\/span>\s*<\/Link>/)
+  const wordmark = sidebar.match(/<Link\s+href="\/"[\s\S]*?tetra<span className="text-accent">magnet<\/span>\s*<\/Link>/)
   assert.ok(wordmark, 'the "outreach" wordmark is not a link to /')
   const before = sidebar.slice(0, sidebar.indexOf(wordmark[0]))
   assert.ok(!/isAdmin && \($/.test(before.trimEnd()), 'the wordmark link must not depend on the role')

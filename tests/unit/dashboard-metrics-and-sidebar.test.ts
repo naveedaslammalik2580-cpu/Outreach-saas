@@ -134,8 +134,8 @@ test('the dashboard shows a Click Rate card now that clicks are recorded', () =>
 
 test('the wordmark is large, two-tone, and has a tagline under it', () => {
   const sidebar = read('components', 'layout', 'Sidebar.tsx')
-  assert.match(sidebar, /className="block text-2xl font-bold[^"]*"[\s\S]*?out<span className="text-accent">reach<\/span>/)
-  assert.match(sidebar, /<p className="mt-1\.5 text-xs text-muted">Email Outreach Platform<\/p>/)
+  assert.match(sidebar, /className="block text-2xl font-bold[^"]*"[\s\S]*?tetra<span className="text-accent">magnet<\/span>/)
+  assert.match(sidebar, /<p className="mt-1\.5 text-xs text-muted">Cold email outreach<\/p>/)
 })
 
 test('Settings is pinned to the bottom, outside the scrolling list', () => {

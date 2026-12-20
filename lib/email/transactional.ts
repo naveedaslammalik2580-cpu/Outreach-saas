@@ -140,7 +140,7 @@ async function sendAndCount(payload: Parameters<Resend['emails']['send']>[0]): P
 function emailWrapper(content: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Outreach</title></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tetramagnet</title></head>
 <body style="margin:0;padding:0;background:#f4f6f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
   <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f6f9;padding:40px 20px;">
     <tr><td align="center">
@@ -159,7 +159,7 @@ function emailWrapper(content: string): string {
         </tr>
         <tr>
           <td style="padding:16px 32px 24px;border-top:1px solid #eee;">
-            <p style="margin:0;font-size:12px;color:#999;">Outreach · Email Outreach Platform</p>
+            <p style="margin:0;font-size:12px;color:#999;">Tetramagnet · Cold email outreach</p>
           </td>
         </tr>
       </table>
@@ -196,12 +196,12 @@ export async function sendPasswordResetEmail({
     </p>
   `)
 
-  const text = `Hi ${name},\n\nReset your Outreach password by visiting:\n${resetUrl}\n\nThis link expires in 1 hour.\n\nIf you didn't request this, ignore this email.`
+  const text = `Hi ${name},\n\nReset your Tetramagnet password by visiting:\n${resetUrl}\n\nThis link expires in 1 hour.\n\nIf you didn't request this, ignore this email.`
 
   return sendAndCount({
-    from: `Outreach <${fromAddress()}>`,
+    from: `Tetramagnet <${fromAddress()}>`,
     to,
-    subject: 'Reset your Outreach password',
+    subject: 'Reset your Tetramagnet password',
     html,
     text,
   })
@@ -219,22 +219,22 @@ export async function sendVerificationEmail({
   const safeName = escapeHtml(name)
   const html = emailWrapper(`
     <h2 style="margin:0 0 8px;font-size:20px;color:#1a1a2e;">Verify your email</h2>
-    <p style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;">Hi ${safeName}, welcome to Outreach!</p>
+    <p style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;">Hi ${safeName}, welcome to Tetramagnet!</p>
     <p style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;">
       Click below to verify your email address and activate your account.
     </p>
     ${ctaButton(verifyUrl, 'Verify Email')}
     <p style="margin:24px 0 0;font-size:13px;color:#888;line-height:1.5;">
-      This link expires in 24 hours. If you didn't create an Outreach account, ignore this email.
+      This link expires in 24 hours. If you didn't create a Tetramagnet account, ignore this email.
     </p>
   `)
 
-  const text = `Hi ${name}, welcome to Outreach!\n\nVerify your email by visiting:\n${verifyUrl}\n\nThis link expires in 24 hours.`
+  const text = `Hi ${name}, welcome to Tetramagnet!\n\nVerify your email by visiting:\n${verifyUrl}\n\nThis link expires in 24 hours.`
 
   return sendAndCount({
-    from: `Outreach <${fromAddress()}>`,
+    from: `Tetramagnet <${fromAddress()}>`,
     to,
-    subject: 'Verify your Outreach email',
+    subject: 'Verify your Tetramagnet email',
     html,
     text,
   })
@@ -254,7 +254,7 @@ export async function sendWelcomeEmail({
   const safeWorkspaceName = escapeHtml(workspaceName)
 
   const html = emailWrapper(`
-    <h2 style="margin:0 0 8px;font-size:20px;color:#1a1a2e;">Welcome to Outreach, ${safeName}!</h2>
+    <h2 style="margin:0 0 8px;font-size:20px;color:#1a1a2e;">Welcome to Tetramagnet, ${safeName}!</h2>
     <p style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;">
       Your workspace <strong>${safeWorkspaceName}</strong> is ready. Here's how to get started:
     </p>
@@ -284,13 +284,13 @@ export async function sendWelcomeEmail({
     ${ctaButton(`${appUrl}/dashboard`, 'Go to Dashboard')}
   `)
 
-  const text = `Welcome to Outreach, ${name}!\n\nYour workspace "${workspaceName}" is ready.\n\nGet started:\n1. Add a sender account (Settings → Sender Accounts)\n2. Create an email template\n3. Add leads and launch a campaign\n\nDashboard: ${appUrl}/dashboard`
+  const text = `Welcome to Tetramagnet, ${name}!\n\nYour workspace "${workspaceName}" is ready.\n\nGet started:\n1. Add a sender account (Settings → Sender Accounts)\n2. Create an email template\n3. Add leads and launch a campaign\n\nDashboard: ${appUrl}/dashboard`
 
   return sendAndCount({
-    from: `Outreach <${fromAddress()}>`,
+    from: `Tetramagnet <${fromAddress()}>`,
     to,
     // Plain text subject — no HTML escaping needed
-    subject: `Welcome to Outreach, ${name}!`,
+    subject: `Welcome to Tetramagnet, ${name}!`,
     html,
     text,
   })
@@ -313,7 +313,7 @@ export async function sendInviteEmail({
   const safeInviterName = escapeHtml(inviterName)
   const roleLabel = role === 'ADMIN' ? 'an admin' : 'a member'
   const html = emailWrapper(`
-    <h2 style="margin:0 0 8px;font-size:20px;color:#1a1a2e;">Join ${safeWorkspaceName} on Outreach</h2>
+    <h2 style="margin:0 0 8px;font-size:20px;color:#1a1a2e;">Join ${safeWorkspaceName} on Tetramagnet</h2>
     <p style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;">
       ${safeInviterName} invited you to join the <strong>${safeWorkspaceName}</strong>
       workspace as ${roleLabel}.
@@ -329,12 +329,12 @@ export async function sendInviteEmail({
     </p>
   `)
 
-  const text = `${inviterName} invited you to join the ${workspaceName} workspace on Outreach as ${roleLabel}.\n\nSet your name and password by visiting:\n${inviteUrl}\n\nThis link expires in 7 days and can be used once. If you weren't expecting this invite, ignore this email.`
+  const text = `${inviterName} invited you to join the ${workspaceName} workspace on Tetramagnet as ${roleLabel}.\n\nSet your name and password by visiting:\n${inviteUrl}\n\nThis link expires in 7 days and can be used once. If you weren't expecting this invite, ignore this email.`
 
   return sendAndCount({
-    from: `Outreach <${fromAddress()}>`,
+    from: `Tetramagnet <${fromAddress()}>`,
     to,
-    subject: `Join ${workspaceName} on Outreach`,
+    subject: `Join ${workspaceName} on Tetramagnet`,
     html,
     text,
   })

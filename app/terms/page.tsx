@@ -6,7 +6,7 @@ export default function TermsPage() {
       <div className="max-w-3xl mx-auto px-6 py-12">
         <div className="mb-8">
           <Link href="/" className="text-2xl font-extrabold tracking-tight">
-            out<span className="text-accent">reach</span>
+            tetra<span className="text-accent">magnet</span>
           </Link>
         </div>
 
@@ -17,12 +17,12 @@ export default function TermsPage() {
 
           <section>
             <h2 className="text-base font-bold text-ink mb-3">1. Acceptance of Terms</h2>
-            <p>By accessing or using Outreach (“the Service”), you agree to be bound by these Terms of Service. If you do not agree to these terms, you may not use the Service. These terms apply to all users of the Service.</p>
+            <p>By accessing or using Tetramagnet (“the Service”), you agree to be bound by these Terms of Service. If you do not agree to these terms, you may not use the Service. These terms apply to all users of the Service.</p>
           </section>
 
           <section>
             <h2 className="text-base font-bold text-ink mb-3">2. Description of Service</h2>
-            <p>Outreach is a SaaS platform for managing email outreach campaigns, leads, follow-ups, and sender accounts. Features include campaign management, email scheduling, template management, and analytics. The Service is provided on an “as-is” basis and features may change over time.</p>
+            <p>Tetramagnet is a SaaS platform for managing email outreach campaigns, leads, follow-ups, and sender accounts. Features include campaign management, email scheduling, template management, and analytics. The Service is provided on an “as-is” basis and features may change over time.</p>
           </section>
 
           <section>
@@ -64,7 +64,7 @@ export default function TermsPage() {
 
           <section>
             <h2 className="text-base font-bold text-ink mb-3">7. Limitation of Liability</h2>
-            <p>To the maximum extent permitted by law, Outreach shall not be liable for any indirect, incidental, special, consequential, or punitive damages arising from your use of the Service, including but not limited to loss of data, revenue, or business opportunities.</p>
+            <p>To the maximum extent permitted by law, Tetramagnet shall not be liable for any indirect, incidental, special, consequential, or punitive damages arising from your use of the Service, including but not limited to loss of data, revenue, or business opportunities.</p>
           </section>
 
           <section>

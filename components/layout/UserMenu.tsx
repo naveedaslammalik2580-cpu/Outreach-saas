@@ -69,6 +69,8 @@ export function UserMenu() {
       if (error) { toast.error(error); return }
       await mutateAvatar({ data: { avatarUrl: data?.avatarUrl ?? prepared.dataUrl }, error: null }, { revalidate: false })
       toast.success('Profile photo updated')
+    } catch {
+      toast.error('The photo could not be uploaded. Please try again.')
     } finally {
       setUploading(false)
     }
@@ -106,7 +108,7 @@ export function UserMenu() {
       <input
         ref={fileRef}
         type="file"
-        accept="image/jpeg,image/png"
+        accept="image/jpeg,image/png,image/webp"
         className="hidden"
         onChange={(event) => void handleFile(event)}
         aria-hidden="true"

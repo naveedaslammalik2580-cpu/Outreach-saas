@@ -126,12 +126,12 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
             href="/"
             onClick={onClose}
             className="block text-2xl font-bold leading-none tracking-tight text-ink hover:opacity-80 transition-opacity focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent rounded"
-            aria-label="Outreach home page"
+            aria-label="Tetramagnet home page"
             title="Go to the home page"
           >
-            out<span className="text-accent">reach</span>
+            tetra<span className="text-accent">magnet</span>
           </Link>
-          <p className="mt-1.5 text-xs text-muted">Email Outreach Platform</p>
+          <p className="mt-1.5 text-xs text-muted">Cold email outreach</p>
         </div>
 
         <nav

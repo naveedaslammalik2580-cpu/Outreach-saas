@@ -13,7 +13,7 @@ function UnsubscribedContent() {
       <div className="w-full max-w-sm">
         <div className="text-center mb-8">
           <h1 className="text-2xl font-semibold tracking-tight text-ink">
-            out<span className="text-accent">reach</span>
+            tetra<span className="text-accent">magnet</span>
           </h1>
         </div>
         <div className="bg-bg2 border border-border rounded-[12px] p-8 text-center">

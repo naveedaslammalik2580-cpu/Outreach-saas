@@ -6,7 +6,7 @@ export default function PrivacyPage() {
       <div className="max-w-3xl mx-auto px-6 py-12">
         <div className="mb-8">
           <Link href="/" className="text-2xl font-extrabold tracking-tight">
-            out<span className="text-accent">reach</span>
+            tetra<span className="text-accent">magnet</span>
           </Link>
         </div>
 
@@ -17,12 +17,12 @@ export default function PrivacyPage() {
 
           <section>
             <h2 className="text-base font-bold text-ink mb-3">1. What Data We Collect</h2>
-            <p className="mb-2">We collect the following categories of data when you use Outreach:</p>
+            <p className="mb-2">We collect the following categories of data when you use Tetramagnet:</p>
             <ul className="list-disc pl-5 space-y-1">
               <li><strong className="text-ink">Account data:</strong> name, email address, password (stored as a bcrypt hash), workspace name, and role.</li>
               <li><strong className="text-ink">Lead data:</strong> contact information you upload, including names, email addresses, company, phone numbers, and notes.</li>
               <li><strong className="text-ink">Email activity:</strong> sent emails, open events, click events, reply events, and bounce notifications received from your email provider.</li>
-              <li><strong className="text-ink">Mailbox connection:</strong> if you connect Gmail, the Google refresh token that lets Outreach send from your mailbox, stored encrypted using AES-256-GCM. We request send-only access and do not read your inbox. There is no SMTP credential flow.</li>
+              <li><strong className="text-ink">Mailbox connection:</strong> if you connect Gmail, the Google refresh token that lets Tetramagnet send from your mailbox, stored encrypted using AES-256-GCM. We request send-only access and do not read your inbox. There is no SMTP credential flow.</li>
               <li><strong className="text-ink">Usage data:</strong> activity logs, session tokens, and IP addresses for security and rate-limiting purposes.</li>
             </ul>
           </section>
@@ -43,9 +43,9 @@ export default function PrivacyPage() {
 
           <section>
             <h2 className="text-base font-bold text-ink mb-3">3. Email Sending and Unsubscribe Rights</h2>
-            <p className="mb-2">You are responsible for ensuring that you have the legal right to contact everyone in your lead lists. Outreach provides built-in unsubscribe handling:</p>
+            <p className="mb-2">You are responsible for ensuring that you have the legal right to contact everyone in your lead lists. Tetramagnet provides built-in unsubscribe handling:</p>
             <ul className="list-disc pl-5 space-y-1">
-              <li>Any lead who unsubscribes is immediately blocked from receiving future emails through Outreach.</li>
+              <li>Any lead who unsubscribes is immediately blocked from receiving future emails through Tetramagnet.</li>
               <li>Unsubscribe suppression is workspace-scoped: the address is blocked across that workspace and pending sequences to it are stopped.</li>
               <li>You must honour unsubscribe requests from your recipients in compliance with CAN-SPAM and GDPR.</li>
             </ul>

@@ -15,8 +15,8 @@ import './globals.css'
 const inter = Inter({ subsets: ['latin'], display: 'swap', variable: '--font-inter' })
 
 export const metadata: Metadata = {
-  title: 'Outreach Dashboard',
-  description: 'Professional email outreach management platform',
+  title: 'Tetramagnet',
+  description: 'Tetramagnet — cold email outreach from your own Gmail',
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -37,7 +37,7 @@ export default function RegisterPage() {
       <div className="w-full max-w-sm">
         <div className="text-center mb-8">
           <h1 className="text-2xl font-semibold tracking-tight text-ink">
-            out<span className="text-accent">reach</span>
+            tetra<span className="text-accent">magnet</span>
           </h1>
           <p className="mt-2 text-sm text-muted">Create your workspace</p>
         </div>
@@ -54,7 +54,7 @@ export default function RegisterPage() {
           <Input label="Your Name" value={name} onChange={setName} placeholder="Jane Doe" required />
           <Input label="Email" type="email" value={email} onChange={setEmail} placeholder="you@company.com" required />
           <Input label="Password" type="password" revealable value={password} onChange={setPassword} placeholder="••••••••" required />
-          <Input label="Workspace Name" value={workspaceName} onChange={setWorkspaceName} placeholder="Acme Outreach" required />
+          <Input label="Workspace Name" value={workspaceName} onChange={setWorkspaceName} placeholder="Acme Studio" required />
           <Button type="submit" loading={loading} className="w-full mt-2">
             Create Account
           </Button>

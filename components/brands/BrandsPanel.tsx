@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import useSWR from 'swr'
 import toast from 'react-hot-toast'
 import { Input } from '@/components/ui/Input'
@@ -28,6 +28,7 @@ export function BrandsPanel() {
   const [editing, setEditing] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [signingBrand, setSigningBrand] = useState<string | null>(null)
+  const formRef = useRef<HTMLFormElement>(null)
   const { data, mutate } = useSWR(isAdmin ? MEMBERS_KEY : null, getMembers)
   const members = data?.data ?? []
 
@@ -54,6 +55,10 @@ export function BrandsPanel() {
   const edit = (brand: BrandSummary) => {
     setEditing(brand.id)
     setForm({ name: brand.name, logoUrl: brand.logoUrl ?? '', websiteUrl: brand.websiteUrl ?? '' })
+    // The form sits above the brand cards; without this, clicking Edit on a
+    // card below the fold looked like nothing happened.
+    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    formRef.current?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true })
   }
 
   const archive = async (brand: BrandSummary) => {
@@ -96,7 +101,7 @@ export function BrandsPanel() {
         <p className="text-sm text-muted">Brand management is available to workspace administrators.</p>
       ) : (
         <div className="space-y-8">
-          <form onSubmit={save} className="rounded-card border border-border bg-bg2 p-6">
+          <form ref={formRef} onSubmit={save} className="rounded-card border border-border bg-bg2 p-6">
             <h2 className="text-lg font-semibold text-ink mb-4">{editing ? 'Edit brand' : 'Create brand'}</h2>
             <div className="grid gap-4 md:grid-cols-2">
               <Input label="Name" required value={form.name} onChange={change('name')} />

@@ -57,10 +57,13 @@ export function BrandProvider({ children, pendingShell = null }: {
     const version = ++generation.current
     // The summary view: exactly what the selector and brand pickers need, in one
     // query, without the per-brand record counts the full view computes.
-    const result = await (earlyBrands.current ?? apiRequest<BrandSummary[]>('GET', '/api/brands?view=summary'))
-    // A failed early fetch (e.g. signed out at first paint) must not be
-    // reused after sign-in; only a successful one is worth keeping.
-    if (result.error || !result.data) earlyBrands.current = null
+    // The early fetch is consumed exactly once. Reusing it on every refresh
+    // meant a saved brand edit never appeared: refresh() kept resolving the
+    // first-paint list, so the selector and Brands tab showed the old name
+    // until a full page reload.
+    const early = earlyBrands.current
+    earlyBrands.current = null
+    const result = await (early ?? apiRequest<BrandSummary[]>('GET', '/api/brands?view=summary'))
     if (version !== generation.current) return
     if (result.error || !result.data) { setError(result.error ?? 'Could not load brands'); return }
     const available = result.data

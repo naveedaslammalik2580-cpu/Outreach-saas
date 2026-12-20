@@ -1,7 +1,7 @@
 import { apiRequest, type ApiResponse } from './api'
 
 export const AVATAR_KEY = 'profile-avatar'
-export const AVATAR_INPUT_MAX_BYTES = 2 * 1024 * 1024
+export const AVATAR_INPUT_MAX_BYTES = 10 * 1024 * 1024
 const AVATAR_SIZE = 256
 
 export function getAvatar(): Promise<ApiResponse<{ avatarUrl: string | null }>> {
@@ -19,14 +19,14 @@ export function removeAvatar(): Promise<ApiResponse<{ avatarUrl: string | null }
 /**
  * Checks a chosen file and turns it into a small square JPEG data URL.
  *
- * The file must be a JPG or PNG under 2 MB. It is then centre-cropped and
+ * The file must be a JPG, PNG or WebP under 10 MB. It is then centre-cropped and
  * scaled to 256×256 so the stored image — returned on every page — stays a few
  * tens of kilobytes rather than megabytes. Decoding through `<img>` + canvas
  * also re-encodes the pixels, dropping any metadata in the original file.
  */
 export async function prepareAvatar(file: File): Promise<{ ok: true; dataUrl: string } | { ok: false; error: string }> {
-  if (!['image/jpeg', 'image/png'].includes(file.type)) return { ok: false, error: 'Choose a JPG or PNG image.' }
-  if (file.size > AVATAR_INPUT_MAX_BYTES) return { ok: false, error: 'The image must be smaller than 2 MB.' }
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return { ok: false, error: 'Choose a JPG, PNG or WebP image.' }
+  if (file.size > AVATAR_INPUT_MAX_BYTES) return { ok: false, error: 'The image must be smaller than 10 MB.' }
 
   const source = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
