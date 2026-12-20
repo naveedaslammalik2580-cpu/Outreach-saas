@@ -535,7 +535,7 @@
 .final-cta p { color:#475569; font-size:18px; line-height:1.6; margin:0 auto 32px; max-width:640px; }
 .final-cta .final-cta-small { font-size:14px; margin:16px auto 0; }
 .site-footer { background:#111C3A; color:#CBD5E1; padding:56px 24px; }
-.site-footer-inner { max-width:1120px; margin:0 auto; display:grid; grid-template-columns:2fr 1fr 1fr; gap:40px; }
+.site-footer-inner { max-width:1120px; margin:0 auto; display:grid; grid-template-columns:2fr 1fr 1fr 1fr; gap:40px; }
 .site-footer-logo { color:#fff; font-size:20px; font-weight:800; text-decoration:none; }
 .site-footer-logo span { color:#A78BFA; }
 .site-footer p { line-height:1.65; max-width:440px; margin:16px 0 0; }
@@ -549,3 +549,16 @@
   .site-footer { padding:48px 16px; }
   .site-footer-inner { grid-template-columns:1fr; gap:32px; }
 }
+
+/* Contact / About / Refund */
+.contact-inner { text-align:left; }
+.contact-inner .pricing-sub { margin-left:0; }
+.contact-form { max-width:560px; display:grid; gap:16px; margin-top:32px; }
+.contact-form label { display:grid; gap:8px; font-weight:600; color:#111C3A; font-size:15px; }
+.contact-form input, .contact-form textarea { font:inherit; font-weight:400; padding:12px 14px; border:1px solid #CBD5E1; border-radius:8px; width:100%; box-sizing:border-box; }
+.contact-form input:focus-visible, .contact-form textarea:focus-visible { outline:2px solid #6D28D9; outline-offset:2px; }
+.contact-form button { justify-self:start; }
+.contact-error { color:#B91C1C; margin:0; }
+.contact-sent { color:#047857; font-weight:600; margin-top:32px; }
+.about-copy { max-width:720px; margin-top:32px; display:grid; gap:16px; color:#475569; line-height:1.7; font-size:16px; }
+.about-copy p, .about-copy ul { margin:0; }

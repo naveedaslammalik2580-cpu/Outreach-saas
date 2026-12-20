@@ -12,10 +12,16 @@ export function Footer() {
           <h2>Product</h2>
           <Link href="/pricing">Pricing</Link>
         </nav>
+        <nav aria-label="Company">
+          <h2>Company</h2>
+          <Link href="/about">About</Link>
+          <Link href="/contact">Contact</Link>
+        </nav>
         <nav aria-label="Legal">
           <h2>Legal</h2>
           <Link href="/terms">Terms</Link>
           <Link href="/privacy">Privacy</Link>
+          <Link href="/refund">Refund policy</Link>
         </nav>
       </div>
     </footer>

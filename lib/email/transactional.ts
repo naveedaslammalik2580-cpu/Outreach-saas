@@ -339,3 +339,33 @@ export async function sendInviteEmail({
     text,
   })
 }
+
+/** Contact-form message to the support address, reply-to the sender. */
+export async function sendContactEmail({
+  to,
+  replyTo,
+  name,
+  message,
+}: {
+  to: string
+  replyTo: string
+  name: string
+  message: string
+}): Promise<boolean> {
+  const safeName = escapeHtml(name)
+  const safeMessage = escapeHtml(message).replace(/\n/g, '<br />')
+  const html = emailWrapper(`
+    <h2 style="margin:0 0 8px;font-size:20px;color:#1a1a2e;">Contact form message</h2>
+    <p style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;">From: ${safeName}</p>
+    <p style="margin:0;font-size:15px;color:#444;line-height:1.6;">${safeMessage}</p>
+  `)
+  const text = `Contact form message from ${name}\n\n${message}`
+  return sendAndCount({
+    from: `Tetramagnet <${fromAddress()}>`,
+    to,
+    replyTo,
+    subject: `Contact form: ${name}`,
+    html,
+    text,
+  })
+}

@@ -54,6 +54,9 @@ const DB_LIMITER_CONFIGS: Record<string, DbLimiterConfig> = {
   // Invite sending is an email cannon in admin hands: cap it per admin so a
   // compromised admin session cannot flood arbitrary mailboxes.
   invite: { points: 20, durationSec: 3600, blockDurationSec: 3600 },
+  // Public contact form: an unauthenticated email cannon if uncapped.
+  contact: { points: 5, durationSec: 3600, blockDurationSec: 3600 },
+  'contact-email': { points: 5, durationSec: 3600, blockDurationSec: 3600 },
 }
 
 /**
@@ -155,6 +158,8 @@ export type LimiterName =
   | 'password-reset'
   | 'password-reset-email'
   | 'invite'
+  | 'contact'
+  | 'contact-email'
 
 export interface RateLimitResult {
   allowed: boolean

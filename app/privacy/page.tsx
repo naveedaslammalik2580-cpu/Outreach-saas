@@ -13,7 +13,7 @@ export default function PrivacyPage() {
         </div>
 
         <h1 className="text-3xl font-bold mb-2">Privacy Policy</h1>
-        <p className="text-sm text-muted mb-10">Last updated: December 2026</p>
+        <p className="text-sm text-muted mb-10">Effective date: 20 December 2026 · Last updated: December 2026</p>
 
         <div className="space-y-8 text-sm leading-relaxed text-ink">
 
@@ -84,7 +84,7 @@ export default function PrivacyPage() {
 
           <section>
             <h2 className="text-base font-bold text-ink mb-3">8. Contact Information</h2>
-            <p>For privacy-related enquiries, data access requests, or to report a concern, please contact us at: <span className="text-accent">privacy@outreach.app</span>. We aim to respond within 30 days.</p>
+            <p>For privacy-related enquiries, data access requests, or to report a concern, please contact us at: <span className="text-accent">[YOUR EMAIL — TO BE FILLED IN]</span>. We aim to respond within 30 days.</p>
           </section>
 
         </div>
