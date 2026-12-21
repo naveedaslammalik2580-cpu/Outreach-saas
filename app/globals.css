@@ -585,3 +585,8 @@
   .sl-ba-stage { min-height:0; }
   .sl-ba-after { width:calc(100% - 14px); }
 }
+
+/* Final CTA card */
+.final-cta-card { background:#fff; border:1px solid #E2E8F0; border-radius:20px; box-shadow:0 18px 44px rgba(17,28,58,.10); max-width:920px; padding:56px 32px; position:relative; overflow:hidden; box-sizing:border-box; }
+.final-cta-card::before { content:""; position:absolute; top:0; left:0; right:0; height:5px; background:#6D28D9; }
+@media (max-width:760px) { .final-cta-card { padding:40px 20px; } }
