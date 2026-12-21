@@ -130,7 +130,7 @@ export default function HomePage() {
             <div><h3>Track every reply</h3><p>Follow-ups stop on reply.</p></div>
           </div>
           <svg className="sl-zig-svg" viewBox="0 0 920 300" role="img" aria-label="Three steps: import leads, approve the sequence, track every reply">
-            <polyline points="20,190 160,270 300,110 460,270 620,110 760,270 900,110" fill="none" stroke="#111111" strokeWidth="36" strokeLinejoin="round" strokeLinecap="round" />
+            <polyline points="20,110 160,270 300,110 460,270 620,110 760,270 900,110" fill="none" stroke="#111111" strokeWidth="36" strokeLinejoin="round" strokeLinecap="round" />
             <circle cx="160" cy="238" r="40" fill="#ffffff" stroke="#C4B5FD" strokeWidth="2" />
             <text x="160" y="250" textAnchor="middle" fontSize="30" fill="#6D28D9">⇪</text>
             <circle cx="460" cy="238" r="40" fill="#ffffff" stroke="#C4B5FD" strokeWidth="2" />
