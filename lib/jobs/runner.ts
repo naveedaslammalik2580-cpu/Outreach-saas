@@ -12,7 +12,7 @@ import { captureServerError, captureServerMessage } from '@/lib/observability/ca
  *
  * Replaces the previous in-memory `inFlight` Set which only prevented
  * concurrent runs on the *same* process. With multiple Azure App Service
- * instances each process had its own Set, causing duplicate campaign sends.
+ * instances each process had its own Set, causing duplicate sends.
  *
  * The DB-backed lock (JobLock table) ensures exactly one instance runs each
  * named job at a time across the entire fleet. The lock TTL is 2 minutes by

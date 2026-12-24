@@ -24,7 +24,7 @@ export async function POST(
     if (!senderAccountId) {
       return serviceError({ status: 400, error: 'senderAccountId is required.' })
     }
-    const result = await changeSender(batch, senderAccountId)
+    const result = await changeSender(batch, senderAccountId, actor.userId)
     if (!result.ok) return serviceError(result)
     return successResponse(await serializeBatch(result.value))
   })(request)

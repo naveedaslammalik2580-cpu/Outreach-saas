@@ -43,7 +43,7 @@ export default function PrivacyPage() {
             <ul className="list-disc pl-5 space-y-1">
               <li>Provide and operate the Service, including sending emails on your behalf.</li>
               <li>Authenticate your identity and maintain your session.</li>
-              <li>Display analytics and metrics about your outreach campaigns.</li>
+              <li>Display analytics and metrics about your outreach batches.</li>
               <li>Detect and prevent abuse, fraud, and unauthorized access.</li>
               <li>Improve and develop new features of the Service.</li>
               <li>Comply with legal obligations.</li>

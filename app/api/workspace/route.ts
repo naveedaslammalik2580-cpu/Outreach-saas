@@ -13,8 +13,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     try {
       const resolved = await resolveActor(ctx)
       if ('error' in resolved) return resolved.error
-      const workspace = await getWorkspaceWithUsers(resolved.actor.workspaceId)
-      if (!workspace) return notFoundResponse('Workspace')
+      const record = await getWorkspaceWithUsers(resolved.actor.workspaceId)
+      if (!record) return notFoundResponse('Workspace')
+      const { emailProvider: _legacy, ...workspace } = record
       if (resolved.actor.isAdmin) return successResponse(workspace)
       // Members get the workspace itself, not the full member list with
       // everyone's email and role. Admins use this (and the members route).
@@ -39,7 +40,7 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
         return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid input')
       }
 
-      const workspace = await prisma.workspace.update({
+      const { emailProvider: _legacy, ...workspace } = await prisma.workspace.update({
         where: { id: resolved.actor.workspaceId },
         data: parsed.data,
       })

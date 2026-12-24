@@ -77,7 +77,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
             counts: {
               members: b._count.memberships,
               leads: b._count.leads,
-              campaigns: b._count.campaigns,
+              batches: b._count.batches,
               senderAccounts: b._count.senderAccounts,
             },
           })),

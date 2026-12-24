@@ -29,9 +29,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         sentById = undefined
       }
       const leadId = searchParams.get('leadId') ?? undefined
-      // Filtered here rather than in the browser: the campaign page used to take
-      // the newest emails across the workspace and discard the rest, so a
-      // campaign whose mail was not among them showed an empty history.
+      // Historical campaign logs remain filterable.
       const campaignId = searchParams.get('campaignId') ?? undefined
       const brandCtx = await resolveBrandContext(resolved.actor, request.url)
       const logs = await getAllEmailLogs(
@@ -63,7 +61,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
  */
 export async function POST(): Promise<NextResponse> {
   return errorResponse(
-    'Direct email-log creation is no longer supported. Send through a campaign, sequence or mailbox, or record an external reply instead.',
+    'Direct email-log creation is no longer supported. Send from a deal or an approved batch, or record an external reply.',
     410,
   )
 }

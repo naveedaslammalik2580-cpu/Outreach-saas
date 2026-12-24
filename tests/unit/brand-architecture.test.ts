@@ -174,13 +174,12 @@ test('brandId=all lists senders from every accessible brand', async () => {
   for (const file of [
     'components/sender-accounts/SenderAccountsPanel.tsx',
     'components/templates/TemplatesPanel.tsx',
-    'components/campaigns/CampaignsPanel.tsx',
     'components/batches/BatchesPanel.tsx',
     'app/leads/page.tsx',
   ]) {
     // __dirname is .test-build/tests/unit at runtime, so the repo root is
     // three levels up, not two (two lands inside .test-build).
     const source = fs.readFileSync(path.resolve(__dirname, '../../..', file), 'utf8')
-    assert.match(source, /ready \? \['(sender-accounts|templates|campaigns|batches|leads)', selectedId/, file)
+    assert.match(source, /ready \? \['(sender-accounts|templates|batches|leads)', selectedId/, file)
   }
 })

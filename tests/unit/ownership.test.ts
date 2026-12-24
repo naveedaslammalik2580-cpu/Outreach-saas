@@ -166,13 +166,6 @@ async function seedOwnershipFixture(h: Harness) {
     },
   })
 
-  // Campaigns, templates, batches, followups, notifications for scoping tests
-  await h.prisma.campaign.create({
-    data: { id: 'cmp-owner', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'owner1', name: 'Owner Cmp', subject: 'S', body: 'B' },
-  })
-  await h.prisma.campaign.create({
-    data: { id: 'cmp-admin', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'admin1', name: 'Admin Cmp', subject: 'S', body: 'B' },
-  })
   await h.prisma.emailTemplate.create({
     data: { id: 'tpl-owner', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'owner1', name: 'Owner Tpl', subject: 'S', body: 'B' },
   })
@@ -465,9 +458,19 @@ test('a member cannot reassign a lead at all', async () => {
 
 // ── collection scoping across every resource ────────────────────────────────
 
+test('batch picker returns only names and IDs in the member scope', async () => {
+  const h = createHarness()
+  await seedOwnershipFixture(h)
+  setActor('owner1')
+  const route = h.load<typeof import('@/app/api/batches/route')>('app/api/batches/route.js')
+  const url = '/api/batches?view=options'
+  const res = await callJson(route.GET, 'GET', url)
+  assert.deepEqual(res.payload.data.items, [{ id: 'bat-owner', name: 'Owner Bat' }])
+  assert.equal((await callJson(route.GET, 'GET', url + '&userId=admin1')).status, 403)
+})
+
 const MEMBER_SCOPED: Array<{ module: string; path: string; owner: (row: any) => string }> = [
   { module: 'app/api/leads/route.js', path: '/api/leads?limit=500', owner: (r) => r.ownerId },
-  { module: 'app/api/campaigns/route.js', path: '/api/campaigns?limit=100', owner: (r) => r.ownerId },
   { module: 'app/api/templates/route.js', path: '/api/templates?limit=100', owner: (r) => r.ownerId },
   { module: 'app/api/batches/route.js', path: '/api/batches?limit=100', owner: (r) => r.ownerId },
 ]

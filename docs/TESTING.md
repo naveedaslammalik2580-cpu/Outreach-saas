@@ -19,7 +19,7 @@ from GitHub), and there is no CI — every gate below is run by hand.
 | Database tests | 9 files (`tests/db/`) | Behaviour against a real database when run | Concurrency under load |
 | Production compile | See below | Every route builds | Runtime correctness |
 | Database integration | ✅ in local use | App reads/writes the real schema (35 models, 18 enums, 15 migrations) | Production-scale behaviour |
-| Provider / email | ✅ Gmail proven locally 2026-12-16 | A connected sender's mail arrives via their own Gmail | Brevo/Resend deliverability, inbound replies |
+| Provider / email | ✅ Gmail proven locally 2026-12-16 | A connected sender's mail arrives via their own Gmail | Resend deliverability, inbound replies |
 | Browser | Manual local checks | Screens work in a real browser locally | Automated regression coverage |
 | Concurrency | ❌ not proven | — | — |
 | Deployment | ❌ not deployed | — | — |
@@ -47,7 +47,7 @@ longer exists.
 
 `tests/unit/` (62 files), run by `node:test`. Covers brand access and owner
 privacy, tenant isolation, lead uniqueness, import validation and rollback
-(`.xlsx` and `.csv`), campaign and batch approval, dispatch and quota logic,
+(`.xlsx` and `.csv`), batch approval, dispatch and quota logic,
 session revocation, reply attribution, retention rules, xlsx parsing, Gmail
 mailbox routing, open/click tracking tokens, and the database-role startup
 checks. Do not quote a passing count you have not just run — counts in old

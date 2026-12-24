@@ -16,7 +16,7 @@ import { prisma } from '@/lib/db/client'
 import { MAX_SEQUENCE_STEPS, dueAfter, sequenceSnapshot } from '@/lib/workflow/sequence'
 import { sequenceIdempotencyKey } from './dispatch'
 import { notifyUser, notifyOwnerAndAdmins } from './notifications'
-import { checkSenderEligibility } from './senderPolicy'
+import { checkSenderEligibility, resolveDefaultSender } from './senderPolicy'
 import { principalBrandAccessWithin } from './brandAccess'
 import { stripC0Controls } from '@/lib/security/sanitiser'
 import { captureServerError } from '@/lib/observability/capture'
@@ -79,6 +79,8 @@ function currentSnapshot(batch: {
  * quietly change messages that are already queued.
  */
 export function batchNeedsReapproval(batch: {
+  ownerId?: string
+  approvedById?: string | null
   approvedSnapshot: string | null
   steps: Array<{ stepNumber: number; delayDays: number; subject: string; body: string }>
   senderAccountId: string | null
@@ -86,6 +88,7 @@ export function batchNeedsReapproval(batch: {
   brandId?: string | null
 }): boolean {
   if (!batch.approvedSnapshot) return false
+  if (batch.ownerId && batch.approvedById !== batch.ownerId) return true
   return currentSnapshot(batch) !== batch.approvedSnapshot
 }
 
@@ -147,20 +150,7 @@ export async function createBatch(input: {
     return fail(400, `Every selected lead must belong to ${brand.name} and to the target user.`)
   }
 
-  // The owner's default sender is only usable if it belongs to this brand. A
-  // sender speaks for one business identity; carrying one over from another
-  // brand would send the wrong company's name.
-  const defaultSender = await prisma.user.findUnique({
-    where: { id: input.ownerId },
-    select: { defaultSenderAccountId: true },
-  })
-  const senderId = defaultSender?.defaultSenderAccountId ?? null
-  const brandSender = senderId
-    ? await prisma.senderAccount.findFirst({
-        where: { id: senderId, brandId: input.brandId },
-        select: { id: true },
-      })
-    : null
+  const senderId = await resolveDefaultSender(input.ownerId, input.workspaceId, input.brandId)
 
   const batch = await prisma.outreachBatch.create({
     data: {
@@ -170,8 +160,8 @@ export async function createBatch(input: {
       brandId: input.brandId,
       ownerId: input.ownerId,
       createdById: input.createdById,
-      senderAccountId: brandSender?.id ?? null,
-      senderBrandId: brandSender ? input.brandId : null,
+      senderAccountId: senderId,
+      senderBrandId: senderId ? input.brandId : null,
       // Every batch starts as a single initial email; follow-ups are added in review.
       steps: { create: [{ stepNumber: 1, delayDays: 0, subject: '', body: '' }] },
       recipients: {
@@ -412,7 +402,7 @@ export async function approvalBlocker(
 
   const senderId = batch.senderAccountId ?? batch.owner.defaultSenderAccountId
   if (!senderId) {
-    return 'No default sender account is assigned to this user. An admin must assign one in Settings before this batch can be approved.'
+    return 'Choose your connected Gmail sender before approving this batch.'
   }
 
   const workspace = await memo(`tz:${batch.workspaceId}`, () => prisma.workspace.findUnique({
@@ -444,6 +434,7 @@ export async function approveBatch(
   batch: BatchWithRelations,
   approvedById: string,
 ): Promise<ServiceResult<BatchWithRelations>> {
+  if (approvedById !== batch.ownerId) return fail(403, 'Only the Gmail owner can approve this batch.')
   const unchanged =
     (batch.state === BatchState.APPROVED || batch.state === BatchState.SCHEDULED) &&
     !batchNeedsReapproval(batch)
@@ -620,6 +611,7 @@ export async function cancelBatch(batch: BatchWithRelations): Promise<ServiceRes
 export async function changeSender(
   batch: BatchWithRelations,
   senderAccountId: string,
+  actingUserId?: string,
 ): Promise<ServiceResult<BatchWithRelations>> {
   const workspace = await prisma.workspace.findUnique({
     where: { id: batch.workspaceId },
@@ -627,6 +619,7 @@ export async function changeSender(
   })
   const check = await checkSenderEligibility({
     senderAccountId,
+    actingUserId,
     ownerId: batch.ownerId,
     workspaceId: batch.workspaceId,
     brandId: batch.brandId,

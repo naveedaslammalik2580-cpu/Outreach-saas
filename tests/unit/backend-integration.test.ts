@@ -269,12 +269,12 @@ test('the legacy sender adapter refuses a sender from outside the lead’s brand
   assert.equal(h.provider.calls.length, 0, 'nothing reached the provider')
 })
 
-test('the legacy adapter attributes outreach to the lead owner, not the caller', async () => {
+test('the legacy adapter refuses an admin using a member mailbox', async () => {
   const h = createHarness()
   await seedBasics(h.prisma)
   const sender = h.load<typeof import('@/lib/email/sender')>('lib/email/sender.js')
 
-  await sender.sendEmail({
+  const result = await sender.sendEmail({
     to: 'lea.dee@example.com',
     senderAccountId: 'snd1',
     subject: 'Hi',
@@ -285,10 +285,9 @@ test('the legacy adapter attributes outreach to the lead owner, not the caller',
     idempotencyKey: 'legacy-attrib',
   })
 
-  const log = h.prisma.emailLog.rows[0]!
-  assert.equal(log['ownerId'], 'owner1')
-  assert.equal(log['sentById'], 'owner1')
-  assert.equal(log['actingUserId'], 'admin1')
+  assert.equal(result.success, false)
+  assert.equal(h.provider.calls.length, 0)
+  assert.equal(h.prisma.emailLog.rows.length, 0)
 })
 
 test('the legacy adapter consumes the same daily allowance', async () => {
@@ -340,49 +339,21 @@ test('the legacy adapter honours suppression', async () => {
   assert.equal(h.provider.calls.length, 0)
 })
 
-test('an unapproved campaign is blocked rather than sent', async () => {
+test('legacy campaign sources and stale campaign IDs cannot dispatch or reserve capacity', async () => {
   const h = createHarness()
-  const approval = h.load<typeof import('@/lib/server/campaignApproval')>(
-    'lib/server/campaignApproval.js',
-  )
-
-  const state = approval.evaluateCampaignApproval({
-    subject: 'Hello',
-    body: 'Body',
-    senderAccountId: 'snd1',
-    approvedAt: null,
-    approvedSnapshot: null,
-  })
-  assert.equal(state.approved, false)
-  assert.match(state.blockedReason ?? '', /not been approved/i)
+  await seedBasics(h.prisma)
+  const { dispatchOutreach } = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
+  for (const marker of [{ source: 'CAMPAIGN' }, { source: 'MANUAL', campaignId: 'old' }] as const) {
+    const result = await dispatchOutreach({
+      workspaceId: 'ws1', brandId: 'brand1', ownerId: 'owner1', leadId: 'lead1',
+      senderAccountId: 'snd1', subject: 'Test', body: 'Body', idempotencyKey: 'retired', ...marker,
+    })
+    assert.equal(result.reason, 'CAMPAIGN_RETIRED')
+  }
+  assert.equal(h.prisma.senderAccountDayUsage.rows.length, 0)
+  assert.equal(h.prisma.emailLog.rows.length, 0)
+  assert.equal(h.provider.calls.length, 0)
 })
-
-test('editing an approved campaign requires a fresh approval', async () => {
-  const h = createHarness()
-  const approval = h.load<typeof import('@/lib/server/campaignApproval')>(
-    'lib/server/campaignApproval.js',
-  )
-
-  const original = { subject: 'Hello', body: 'Body', senderAccountId: 'snd1' }
-  const snapshot = approval.campaignSnapshot(original)
-
-  assert.equal(
-    approval.evaluateCampaignApproval({ ...original, approvedAt: new Date(), approvedSnapshot: snapshot })
-      .approved,
-    true,
-  )
-
-  const edited = approval.evaluateCampaignApproval({
-    ...original,
-    body: 'Rewritten body',
-    approvedAt: new Date(),
-    approvedSnapshot: snapshot,
-  })
-  assert.equal(edited.approved, false)
-  assert.equal(edited.needsReapproval, true)
-})
-
-// ── uncertain outcomes ──────────────────────────────────────────────────────
 
 test('an uncertain send is never retried by the classifier', async () => {
   const h = createHarness()

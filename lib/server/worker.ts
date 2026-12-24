@@ -491,8 +491,12 @@ async function processClaimedItem(
 
   const finish = (state: WorkItemState, error?: string) =>
     transition({ state, lastError: error ?? null, claimedBy: null, leaseExpiresAt: null })
+  if (item.source === 'CAMPAIGN') {
+    if (await finish(WorkItemState.CANCELLED, 'CAMPAIGN_RETIRED')) result.skipped += 1
+    return
+  }
 
-  // ── re-check the batch's approval, state and content version ───────────
+  // Re-check batch approval, state and content version.
   if (item.batchId) {
     const batch = await loadBatch(item.batchId, item.workspaceId)
     if (!batch) {
@@ -584,6 +588,14 @@ async function processClaimedItem(
   })
 
   if (!senderCheck.ok) {
+    if (senderCheck.reason === 'GMAIL_DISCONNECTED') {
+      // Keep the approved step pending until the owner reconnects.
+      if (await transition({
+        state: WorkItemState.PENDING, claimedBy: null, leaseExpiresAt: null,
+        lastError: senderCheck.reason, runAfter: new Date(Date.now() + 15 * 60_000),
+      })) result.skipped += 1
+      return
+    }
     if (senderCheck.reason === 'SENDER_THRESHOLD_REACHED') {
       // Not a failure: the batch pauses and the item waits for capacity.
       const deferred = await transition({

@@ -8,12 +8,14 @@
  * sender on the batch's brand, or wait for the daily reset.
  */
 import { useCallback, useState } from 'react'
+import { useAuth } from '@/lib/context/auth-context'
 import useSWR from 'swr'
 import toast from 'react-hot-toast'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { senderLabel } from '@/lib/names/senderName'
 import {
+  approveBatch,
   cancelBatch,
   changeBatchSender,
   pauseBatch,
@@ -45,6 +47,8 @@ export function BatchControls({
   batch: BatchView
   onUpdated: () => void
 }) {
+  const { user } = useAuth()
+  const isOwner = user?.id === batch.ownerId
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [confirmSend, setConfirmSend] = useState(false)
@@ -53,8 +57,8 @@ export function BatchControls({
 
   const needsSenderChange = batch.state === 'PAUSED_SENDER_CHANGE_REQUIRED'
 
-  const { data: sendersRes } = useSWR(`controls-senders-${batch.ownerId}`, () =>
-    getMemberSenders(batch.ownerId),
+  const { data: sendersRes } = useSWR(`controls-senders-${batch.ownerId}-${batch.brandId}`, () =>
+    getMemberSenders(batch.ownerId, batch.brandId),
   )
   // `readItems` rather than `?? []`: the payload is an envelope, and a shape
   // this build does not understand must render as empty, never throw.
@@ -103,6 +107,17 @@ export function BatchControls({
         </p>
       </div>
 
+      {!terminal && !isOwner && <p className="text-sm text-muted">Only {batch.ownerName} can approve or send from their Gmail mailbox.</p>}
+      {!terminal && isOwner && batch.needsReapproval && (
+        <div className="space-y-2">
+          <p className="text-sm text-muted">Review the sender and sequence before approving the remaining emails.</p>
+          {batch.approvalBlocker && <p className="text-sm text-danger">{batch.approvalBlocker}</p>}
+          <Button disabled={!!batch.approvalBlocker} loading={busy === 'approve'}
+            onClick={() => void run('approve', () => approveBatch(batch.id), 'Batch approved and scheduled')}>
+            Approve and schedule remaining emails
+          </Button>
+        </div>
+      )}
       {/* Daily sender usage */}
       {batch.senderAccountId && (
         <div className="rounded-lg border border-border p-3">
@@ -146,7 +161,7 @@ export function BatchControls({
       )}
 
       {/* Manual sender change */}
-      {needsSenderChange && (
+      {isOwner && needsSenderChange && (
         <div
           className="rounded-lg p-3 space-y-2"
           style={{
@@ -166,7 +181,7 @@ export function BatchControls({
           {available.length === 0 ? (
             <p className="text-xs text-muted">
               You have no other active sender available. Wait for the daily reset,
-              or ask an admin to assign another sender.
+              or connect another Gmail mailbox for this brand.
             </p>
           ) : (
             <div className="flex flex-col sm:flex-row gap-2">
@@ -188,7 +203,7 @@ export function BatchControls({
                   void run(
                     'sender',
                     () => changeBatchSender(batch.id, newSenderId),
-                    'Sender changed — batch resumed',
+                    'Sender updated. Check the batch status before sending.',
                   )
                 }
                 loading={busy === 'sender'}
@@ -213,7 +228,7 @@ export function BatchControls({
           </Button>
         )}
 
-        {(batch.state === 'PAUSED_BY_USER' || needsSenderChange) && (
+        {isOwner && !batch.needsReapproval && (batch.state === 'PAUSED_BY_USER' || needsSenderChange) && (
           <Button
             variant="secondary"
             onClick={() => void run('resume', () => resumeBatch(batch.id), 'Batch resumed')}
@@ -223,7 +238,7 @@ export function BatchControls({
           </Button>
         )}
 
-        {(batch.state === 'SCHEDULED' || batch.state === 'SENDING') && dueCount > 0 && (
+        {isOwner && !batch.needsReapproval && (batch.state === 'SCHEDULED' || batch.state === 'SENDING') && dueCount > 0 && (
           <Button onClick={() => setConfirmSend(true)} loading={busy === 'send'}>
             Send due follow-ups ({dueCount})
           </Button>

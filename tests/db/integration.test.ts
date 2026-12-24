@@ -15,7 +15,6 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import type { PrismaClient } from '@prisma/client'
 
-import { campaignSnapshot, evaluateCampaignApproval } from '@/lib/server/campaignApproval'
 import {
   reserveDispatchCapacity,
   commitDispatchCapacity,
@@ -37,7 +36,7 @@ let south: Tenant
  * Any network call to a provider is a test failure, not a warning.
  *
  * Installed for the life of the suite. If a code path under test ever tries to
- * reach Brevo, Resend or anything else, the attempt throws here rather than
+ * reach Gmail, Resend or anything else, the attempt throws here rather than
  * leaving the suite quietly dependent on delivery being disabled.
  */
 const providerGuard: string[] = []
@@ -338,73 +337,6 @@ test('a member and their brand memberships are created atomically', async () => 
   assert.equal(survived, null, 'a partially created member survived a failed transaction')
   const memberships = await owner.brandMembership.count({ where: { userId } })
   assert.equal(memberships, 0, 'orphan memberships survived')
-})
-
-// ── Campaign approval fingerprints ──────────────────────────────────────────
-
-test('approval fingerprint is stable for identical content and changes on a material edit', () => {
-  const base = {
-    subject: 'Hello',
-    body: 'Body text',
-    senderAccountId: 'sender-1',
-    templateId: 'tpl-1',
-    brandId: 'brand-1',
-    dailyLimit: 50,
-    followUpDays: 3,
-    fromEmail: 'sender@example.invalid',
-  }
-
-  const first = campaignSnapshot(base)
-  const same = campaignSnapshot({ ...base })
-  assert.equal(first, same, 'identical content produced a different fingerprint')
-
-  const editedSubject = campaignSnapshot({ ...base, subject: 'Hello there' })
-  assert.notEqual(first, editedSubject, 'a subject edit did not change the fingerprint')
-
-  const editedBrand = campaignSnapshot({ ...base, brandId: 'brand-2' })
-  assert.notEqual(first, editedBrand, 'a brand change did not change the fingerprint')
-
-  const editedSender = campaignSnapshot({ ...base, senderAccountId: 'sender-2' })
-  assert.notEqual(first, editedSender, 'a sender change did not change the fingerprint')
-})
-
-test('a material edit invalidates an existing approval', () => {
-  const approved = {
-    subject: 'Hello',
-    body: 'Body',
-    senderAccountId: 's1',
-    templateId: 't1',
-    brandId: 'b1',
-  }
-  const snapshot = campaignSnapshot(approved)
-
-  const stillValid = evaluateCampaignApproval({
-    ...approved,
-    approvedAt: new Date(),
-    approvedSnapshot: snapshot,
-  })
-  assert.equal(stillValid.approved, true, 'an untouched approval was treated as stale')
-
-  const afterEdit = evaluateCampaignApproval({
-    ...approved,
-    subject: 'Hello there',
-    approvedAt: new Date(),
-    approvedSnapshot: snapshot,
-  })
-  assert.equal(afterEdit.approved, false, 'an edited campaign kept its approval')
-})
-
-test('an unapproved campaign is never dispatchable', () => {
-  const unapproved = evaluateCampaignApproval({
-    subject: 'S',
-    body: 'B',
-    senderAccountId: 's1',
-    templateId: 't1',
-    brandId: 'b1',
-    approvedAt: null,
-    approvedSnapshot: null,
-  })
-  assert.equal(unapproved.approved, false)
 })
 
 // ── Sender quota and the uncertain-send reservation ──────────────────

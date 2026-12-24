@@ -10,12 +10,8 @@
  * payload found nothing, which made every genuine reply look like it had no
  * threading headers at all.
  *
- * ── Why not the SDK client in providers/resend.ts ───────────────────────────
- *
- * `getResend()` asserts `EMAIL_DELIVERY_ENABLED`, because that client exists to
- * send. Reading a message someone already sent us delivers nothing, and gating
- * it on the send switch would silently drop every reply whenever outbound mail
- * is paused. This module performs a single read and nothing else.
+ * Inbound reads are independent of the outbound delivery switches so replies
+ * continue to stop outreach even while sending is paused.
  *
  * ── Which key ───────────────────────────────────────────────────────────────
  *

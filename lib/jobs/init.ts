@@ -1,7 +1,7 @@
 /**
  * Background jobs are no longer started in-process.
  *
- * Vercel serverless has no persistent process for node-cron to live in, so
+ * Serverless deployments cannot rely on persistent timers, so
  * every job is triggered externally by Supabase pg_cron calling
  * POST /api/cron/run with the job name (see lib/jobs/registry.ts and
  * JOB_SCHEDULE in lib/jobs/schedule.ts). This stays as a log-only no-op so

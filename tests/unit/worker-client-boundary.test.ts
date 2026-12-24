@@ -178,10 +178,10 @@ test('a nested application context overrides worker identity locally', async () 
 })
 
 test('the context reason is a label, never a credential', async () => {
-  const reason = await runAsWorker('job:send-campaigns', async () =>
+  const reason = await runAsWorker('job:sequence-worker', async () =>
     currentDatabaseContextReason(),
   )
-  assert.equal(reason, 'job:send-campaigns')
+  assert.equal(reason, 'job:sequence-worker')
 })
 
 // ── 3. Import boundary ──────────────────────────────────────────────────────

@@ -29,26 +29,13 @@ export async function POST(
       const access = await requireBrandAccess(resolved.actor, account.brandId)
       if (!access.ok) return access.error
 
-      const brevoConfigured = Boolean(process.env.BREVO_API_KEY)
-      const resendConfigured = Boolean(process.env.RESEND_API_KEY)
-
-      if (!brevoConfigured && !resendConfigured) {
-        return successResponse({
-          ok: false,
-          message: 'No email API keys configured. Set BREVO_API_KEY and/or RESEND_API_KEY.',
-        })
-      }
-
-      const providers: string[] = []
-      if (brevoConfigured) providers.push('Brevo')
-      if (resendConfigured) providers.push('Resend')
-
+      const connected = account.mailboxConnection?.status === 'CONNECTED'
       return successResponse({
-        ok: true,
-        message: `${providers.join(' + ')} configured. ${!brevoConfigured ? 'Brevo missing — only Resend available.' : !resendConfigured ? 'Resend missing — no fallback.' : 'Failover enabled.'}`,
+        ok: connected,
+        message: connected ? 'Gmail connected.' : 'The sender must connect or reconnect Gmail before sending.',
       })
     } catch {
-      return errorResponse('Failed to check API configuration', 500)
+      return errorResponse('Failed to check Gmail connection', 500)
     }
   })(request)
 }

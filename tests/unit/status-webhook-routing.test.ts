@@ -1,14 +1,7 @@
 /**
  * The status webhook's provider contract, and its separation from inbound mail.
  *
- * `/api/webhooks/email` identifies the provider from an explicit `?provider=`
- * query parameter and nothing else. That is a deliberate design — the two
- * providers authenticate differently (Resend signs with Svix over the raw body,
- * Brevo presents a shared secret) and picking the wrong verifier is a security
- * decision, not a convenience. `searchParams.get` returns `null` when the
- * parameter is absent, which is exactly the `Unknown provider: null` seen in
- * production: the webhook had been registered without the parameter, so every
- * status event was refused with 400 before any signature was checked.
+ * The explicit provider parameter identifies the signed Resend status route.
  *
  * These tests pin the contract so the parameter cannot quietly become optional,
  * and pin the boundary between the two routes: `email.received` belongs to
@@ -25,12 +18,10 @@ import { createHarness, type Harness } from './helpers/service-harness'
 type StatusRoute = typeof import('../../app/api/webhooks/email/route')
 
 const RESEND_SECRET_B64 = Buffer.from('status-signing-key-not-a-secret').toString('base64')
-const BREVO_SECRET = 'brevo-shared-secret-not-real'
 
 function prodMode() {
   ;(process.env as Record<string, string>).NODE_ENV = 'production'
   process.env.RESEND_WEBHOOK_SECRET = RESEND_SECRET_B64
-  process.env.BREVO_WEBHOOK_SECRET = BREVO_SECRET
 }
 
 /** A Svix-signed request, as Resend sends status events. */
@@ -51,15 +42,6 @@ function resendReq(query: string, body: unknown, secretB64 = RESEND_SECRET_B64):
       'svix-timestamp': ts,
       'svix-signature': `v1,${sig}`,
     },
-  })
-}
-
-/** Brevo presents the shared secret in a header. */
-function brevoReq(query: string, body: unknown, secret = BREVO_SECRET): NextRequest {
-  return new NextRequest('http://localhost/api/webhooks/email' + query, {
-    method: 'POST',
-    body: JSON.stringify(body),
-    headers: { 'content-type': 'application/json', 'X-Brevo-Webhook-Secret': secret },
   })
 }
 
@@ -152,34 +134,11 @@ test('Resend delivered/clicked events are acted on, not skipped (finding #46)', 
   assert.equal(clicked.body.skipped, undefined)
 })
 
-// ── Brevo ───────────────────────────────────────────────────────────────────
-
-test('a Brevo event with the shared secret is accepted with ?provider=brevo', async () => {
+test('the retired webhook cannot change delivery state', async () => {
   const h = setup()
-  const res = await call(h, brevoReq('?provider=brevo', { event: 'hard_bounce', email: 'lead@example.invalid' }))
-  assert.equal(res.status, 200)
-})
-
-test('a Brevo event with a wrong or absent secret is rejected with 401', async () => {
-  const h = setup()
-  assert.equal((await call(h, brevoReq('?provider=brevo', { event: 'hard_bounce', email: 'x@example.invalid' }, 'wrong'))).status, 401)
-
-  const noSecret = new NextRequest('http://localhost/api/webhooks/email?provider=brevo', {
-    method: 'POST',
-    body: JSON.stringify({ event: 'hard_bounce', email: 'x@example.invalid' }),
-    headers: { 'content-type': 'application/json' },
-  })
-  assert.equal((await call(h, noSecret)).status, 401)
-})
-
-test('Brevo events we do not act on are acknowledged, not errored', async () => {
-  const h = setup()
-  // 'delivered' and 'click' are acted on since finding #46, so they are not
-  // in this list; they are covered by the Resend delivered/clicked test above.
-  for (const event of ['request', 'unsubscribed', 'deferred']) {
-    const res = await call(h, brevoReq('?provider=brevo', { event, email: 'x@example.invalid' }))
-    assert.equal(res.status, 200, `${event} should be acknowledged`)
-  }
+  const res = await call(h, resendReq('?provider=brevo', { type: 'email.bounced', data: { to: ['x@example.invalid'] } }))
+  assert.equal(res.status, 400)
+  assert.equal(h.prisma.emailSuppression.rows.length, 0)
 })
 
 // ── the boundary between the two routes ─────────────────────────────────────

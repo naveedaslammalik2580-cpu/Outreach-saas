@@ -92,7 +92,7 @@ test('every outreach email carries a pixel for its own Message-ID', async () => 
   assert.doesNotMatch(String(log['body'] ?? ''), /track\/open/, 'the stored body stays free of the pixel')
 })
 
-test('campaign, follow-up and retry sends get the pixel through the shared sender', async () => {
+test('standalone retries get the pixel through the shared sender', async () => {
   const h = createHarness()
   await seedBasics(h.prisma)
   const sender = h.load<typeof import('@/lib/email/sender')>('lib/email/sender.js')
@@ -107,7 +107,7 @@ test('campaign, follow-up and retry sends get the pixel through the shared sende
   assert.equal(verifyOpenTrackingToken(token ?? ''), log['rfcMessageId'])
 })
 
-// Every outreach path — manual, campaign (lib/email/dispatcher.ts), follow-up
+// Every active outreach path, including follow-ups
 // retry (lib/retry/engine.ts), worker and the lead
 // send route — reaches the provider only through `dispatchOutreach`, which adds
 // the pixel. These guards fail if a new path calls a provider directly.
@@ -131,15 +131,15 @@ test('only the dispatch service hands outreach to a provider', () => {
     /import\s*\{[^}]*\bsendEmail\b[^}]*\}\s*from\s*['"](@\/lib\/email|\.)\/sendEmail['"]/.test(read(f)))
   assert.deepEqual(importsProviderSend, ['lib/server/dispatch.ts'])
 
-  const callsProviderDirectly = files.filter((f) => /sendViaResend|sendViaBrevo|\.emails\.send\(|api\.brevo\.com/.test(read(f)))
+  const callsProviderDirectly = files.filter((f) => /sendViaGmail|\.emails\.send\(/.test(read(f)))
   assert.deepEqual(callsProviderDirectly.sort(), [
-    'lib/email/providers/brevo.ts',
-    'lib/email/providers/resend.ts',
+    'app/api/mailbox/gmail/test/route.ts',
+    'lib/email/providers/gmail.ts',
     'lib/email/sendEmail.ts',
     'lib/email/transactional.ts',
   ])
 
-  for (const f of ['lib/email/dispatcher.ts', 'lib/retry/engine.ts']) {
+  for (const f of ['lib/retry/engine.ts']) {
     assert.match(read(f), /from ['"](\.|@\/lib\/email)\/sender['"]/, `${f} must send through lib/email/sender`)
   }
   assert.match(read('lib/email/sender.ts'), /dispatchOutreach\(/)

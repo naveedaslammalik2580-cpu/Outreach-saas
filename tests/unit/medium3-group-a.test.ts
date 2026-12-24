@@ -50,24 +50,6 @@ test('#37 reply stop cancels CLAIMED work and campaign enrolments; any repliedAt
   assert.match(batches, /WorkItemState\.PENDING, WorkItemState\.CLAIMED/)
   assert.match(batches, /campaignLead\.updateMany/)
   assert.match(read('lib/server/worker.ts'), /if \(replied\?\.repliedAt\)/)
-  assert.match(read('lib/email/dispatcher.ts'), /lead\.repliedAt/)
-})
-
-test('#38 campaign snapshot v2 binds recipients/sender/provider; add/remove transactional', () => {
-  const approval = read('lib/server/campaignApproval.ts')
-  assert.match(approval, /'v2'/)
-  assert.match(approval, /recipientLeadIds/)
-  assert.match(approval, /senderIdentity/)
-  const campaigns = read('lib/db/campaigns.ts')
-  assert.equal((campaigns.match(/prisma\.\$transaction/g) ?? []).length >= 3, true)
-  assert.match(campaigns, /MATERIAL_CAMPAIGN_FIELDS/)
-})
-
-test('#39 counters recomputed absolute, conditional transitions, followUpDays forced off', () => {
-  const dispatcher = read('lib/email/dispatcher.ts')
-  assert.doesNotMatch(dispatcher, /increment: result\.sent/)
-  assert.match(dispatcher, /emailLog\.count/)
-  assert.match(read('lib/db/campaigns.ts'), /followUpDays: 0/)
 })
 
 test('#40 job lock renewal failure is surfaced', () => {
@@ -83,5 +65,4 @@ test('#41 warmup never demotes on dailySent 0; promotion age-gated', () => {
 test('#41 daily reset aligned to workspace timezone', () => {
   assert.match(read('lib/jobs/reset-daily-limits.ts'), /isLocalMidnightHour/)
   assert.match(read('lib/jobs/schedule.ts'), /reset-daily-limits', schedule: '5 \* \* \* \*'/)
-  assert.doesNotMatch(read('components/campaigns/CampaignsPanel.tsx'), /Follow-up Days/)
 })

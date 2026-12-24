@@ -50,6 +50,17 @@ async function setup(options: { step2DelayDays?: number } = {}) {
   const run = () => worker.sendDueForBatch({ batchId: 'b1', workspaceId: 'ws1', actorId: 'owner1' })
   return { h, run }
 }
+test('a missing Gmail connection defers an approved step without a delivery attempt', async () => {
+  const { h, run } = await setup()
+  h.prisma.senderAccount.rows[0]!['mailboxConnection'] = null
+  const result = await run()
+  assert.equal(result.sent, 0)
+  assert.equal(h.provider.calls.length, 0)
+  assert.equal(step(h, 'rs1')['state'], 'PENDING')
+  const work = h.prisma.sendWorkItem.rows[0]!
+  assert.equal(work['lastError'], 'GMAIL_DISCONNECTED')
+  assert.ok((work['runAfter'] as Date).getTime() > Date.now())
+})
 
 test('sends a due step with background jobs disabled, links the email and schedules the next step', async () => {
   const { h, run } = await setup()
@@ -168,7 +179,7 @@ test('the route refuses while email delivery is disabled and marks nothing faile
   assert.equal(step(h, 'rs1')['state'], 'PENDING')
 })
 
-test('only the owner or an admin may send; a paused batch does not send', async () => {
+test('only the owner can trigger sending and a paused batch does not send', async () => {
   const { h, post } = await routeSetup()
   await h.prisma.user.create({ data: { id: 'other1', name: 'Other', email: 'other@example.com', role: 'USER', workspaceId: 'ws1' } })
   await h.prisma.brandMembership.create({ data: { workspaceId: 'ws1', userId: 'other1', brandId: 'brand1' } })
@@ -177,6 +188,8 @@ test('only the owner or an admin may send; a paused batch does not send', async 
   assert.equal((await post()).status, 404, 'a colleague’s batch reads as not found')
 
   actorId = 'admin1'
+  assert.equal((await post()).status, 403)
+  actorId = 'owner1'
   await h.prisma.outreachBatch.update({ where: { id: 'b1' }, data: { state: 'PAUSED_BY_USER' } })
   assert.equal((await post()).status, 409)
   assert.equal(h.provider.calls.length, 0)

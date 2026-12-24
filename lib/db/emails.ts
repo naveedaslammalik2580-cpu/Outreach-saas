@@ -42,20 +42,6 @@ export async function getEmailLogsBySender(sentById: string) {
   }
 }
 
-export async function getEmailLogsByCampaign(campaignId: string) {
-  try {
-    return await prisma.emailLog.findMany({
-      where: { campaignId },
-      include: {
-        lead: { select: { firstName: true, lastName: true, company: true } },
-      },
-    })
-  } catch (error) {
-    console.error('[emails:getEmailLogsByCampaign]', error)
-    return null
-  }
-}
-
 // M-06 / L-05: add skip so callers can paginate through logs without
 // reloading from the beginning each time.
 /**
@@ -133,7 +119,7 @@ export async function getAllEmailLogs(
  * Records that an email was opened — the one path every open signal takes.
  *
  * Opens arrive from three places: our tracking pixel, the provider's own open
- * webhook (Brevo `opened` / `unique_opened`, Resend `email.opened`), and the
+ * webhook (Resend `email.opened`), and the
  * manual status API. The same email is often reported by more than one of
  * them, so:
  *

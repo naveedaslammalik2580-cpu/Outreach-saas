@@ -180,13 +180,14 @@ export function SenderAccountsPanel() {
   const handleConfirmDelete = async () => {
     if (!confirmState.id) return
     setConfirmState((s) => ({ ...s, loading: true }))
-    const { error: err } = await deleteSenderAccount(confirmState.id)
+    const { data, error: err } = await deleteSenderAccount(confirmState.id)
     if (err) {
       toast.error(err)
       setConfirmState({ open: false, id: null, loading: false })
       return
     }
-    toast.success('Sender account removed')
+    if (data?.warning) toast.error(data.warning)
+    else toast.success('Sender account removed')
     setConfirmState({ open: false, id: null, loading: false })
     void mutate()
   }
@@ -222,7 +223,7 @@ export function SenderAccountsPanel() {
                 </div>
                 <div className="text-sm text-muted"><span className="font-semibold text-ink">{a.dailySent}/{a.dailyLimit}</span> today</div>
                 <span className={`rounded-full px-3 py-1 text-xs font-semibold ${connected ? 'bg-success/10 text-success' : a.mailboxConnection ? 'bg-warning/10 text-warning' : 'bg-bg3 text-muted'}`}>
-                  {connected ? 'Gmail connected' : a.mailboxConnection ? 'Reconnect needed' : 'Not connected'}
+                  {connected ? 'Gmail connected' : a.mailboxConnection?.status === 'REVOKED' ? 'Gmail disconnected' : a.mailboxConnection ? 'Reconnect needed' : 'Not connected'}
                 </span>
                 {a.ownerId !== user?.id && !connected && <span className="text-xs text-muted">Owner connects their Gmail</span>}
                 {!a.isActive && <span className="text-xs font-semibold text-muted">Inactive</span>}
@@ -241,10 +242,10 @@ export function SenderAccountsPanel() {
                         <div className="absolute right-0 top-full z-20 mt-1 w-48 rounded-xl border border-border bg-surface p-1 shadow-lg">
                           <button className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-bg3" onClick={() => { setMenuId(null); openEdit(a) }}>Edit</button>
                           <button className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-bg3" disabled={updating === a.id} onClick={() => { setMenuId(null); void handleToggleActive(a) }}>{a.isActive ? 'Disable' : 'Enable'}</button>
-                          {a.ownerId === user?.id && connected && (
+                          {a.ownerId === user?.id && a.mailboxConnection && a.mailboxConnection.status !== 'REVOKED' && (
                             <button className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-bg3" onClick={() => { setMenuId(null); void handleGmailDisconnect(a.id) }}>Disconnect Gmail</button>
                           )}
-                          <button className="block w-full rounded-lg px-3 py-2 text-left text-sm text-danger hover:bg-bg3" onClick={() => { setMenuId(null); setConfirmState({ open: true, id: a.id, loading: false }) }}>Delete</button>
+                          {(!a.mailboxConnection || a.ownerId === user?.id) && <button className="block w-full rounded-lg px-3 py-2 text-left text-sm text-danger hover:bg-bg3" onClick={() => { setMenuId(null); setConfirmState({ open: true, id: a.id, loading: false }) }}>Delete</button>}
                         </div>
                       )}
                     </div>
@@ -300,7 +301,7 @@ export function SenderAccountsPanel() {
           />
           <p className="text-xs text-muted leading-relaxed">
             {editingId
-              ? 'Emails send via Brevo (primary) with Resend as fallback. Make sure this email domain is verified in both providers.'
+              ? 'Connect Gmail for this address before sending.'
               : 'The account is added disabled and cold, and sends nothing until you enable it. Adding it contacts no email provider.'}
           </p>
           <div className="flex gap-3 pt-2">
@@ -320,7 +321,7 @@ export function SenderAccountsPanel() {
         onConfirm={() => void handleConfirmDelete()}
         loading={confirmState.loading}
         title="Remove sender account?"
-        message="This will permanently remove the sender account. Any active campaigns using it will stop sending."
+        message="This will permanently remove the sender account. Check any scheduled batches that use it before continuing."
         confirmLabel="Remove Account"
       />
     </>

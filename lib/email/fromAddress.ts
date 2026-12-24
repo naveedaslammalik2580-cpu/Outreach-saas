@@ -7,9 +7,7 @@
  * some receivers show literally and some spam filters treat as malformed.
  *
  * `formatFromHeader` is the only place a From header is assembled, and
- * `parseFromHeader` the only place one is taken apart — Brevo wants the name
- * and address as separate JSON fields, and must be given no name at all rather
- * than an empty one.
+ * `parseFromHeader` separates the optional display name from the address.
  */
 
 /** `"Name" <email>`, or bare `email` when there is no display name. */

@@ -1,19 +1,4 @@
-/**
- * Compatibility adapter over the authoritative dispatch service.
- *
- * This module used to own delivery: it rendered, called the provider, then
- * incremented a per-account counter *after* the fact. That ordering let two
- * concurrent senders both pass the limit check, and it had no notion of the
- * shared per-user daily threshold, owner-scoped sender eligibility, suppression,
- * idempotency or uncertain outcomes.
- *
- * It now holds **no delivery or quota logic of its own**. Every call is
- * translated into `dispatchOutreach`, so the campaign, follow-up and retry paths
- * obey exactly the same rules as approved sequences and one-off sends.
- *
- * Kept rather than deleted because three callers still use this signature; it
- * is a translation layer, not a second pipeline.
- */
+/** Translate standalone retries to the same dispatch pipeline as manual sends. */
 import crypto from 'crypto'
 import { EmailSource } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
@@ -34,7 +19,6 @@ export type SendEmailOptions = {
    * take credit — or use their own sender.
    */
   sentById: string
-  campaignId?: string
   scheduledAt?: Date
   variables?: Record<string, string>
   /** Which pipeline this came from, for metrics and attribution. */
@@ -59,8 +43,10 @@ export type SendEmailResult = {
 }
 
 export async function sendEmail(options: SendEmailOptions): Promise<SendEmailResult> {
-  // The lead is the source of truth for who owns this outreach and which
-  // workspace it belongs to — never the caller's own identity.
+  if ('campaignId' in options && options.campaignId) {
+    return { success: false, reason: 'CAMPAIGN_RETIRED', error: 'Use Batches in Outreach.' }
+  }
+  // Resolve the workspace and owner from the lead.
   const lead = await prisma.lead.findUnique({
     where: { id: options.leadId },
     select: { id: true, ownerId: true, workspaceId: true, brandId: true },
@@ -75,11 +61,10 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
     ownerId: lead.ownerId,
     actingUserId: options.sentById === lead.ownerId ? null : options.sentById,
     leadId: lead.id,
-    campaignId: options.campaignId,
     senderAccountId: options.senderAccountId,
     subject: options.subject,
     body: options.body,
-    source: options.source ?? (options.campaignId ? EmailSource.CAMPAIGN : EmailSource.MANUAL),
+    source: options.source ?? EmailSource.MANUAL,
     idempotencyKey: options.idempotencyKey ?? `legacy:${crypto.randomUUID()}`,
   })
 
@@ -94,13 +79,7 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
   }
 }
 
-/** Deterministic key for one campaign message to one lead. */
-export function campaignIdempotencyKey(campaignId: string, leadId: string): string {
-  return `campaign:${campaignId}:${leadId}`
-}
-
 /** Deterministic key for one retry attempt of one original message. */
 export function retryIdempotencyKey(emailLogId: string, attempt: number): string {
   return `retry:${emailLogId}:${attempt}`
 }
-

@@ -22,7 +22,7 @@ export async function GET(
     if (!member) return notFoundResponse('Member')
 
     const brandIds = scopedBrandIds(await resolveBrandContext(actor, request.url))
-    const senders = (await listAssignedSenders(member.id, actor.workspaceId)).filter(sender => brandIds.includes(sender.brandId))
+    const senders = (await listAssignedSenders(member.id, actor.workspaceId, undefined, actor.userId)).filter(sender => brandIds.includes(sender.brandId))
     return successResponse({
       items: senders,
       defaultSenderAccountId: senders.some(sender => sender.id === member.defaultSenderAccountId) ? member.defaultSenderAccountId : null,

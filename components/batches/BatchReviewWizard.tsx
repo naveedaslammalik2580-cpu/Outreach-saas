@@ -83,8 +83,8 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
   const { data: templatesRes } = useSWR('wizard-templates', () => listTemplates(1, 100))
   const templates = templatesRes?.data?.items ?? []
 
-  const { data: sendersRes } = useSWR(`wizard-senders-${batch.ownerId}`, () =>
-    getMemberSenders(batch.ownerId),
+  const { data: sendersRes } = useSWR(`wizard-senders-${batch.ownerId}-${batch.brandId}`, () =>
+    getMemberSenders(batch.ownerId, batch.brandId),
   )
   // `readItems` rather than `?? []`: the payload is an envelope, and a shape
   // this build does not understand must render as empty, never throw.
@@ -188,7 +188,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
   const canAdvance =
     step === 1 ? true
     : step === 2 ? sequence.every((x) => x.subject.trim() && x.body.trim())
-    : step === 4 ? Boolean(senderAccountId)
+    : step === 4 ? Boolean(chosenSender?.isActive)
     : step === 5 ? Boolean(scheduledAt) && !scheduleInPast
     : true
 
@@ -465,8 +465,8 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                   color: 'rgb(var(--color-danger))',
                 }}
               >
-                No sender account is assigned to {batch.ownerName}. An admin must
-                assign one in Settings → Members before this batch can be approved.
+                Only {batch.ownerName} can approve this batch. They need to connect
+                Gmail for this brand in Sender Accounts first.
               </div>
             ) : (
               <>
@@ -484,7 +484,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                   ))}
                 </select>
                 <p className="text-xs text-muted">
-                  Every sender on brands {batch.ownerName} is assigned to is listed. Sending
+                  Only your connected Gmail senders are listed. Sending
                   pauses automatically after {batch.dailyThreshold} successful
                   emails from one sender in a day.
                 </p>
@@ -580,7 +580,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
             <Button
               onClick={() => void approve()}
               loading={approving || saving}
-              disabled={!subject.trim() || !body.trim() || !senderAccountId || !scheduledAt}
+              disabled={!subject.trim() || !body.trim() || !chosenSender?.isActive || !scheduledAt}
               className="w-full"
             >
               Approve and schedule

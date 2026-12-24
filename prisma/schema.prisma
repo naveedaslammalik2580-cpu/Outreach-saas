@@ -782,12 +782,8 @@ model EmailLog {
   /// The RFC 5322 `Message-ID` we put on the outgoing mail ourselves, without
   /// angle brackets and lowercased.
   ///
-  /// Separate from `providerMessageId` on purpose: that column holds whatever
-  /// the sending API returned and means different things per provider (Brevo
-  /// returns the real Message-ID, Resend an API UUID), so it stays the provider
-  /// tracking handle. This column is the reply-threading key, and it is the same
-  /// value whichever provider ends up sending — including after a failover from
-  /// Brevo to Resend.
+  /// The provider API identifier tracks delivery. The RFC identifier tracks
+  /// reply threads and is assigned by dispatch before the provider call.
   ///
   /// Nullable because every message sent before this existed has none, and
   /// inventing values for them would fabricate history. Unique because it is the

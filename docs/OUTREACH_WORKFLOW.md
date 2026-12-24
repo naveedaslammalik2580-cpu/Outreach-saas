@@ -1,17 +1,14 @@
 # Outreach workflow
 
-> **Status — updated 2026-12-16.** This describes the live mechanics as built:
-> real database (Supabase, Mumbai), real sending, no mock mode. Gmail
-> own-mailbox sending was proven locally on 2026-12-16; the app is not deployed
-> yet (Vercel disconnected from GitHub, and in-process `node-cron` jobs will
-> not work on serverless as-is).
+> This guide describes application behavior. Deployment, external scheduling
+> and provider configuration must be checked in the target environment.
 >
 > **Everything below is scoped by brand as well as workspace and owner.**
 > Wherever this document says a record is visible workspace-wide, read it as
 > *within the brands the reader may access* (§2 and §8 state the brand rules
 > outright).
 >
-> UI shape: compact, tabbed screens — Outreach (batches/campaigns/follow-ups/
+> UI shape: compact, tabbed screens — Outreach (batches/follow-ups/
 > email history), Resources (templates/senders), Settings (admin-only:
 > Brands/Team/Performance/Settings). Title in the top bar, one primary button
 > in the tabs row, no explanatory lines.
@@ -47,16 +44,15 @@ batch is created.
 
 A one-off send is not a bypass. It runs the same checks as an automated step:
 
-- the sender must be **assigned to the lead's owner** and active;
-- the shared daily counter (workspace + user + sender + workspace day) applies,
+- the active Gmail sender must belong to the lead owner and match the brand,
+- the sender's daily counter follows the workspace time zone,
   and a rejected attempt does not consume allowance;
 - unsubscribed and suppressed leads are refused;
 - if the lead has a live sequence, the send is refused until the sender
   explicitly confirms pausing it, so a lead never receives both.
 
-When an admin sends for a member, the email is attributed to the **member**
-(owner and sender), and the admin is recorded separately as the person who sent
-it. Historical attribution is never rewritten afterwards.
+Only the lead owner can send a one-off email. An admin cannot send on
+another member's behalf. Historical attribution is unchanged.
 
 ## 0b. Replies: handling versus qualification
 
@@ -294,31 +290,32 @@ batch in the workspace.
 
 ## 4. Default sender accounts
 
-Every regular user must have a default sender assigned before they can approve a
-batch.
+The batch owner selects a connected Gmail sender or uses their default.
 
 - A user may send **only** through a sender assigned to them.
 - Another user's sender is never used, and is never even listed for them.
 - The current default sender is shown during batch review.
-- With no active default sender, **approval is blocked** and the message
-  explains that an admin must assign or activate one.
+- Approval requires an active Gmail sender connected by the batch owner.
 - Admins assign and change each member's default sender in
-  **Settings → Members**. Assigning a sender also transfers it to that member.
+  **Settings → Members**. A default never transfers mailbox ownership.
 - Changing a default sender **never rewrites historical email attribution** —
   past emails keep the sender they were actually sent from.
 
 ## 4b. Sending routes and tracking
 
-Which provider a send uses depends on the sender account:
+All outreach uses Gmail.
 
 - **Connected Gmail mailbox → Gmail only.** Each sender's owner can connect
   their own Gmail via OAuth (send-only `gmail.send` scope; the connected
   Google email must match the sender account exactly; refresh token stored
   encrypted). A connected sender's mail goes through that mailbox alone —
-  **no silent Brevo/Resend fallback**. Proven locally 2026-12-16. Caveat: the
+  **no silent Resend fallback**. Proven locally 2026-12-16. Caveat: the
   Google app is in Testing mode (100 test users, 7-day refresh-token expiry),
   so connections need periodic reconnect until the app is verified.
-- **No connected mailbox → Brevo, then Resend** as fallback.
+- A missing or disconnected mailbox blocks new sends. Approved steps wait
+  for reconnection and are checked again after 15 minutes.
+- Standalone retries require a Gmail send record. Resend still handles
+  account mail, inbound replies and historical delivery events.
 
 **Open and click tracking are both built.** Opens use a signed pixel; clicks
 rewrite outbound http(s) links through a signed redirect. Unsubscribe and
@@ -326,26 +323,15 @@ rewrite outbound http(s) links through a signed redirect. Unsubscribe and
 Rate, and Email History has a **Clicked** filter. Scanner/gateway clicks and
 Apple Mail Privacy opens can inflate both — directional only.
 
-## 5. Daily sender and campaign limits
+## 5. Daily sender limits
 
 The enforced daily limit for a sender account is
 `min(sender.dailyLimit, warmup ramp)` — ramp in `lib/workflow/constants.ts`:
-**COLD 10/day, WARMING 25/day, WARM governed by `dailyLimit` alone**. A
-campaign send must also fit inside the campaign's own `dailyLimit` for the
-day. Both counters are reserved atomically before the provider is called.
+**COLD 10/day, WARMING 25/day, WARM governed by `dailyLimit` alone**.
 
-Counted per:
-
-```
-workspace + sender account + workspace calendar day   (shared across users)
-workspace + campaign + workspace calendar day         (campaign sends only)
-```
-
-The sender counter is shared by every user sending through that sender —
-the allowance belongs to the mailbox, not to each member. Capacity is
-released only on a definite provider rejection; accepted and uncertain
-sends keep it. Failed, bounced, suppressed, unsubscribed, invalid, skipped
-and cancelled recipients do not consume it.
+All outreach from a mailbox shares one counter per workspace calendar day.
+Capacity is reserved before the Gmail call. A definite rejection releases it.
+Accepted and uncertain sends keep their reservation, including later bounces.
 
 On reaching the sender limit with recipients still pending:
 
@@ -358,16 +344,15 @@ On reaching the sender limit with recipients still pending:
 - Resuming requires either a valid manual sender change or a sender that is
   back under the limit.
 
-This is enforced server-side on real sends. Due sequence steps are picked up
-by the background scheduler (`node-cron`, in-process — it only runs while a
-server process stays up, and will not work on Vercel serverless as-is).
+Due sequence steps run when the external scheduler invokes the sequence worker
+or the mailbox owner requests a manual pass.
 
 ## 6. Notifications
 
 A bell in the top bar shows an unread badge and a dropdown panel;
 `/notifications` is the full page with all/unread, type and severity filters,
 mark-one-read and mark-all-read, plus deep links into the related lead, email,
-reply, batch, campaign or settings page.
+reply, batch or settings page.
 
 Events: import completed · invalid or duplicate rows · batch ready for review ·
 batch approved · scheduled sending started · ten-email threshold reached ·
@@ -410,7 +395,7 @@ a brand never reveals another member's records inside it.
 | --- | --- | --- |
 | Brands | Assigned only | All in workspace |
 | Leads | Own only, in assigned brands | All, in workspace brands |
-| Campaigns / batches | Own only, in assigned brands | All, with owner labels and user filters |
+| Batches | Own only, in assigned brands | All, with owner labels and user filters |
 | Email history | Own only, in assigned brands | All, in workspace brands |
 | Replies | Own only, in assigned brands | All, with responsible user and brand |
 | Follow-ups | Own only, in assigned brands | All, in workspace brands |
@@ -434,9 +419,9 @@ rules:
 
 **Settings → Performance** (`/settings?tab=performance`) is admin-only and
 shows, per user: leads owned, emails attempted, emails accepted/sent —
-**with a Gmail / Brevo / Resend provider breakdown** — delivered, opened,
+**with a Gmail / Resend provider breakdown** — delivered, opened,
 replied, reply rate, bounced, failed, pending follow-ups, and active
-batches/campaigns. Filterable by user, date range and campaign.
+batches. Filter by user, date range and batch.
 
 Regular users do not open Settings; they see their own **My Performance** on
 the dashboard, and the API refuses a request naming anyone else.
@@ -478,13 +463,14 @@ including an admin.
   approval stops unsent steps until re-approved), scheduling, dispatch,
   provider integration, webhooks and reply ingestion are all server-side with
   the ownership rules above enforced in the API, not the client.
-- **Scheduling** is `node-cron` inside the server process
-  (`lib/jobs/scheduler.ts`: send-campaigns every 5 min, sequence-worker
-  every 5 min — queues due follow-up steps and sends them, so approved
-  sequences no longer depend on the manual "send due" button — retries every
-  15 min, warm-up hourly, daily-limit reset at midnight), gated by
-  `BACKGROUND_JOBS_ENABLED`. It only runs while a server stays up and **will
-  not work on Vercel serverless as-is** — fix before deploying.
+- **Scheduling** uses external calls to `POST /api/cron/run`. The schedule
+  in `lib/jobs/schedule.ts` lists the sequence worker every five minutes,
+  retries every 15 minutes and hourly warmup and daily reset checks.
+  Verify the external scheduler separately. No job sends campaigns.
+- **Retired Campaigns**. Old page links redirect to Batches. Campaign APIs and
+  the old campaign sequence API answer HTTP 410. Historical messages remain
+  in Email History. Pending campaigns do not become batches automatically.
+  The batch editor saves its steps through the batch API.
 - **Retention:** deleting a lead keeps email logs and replies for attribution
   (§0e). A formal retention/erasure policy is still undefined.
 - **Concurrency** (two workers racing one recipient or the shared daily

@@ -2,13 +2,11 @@ export {
   Role,
   Plan,
   Stage,
-  CampaignStatus,
-  CampaignLeadStatus,
   EmailStatus,
   WarmupStatus,
 } from '@prisma/client'
 
-import type { Role, Stage, CampaignStatus, WarmupStatus } from '@prisma/client'
+import type { Role, Stage, WarmupStatus } from '@prisma/client'
 import type { TemplateSignatureConfig } from '@/lib/templates/signature'
 
 export type CreateUserInput = {
@@ -59,55 +57,12 @@ export type UpdateLeadInput = {
   channelUrl?: string
 }
 
-export type CreateCampaignInput = {
-  /** Required, and fixed once the campaign has operational history. */
-  brandId: string
-  name: string
-  subject: string
-  body: string
-  fromEmail: string
-  dailyLimit?: number
-  followUpDays?: number
-  senderAccountId?: string
-  templateId?: string
-  ownerId: string
-  workspaceId: string
-}
-
-export type UpdateCampaignInput = {
-  name?: string
-  subject?: string
-  body?: string
-  fromEmail?: string
-  dailyLimit?: number
-  followUpDays?: number
-  status?: CampaignStatus
-  senderAccountId?: string
-  templateId?: string
-}
-
 export type CreateFollowUpInput = {
   brandId: string
   scheduledAt: Date
   note?: string
   leadId: string
   userId: string
-  sequenceId?: string
-}
-
-export type CreateSequenceInput = {
-  campaignId: string
-  stepNumber: number
-  delayDays: number
-  subject: string
-  body: string
-}
-
-export type UpdateSequenceInput = {
-  stepNumber?: number
-  delayDays?: number
-  subject?: string
-  body?: string
 }
 
 export type CreateSenderAccountInput = {
@@ -189,14 +144,6 @@ export type AdminMetrics = {
     name: string
     emailCount: number
   } | null
-  campaignStats: Array<{
-    campaignId: string
-    name: string
-    sent: number
-    opened: number
-    replied: number
-    bounced: number
-  }>
   senderAccountStats: Array<{
     accountId: string
     email: string

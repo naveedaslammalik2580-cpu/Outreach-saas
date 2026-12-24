@@ -33,15 +33,14 @@ export async function scheduleFailedEmailRetries(): Promise<ScheduleRetriesResul
     maxAttemptsReached: 0,
   }
 
-  // #32/#33: this engine is only for standalone/manual failures. Sequence
-  // work retries through its SendWorkItem (the one retry authority for
-  // batches); campaign sends are re-run by the campaign dispatcher. Picking
-  // those up here sent outside approval/reply-stop/batch state. UNCERTAIN
-  // outcomes are excluded: they may have been delivered.
+  // Only retry standalone failures. The batch worker owns sequence retries.
+  // Historical campaign and uncertain sends must never be replayed here.
   const failedLogs = await prisma.emailLog.findMany({
     where: {
       status: 'FAILED',
       outcome: SendOutcome.FAILED,
+      // Retired-provider history must not seed retries on a different service.
+      provider: 'gmail',
       campaignId: null,
       batchId: null,
       source: { notIn: [EmailSource.SEQUENCE_INITIAL, EmailSource.SEQUENCE_FOLLOWUP, EmailSource.CAMPAIGN] },
@@ -134,12 +133,18 @@ export async function executePendingRetries(): Promise<ExecuteRetriesResult> {
 
       // #32: defence in depth for retries scheduled before the filter above
       // existed — never resend batch/campaign work from this engine.
-      if (originalLog.batchId || originalLog.campaignId) {
+      if (originalLog.batchId || originalLog.campaignId || originalLog.source === EmailSource.CAMPAIGN) {
         try {
-          await markRetryFailed(retry.id, 'Batch/campaign sends retry through their own pipeline, not the standalone retry engine')
+          await markRetryFailed(retry.id, 'Standalone retries cannot send batch steps or retired campaigns')
         } catch (markErr) {
           console.error(`[retry:engine] markRetryFailed threw for retry ${retry.id}:`, markErr)
         }
+        result.failed++
+        continue
+      }
+
+      if (originalLog.provider !== 'gmail') {
+        await markRetryFailed(retry.id, 'Original sending provider is no longer available')
         result.failed++
         continue
       }
@@ -162,8 +167,7 @@ export async function executePendingRetries(): Promise<ExecuteRetriesResult> {
         subject: originalLog.subject,
         body: originalLog.body,
         leadId: originalLog.leadId,
-        sentById: originalLog.sentById,
-        campaignId: originalLog.campaignId ?? undefined,
+        sentById: originalLog.actingUserId ?? originalLog.sentById,
         senderAccountId: originalLog.senderAccountId,
         source: originalLog.source,
         idempotencyKey: retryIdempotencyKey(originalLog.id, retry.attemptNumber),

@@ -225,16 +225,9 @@ export async function getUserMetrics(userId: string, workspaceId: string, brandI
 /**
  * Dashboard figures for an admin.
  *
- * Two things shape this function.
- *
  * **Everything independent is read together.** These reads do not depend
  * on one another, so they are issued in two waves (see the concurrency note
  * above). Against a remote database the round trip dominates.
- *
- * **Per-campaign figures are aggregated, not looped.** The previous version ran
- * three counts for every campaign, so a workspace with a hundred campaigns issued
- * three hundred queries. Three `groupBy` reads now return the same numbers for
- * every campaign at once, whatever the campaign count.
  */
 export async function getAdminMetrics(workspaceId: string, brandIds: string[]): Promise<AdminMetrics> {
   const scope = { workspaceId, brandId: { in: brandIds } } as const
@@ -252,7 +245,7 @@ export async function getAdminMetrics(workspaceId: string, brandIds: string[]): 
   const { sent: totalEmailsSent, delivered, opened, clicked, bounced } = email
   const { due: now, overdue: startOfToday } = followUpWindows(new Date(), timeZone)
 
-  const [followUpsDue, followUpsOverdue, stageGroups, users, campaigns, senderAccounts] = await Promise.all([
+  const [followUpsDue, followUpsOverdue, stageGroups, users, senderAccounts] = await Promise.all([
     prisma.followUp.count({
       where: { lead: { workspaceId }, brandId: { in: brandIds }, done: false, scheduledAt: { lte: now } },
     }),
@@ -276,20 +269,6 @@ export async function getAdminMetrics(workspaceId: string, brandIds: string[]): 
         name: true,
         // Accepted outreach only — failed/uncertain/transactional logs must
         // not make somebody the "top performer" (finding #49).
-        _count: {
-          select: {
-            emailLogs: {
-              where: { brandId: { in: brandIds }, outcome: 'ACCEPTED', source: { not: 'TRANSACTIONAL' } },
-            },
-          },
-        },
-      },
-    }),
-    prisma.campaign.findMany({
-      where: scope,
-      select: {
-        id: true,
-        name: true,
         _count: {
           select: {
             emailLogs: {
@@ -337,53 +316,6 @@ export async function getAdminMetrics(workspaceId: string, brandIds: string[]): 
   }
   if (topPerformer && topPerformer.emailCount === 0) topPerformer = null
 
-  // One aggregate covering every campaign, in place of three counts each.
-  // `_count: { openedAt: true }` counts non-null values, so a single groupBy
-  // yields opened/replied/bounced per campaign. The filter matches the
-  // previous per-campaign queries exactly — scoped by campaign id only,
-  // deliberately: a campaign already belongs to one brand and the campaign
-  // list above is brand-scoped, so adding a brand filter here would change
-  // the numbers rather than preserve them.
-  const campaignIds = campaigns.map((c) => c.id)
-  // `sent` is provider-accepted outreach only (not every log row, which
-  // included failed/uncertain attempts), and opened/replied are counted
-  // inside the delivered subset so bounced mail cannot inflate them.
-  const [campaignGroups, campaignDeliveredGroups] = campaignIds.length === 0
-    ? [[], []]
-    : await Promise.all([
-        prisma.emailLog.groupBy({
-          by: ['campaignId'],
-          where: { campaignId: { in: campaignIds }, ...SENT },
-          _count: { _all: true, bouncedAt: true },
-        }),
-        prisma.emailLog.groupBy({
-          by: ['campaignId'],
-          where: { campaignId: { in: campaignIds }, ...DELIVERED },
-          _count: { openedAt: true, repliedAt: true },
-        }),
-      ])
-  type CampaignCount = { _all: number; bouncedAt: number }
-  type CampaignDeliveredCount = { openedAt: number; repliedAt: number }
-  const byCampaignId = new Map<string, CampaignCount>(
-    (campaignGroups as Array<{ campaignId: string | null; _count: CampaignCount }>)
-      .filter((g): g is { campaignId: string; _count: CampaignCount } => g.campaignId !== null)
-      .map((g) => [g.campaignId, g._count] as [string, CampaignCount]),
-  )
-  const deliveredByCampaignId = new Map<string, CampaignDeliveredCount>(
-    (campaignDeliveredGroups as Array<{ campaignId: string | null; _count: CampaignDeliveredCount }>)
-      .filter((g): g is { campaignId: string; _count: CampaignDeliveredCount } => g.campaignId !== null)
-      .map((g) => [g.campaignId, g._count] as [string, CampaignDeliveredCount]),
-  )
-
-  const campaignStats = campaigns.map((campaign) => ({
-    campaignId: campaign.id,
-    name: campaign.name,
-    sent: byCampaignId.get(campaign.id)?._all ?? 0,
-    opened: deliveredByCampaignId.get(campaign.id)?.openedAt ?? 0,
-    replied: deliveredByCampaignId.get(campaign.id)?.repliedAt ?? 0,
-    bounced: byCampaignId.get(campaign.id)?.bouncedAt ?? 0,
-  }))
-
   const senderAccountStats = senderAccounts.map((sa) => ({
     accountId: sa.id,
     email: sa.email,
@@ -404,7 +336,6 @@ export async function getAdminMetrics(workspaceId: string, brandIds: string[]): 
     followUpsOverdue,
     leadsPerStage,
     topPerformer,
-    campaignStats,
     senderAccountStats,
   }
 }

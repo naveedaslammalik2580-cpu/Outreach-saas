@@ -70,9 +70,9 @@ test('the sidebar lists Dashboard, Leads, Outreach, Replies and Resources, with 
   assert.ok(!/ADMIN_ITEMS/.test(sidebar), 'the old admin list is back')
 })
 
-test('batch and campaign detail pages highlight Outreach', () => {
+test('batch details highlight Outreach', () => {
   const sidebar = read('components', 'layout', 'Sidebar.tsx')
-  assert.match(sidebar, /href: '\/outreach'[^}]*also: \['\/batches', '\/campaigns'\]/)
+  assert.ok(sidebar.includes("also: ['/batches']"))
 })
 
 test('the bell links to the full notifications page', () => {

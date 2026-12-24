@@ -128,7 +128,8 @@ test('moving a batch to another brand invalidates the approval', async () => {
     brandId: approved.brandId,
   })
 
-  // Reviewing "is this the right message?" and "is this the right company
+  assert.equal(batches.batchNeedsReapproval({ ...approved, approvedById: 'admin1' } as never), true)
+  // Changing the brand also requires renewed approval.
   // sending it?" are the same question, so a brand change is a content change.
   assert.equal(
     batches.batchNeedsReapproval({ ...approved, brandId: 'brand_other' } as never),
@@ -207,16 +208,16 @@ test('a batch without a schedule, content, recipients or sender cannot be approv
     senderAccountId: null,
     owner: { id: 'owner1', name: 'Olive Owner', defaultSenderAccountId: null },
   })
-  assert.match((await batches.approvalBlocker(noSender as never)) ?? '', /default sender/i)
+  assert.match((await batches.approvalBlocker(noSender as never)) ?? '', /connected Gmail/i)
 })
 
-test('a sender created by someone else on the same brand does not block approval', async () => {
+test('another mailbox owner on the same brand blocks approval', async () => {
   const h = createHarness()
   await seedBasics(h.prisma)
   const batches = h.load<typeof import('@/lib/server/batches')>('lib/server/batches.js')
 
   // snd2 was created by the admin, on the batch's brand.
-  assert.equal(await batches.approvalBlocker(batchLike({ senderAccountId: 'snd2' }) as never), null)
+  assert.match(await batches.approvalBlocker(batchLike({ senderAccountId: 'snd2' }) as never) ?? '', /Gmail owner/)
 })
 
 test('a sender from another brand blocks approval', async () => {

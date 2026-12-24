@@ -30,7 +30,7 @@ let adminId: string
 before(async () => {
   owner = connect('MIGRATION_DATABASE_URL')
 
-  // The seeded workspace that has brands, leads and campaigns.
+  // The seeded workspace with brands and leads.
   const ws = await owner.workspace.findFirstOrThrow({
     where: { brands: { some: {} }, leads: { some: {} } },
     select: { id: true },
@@ -87,35 +87,6 @@ test('admin metrics agree with independently computed counts', async () => {
   }
 })
 
-test('campaign aggregates attribute each count to its own campaign', async () => {
-  const m = await asApp(() => getAdminMetrics(workspaceId, brandIds))
-
-  const campaigns = await owner.campaign.findMany({
-    where: { workspaceId, brandId: { in: brandIds } },
-    select: { id: true, name: true },
-  })
-  assert.equal(m.campaignStats.length, campaigns.length, 'a campaign went missing or was duplicated')
-
-  // The aggregate replaced three counts per campaign; verify per campaign that it
-  // attributed the right numbers rather than, say, the whole workspace's totals.
-  for (const stat of m.campaignStats) {
-    const [opened, replied, bounced, sent] = await Promise.all([
-      owner.emailLog.count({ where: { campaignId: stat.campaignId, openedAt: { not: null } } }),
-      owner.emailLog.count({ where: { campaignId: stat.campaignId, repliedAt: { not: null } } }),
-      owner.emailLog.count({ where: { campaignId: stat.campaignId, bouncedAt: { not: null } } }),
-      owner.emailLog.count({ where: { campaignId: stat.campaignId, brandId: { in: brandIds } } }),
-    ])
-    assert.equal(stat.opened, opened, `opened mismatch for ${stat.campaignId}`)
-    assert.equal(stat.replied, replied, `replied mismatch for ${stat.campaignId}`)
-    assert.equal(stat.bounced, bounced, `bounced mismatch for ${stat.campaignId}`)
-    assert.equal(stat.sent, sent, `sent mismatch for ${stat.campaignId}`)
-    assert.ok(
-      campaigns.some((c) => c.id === stat.campaignId && c.name === stat.name),
-      'campaign name does not match its id',
-    )
-  }
-})
-
 test('the follow-up windows stay ordered against real data', async () => {
   // The cutoff relationship itself is pinned without a database in
   // `tests/unit/metrics-batching.test.ts` — `followUpWindows` is a pure seam. All
@@ -165,7 +136,6 @@ test('an out-of-scope brand list yields zeroes, not everything', async () => {
   assert.equal(m.totalLeads, 0)
   assert.equal(m.totalEmailsSent, 0)
   assert.equal(m.openRate, 0, 'a zero denominator must yield 0, not NaN')
-  assert.deepEqual(m.campaignStats, [])
   assert.equal(m.topPerformer, null)
   // `totalUsers` is workspace-wide by design and is not brand-scoped.
   assert.ok(m.totalUsers >= 1)

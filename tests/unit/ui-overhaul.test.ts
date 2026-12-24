@@ -86,9 +86,6 @@ test('primary buttons live in the tabs row; no duplicate empty-state buttons or 
   const templates = read('components', 'templates', 'TemplatesPanel.tsx')
   assert.match(templates, /useTabActions\(newTemplateButton\)/, '+ New Template lives in the tabs row')
   assert.ok(!/Create Template|templates`}/.test(templates), 'duplicate template button or count is still there')
-  const campaigns = read('components', 'campaigns', 'CampaignsPanel.tsx')
-  assert.match(campaigns, /useTabActions\(newCampaignButton\)/, '+ New Campaign lives in the tabs row')
-  assert.ok(!/ total`}/.test(campaigns), 'the campaign count line is still there')
   const team = read('components', 'settings', 'TeamPanel.tsx')
   assert.match(team, /useTabActions\(inviteButton\)/, '+ Invite Member lives in the tabs row')
   const batches = read('components', 'batches', 'BatchesPanel.tsx')
@@ -103,7 +100,7 @@ test('primary buttons live in the tabs row; no duplicate empty-state buttons or 
 test('no explanatory empty-state lines; settings explains its disabled fields', () => {
   const files: Array<[string, string]> = [
     ['app', 'leads/page.tsx'], ['app', 'replies/page.tsx'], ['app', 'dashboard/page.tsx'],
-    ['components', 'batches/BatchesPanel.tsx'], ['components', 'campaigns/CampaignsPanel.tsx'],
+    ['components', 'batches/BatchesPanel.tsx'],
     ['components', 'templates/TemplatesPanel.tsx'], ['components', 'sender-accounts/SenderAccountsPanel.tsx'],
     ['components', 'activity/RecentActivity.tsx'], ['components', 'followups/MyTasksPanel.tsx'],
     ['components', 'followups/AutomatedStepsList.tsx'], ['components', 'emails/EmailHistoryPanel.tsx'],
@@ -130,7 +127,7 @@ test('every dashboard page shows its title exactly once, through PageHeader', ()
   }
   // A tab sits under its page's header, so it must not add a frame or a second title.
   const panels = [
-    ['batches', 'BatchesPanel.tsx'], ['campaigns', 'CampaignsPanel.tsx'], ['followups', 'FollowUpsPanel.tsx'],
+    ['batches', 'BatchesPanel.tsx'], ['followups', 'FollowUpsPanel.tsx'],
     ['emails', 'EmailHistoryPanel.tsx'], ['templates', 'TemplatesPanel.tsx'], ['sender-accounts', 'SenderAccountsPanel.tsx'],
     ['signatures', 'SignaturesPanel.tsx'], ['brands', 'BrandsPanel.tsx'], ['settings', 'TeamPanel.tsx'],
     ['settings', 'PerformancePanel.tsx'], ['settings', 'WorkspaceSettingsPanel.tsx'], ['activity', 'RecentActivity.tsx'],

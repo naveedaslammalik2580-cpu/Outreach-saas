@@ -4,8 +4,7 @@
  * Deliberately separate from outreach. It is not gated by
  * `EMAIL_DELIVERY_ENABLED` — see `isTransactionalEmailEnabled` for why — it
  * carries no tracking pixel, and it never goes through the outreach quota or
- * suppression rules. It does share Resend's allowance, so accepted messages are
- * still counted.
+ * suppression rules.
  *
  * Every failure here is reported in the log with the reason. The callers answer
  * the browser identically whether or not the mail went out, so the log is the
@@ -18,7 +17,6 @@ import {
   isTransactionalEmailEnabled,
 } from '@/lib/safety/controls'
 import { appBaseUrl } from '@/lib/config/appUrl'
-import { recordProviderUsage } from './sendEmail'
 
 /** Resend's shared sandbox address, usable without verifying a domain. */
 const RESEND_SANDBOX_FROM = 'onboarding@resend.dev'
@@ -63,7 +61,7 @@ function getResend(): Resend {
  * from that mailbox instead of verifying a domain in Resend): selecting it
  * before that sender exists fails clearly in the log and to the caller,
  * rather than silently falling back to a path the owner did not choose.
- * Adding it later means implementing one branch in `sendAndCount` — callers
+ * Adding it later means implementing one branch in `sendAccountEmail` — callers
  * and templates do not change.
  */
 export type TransactionalTransport = 'resend' | 'smtp'
@@ -95,16 +93,7 @@ export function isTransactionalEmailConfigured(): boolean {
   return Boolean(process.env.RESEND_API_KEY?.trim() && from && from !== RESEND_SANDBOX_FROM)
 }
 
-/**
- * Sends through Resend and counts an accepted message against Resend's allowance.
- *
- * Account email shares Resend's daily and monthly limits with outreach routed to
- * Resend, so it is counted too — otherwise outreach could be sent to Resend after
- * its daily allowance was already used up by verification mail. A rejected send
- * is logged and not counted; it does not throw, matching the previous behaviour
- * where the SDK's error result was ignored by callers.
- */
-async function sendAndCount(payload: Parameters<Resend['emails']['send']>[0]): Promise<boolean> {
+async function sendAccountEmail(payload: Parameters<Resend['emails']['send']>[0]): Promise<boolean> {
   if (transactionalTransport() === 'smtp') {
     console.error(
       '[transactional:send] TRANSACTIONAL_EMAIL_TRANSPORT=smtp is selected but the SMTP ' +
@@ -133,7 +122,6 @@ async function sendAndCount(payload: Parameters<Resend['emails']['send']>[0]): P
     return false
   }
 
-  await recordProviderUsage('resend')
   return true
 }
 
@@ -198,7 +186,7 @@ export async function sendPasswordResetEmail({
 
   const text = `Hi ${name},\n\nReset your Tetramagnet password by visiting:\n${resetUrl}\n\nThis link expires in 1 hour.\n\nIf you didn't request this, ignore this email.`
 
-  return sendAndCount({
+  return sendAccountEmail({
     from: `Tetramagnet <${fromAddress()}>`,
     to,
     subject: 'Reset your Tetramagnet password',
@@ -231,7 +219,7 @@ export async function sendVerificationEmail({
 
   const text = `Hi ${name}, welcome to Tetramagnet!\n\nVerify your email by visiting:\n${verifyUrl}\n\nThis link expires in 24 hours.`
 
-  return sendAndCount({
+  return sendAccountEmail({
     from: `Tetramagnet <${fromAddress()}>`,
     to,
     subject: 'Verify your Tetramagnet email',
@@ -262,7 +250,7 @@ export async function sendWelcomeEmail({
       <tr>
         <td style="padding:12px 0;border-bottom:1px solid #eee;">
           <span style="display:inline-block;width:24px;height:24px;background:#4f8ef7;color:#fff;border-radius:50%;text-align:center;line-height:24px;font-size:13px;font-weight:700;margin-right:12px;">1</span>
-          <span style="font-size:14px;color:#333;font-weight:600;">Add a sender account</span>
+          <span style="font-size:14px;color:#333;font-weight:600;">Connect your Gmail mailbox</span>
           <span style="font-size:13px;color:#888;margin-left:8px;">Connect your SMTP email to start sending</span>
         </td>
       </tr>
@@ -276,7 +264,7 @@ export async function sendWelcomeEmail({
       <tr>
         <td style="padding:12px 0;">
           <span style="display:inline-block;width:24px;height:24px;background:#4f8ef7;color:#fff;border-radius:50%;text-align:center;line-height:24px;font-size:13px;font-weight:700;margin-right:12px;">3</span>
-          <span style="font-size:14px;color:#333;font-weight:600;">Add leads and launch a campaign</span>
+          <span style="font-size:14px;color:#333;font-weight:600;">Add leads and approve your first batch</span>
           <span style="font-size:13px;color:#888;margin-left:8px;">Import an Excel workbook or add leads one by one</span>
         </td>
       </tr>
@@ -284,9 +272,9 @@ export async function sendWelcomeEmail({
     ${ctaButton(`${appUrl}/dashboard`, 'Go to Dashboard')}
   `)
 
-  const text = `Welcome to Tetramagnet, ${name}!\n\nYour workspace "${workspaceName}" is ready.\n\nGet started:\n1. Add a sender account (Settings → Sender Accounts)\n2. Create an email template\n3. Add leads and launch a campaign\n\nDashboard: ${appUrl}/dashboard`
+  const text = `Welcome to Tetramagnet, ${name}!\n\nYour workspace "${workspaceName}" is ready.\n\nGet started:\n1. Connect your Gmail mailbox (Resources → Sender Accounts)\n2. Create an email template\n3. Add leads and approve your first batch\n\nDashboard: ${appUrl}/dashboard`
 
-  return sendAndCount({
+  return sendAccountEmail({
     from: `Tetramagnet <${fromAddress()}>`,
     to,
     // Plain text subject — no HTML escaping needed
@@ -331,7 +319,7 @@ export async function sendInviteEmail({
 
   const text = `${inviterName} invited you to join the ${workspaceName} workspace on Tetramagnet as ${roleLabel}.\n\nSet your name and password by visiting:\n${inviteUrl}\n\nThis link expires in 7 days and can be used once. If you weren't expecting this invite, ignore this email.`
 
-  return sendAndCount({
+  return sendAccountEmail({
     from: `Tetramagnet <${fromAddress()}>`,
     to,
     subject: `Join ${workspaceName} on Tetramagnet`,
@@ -360,7 +348,7 @@ export async function sendContactEmail({
     <p style="margin:0;font-size:15px;color:#444;line-height:1.6;">${safeMessage}</p>
   `)
   const text = `Contact form message from ${name}\n\n${message}`
-  return sendAndCount({
+  return sendAccountEmail({
     from: `Tetramagnet <${fromAddress()}>`,
     to,
     replyTo,

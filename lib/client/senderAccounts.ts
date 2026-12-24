@@ -68,8 +68,8 @@ export function updateSenderAccount(id: string, data: UpdateSenderAccountData): 
   return apiRequest<SenderAccount>('PATCH', API_ROUTES.senderAccounts.update(id), data)
 }
 
-export function deleteSenderAccount(id: string): Promise<ApiResponse<null>> {
-  return apiRequest<null>('DELETE', API_ROUTES.senderAccounts.delete(id))
+export function deleteSenderAccount(id: string): Promise<ApiResponse<{ deleted: boolean; warning?: string }>> {
+  return apiRequest<{ deleted: boolean; warning?: string }>('DELETE', API_ROUTES.senderAccounts.delete(id))
 }
 
 export function verifySenderAccount(id: string): Promise<ApiResponse<{ ok: boolean; message: string }>> {

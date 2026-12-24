@@ -1,11 +1,7 @@
 /**
  * Reply matching by a per-message token in the Reply-To address.
  *
- * Verified against production mail: both Brevo and Resend replace the
- * `Message-ID` we set — replies came back with `In-Reply-To` values under
- * `email.amazonses.com` and `smtp-relay.sendinblue.com`, neither of which we
- * ever see at send time — so `rfcMessageId` matched nothing. A reply is always
- * sent *to* the Reply-To, so each message now carries its own
+ * Relays can replace outgoing Message-ID headers. Give each message its own
  * `replies+<token>@domain` address, and the token is looked up first.
  */
 import test, { afterEach } from 'node:test'

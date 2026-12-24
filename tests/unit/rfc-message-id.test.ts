@@ -1,13 +1,7 @@
 /**
  * Reply correlation through an identifier we control.
  *
- * The problem this closes: every outbound message shares one common Reply-To, so
- * the address an answer arrives at says nothing about whose conversation it is.
- * Identity has to come from the threading headers — and it could not, because
- * the two providers disagree about what a "message id" is. Brevo returns the
- * real RFC `Message-ID`; Resend returns an API UUID that never appears in any
- * reply header, so replies to Resend-sent mail matched nothing and were thrown
- * away.
+ * A provider API identifier may differ from the RFC Message-ID.
  *
  * We now mint the `Message-ID` ourselves before the send, put it on the wire,
  * and store it in its own column. These tests hold three lines:
@@ -82,50 +76,15 @@ test('References is parsed in header order, oldest first', () => {
   assert.deepEqual(parseMessageIdList('   '), [])
 })
 
-// ── 2. the same id reaches whichever provider sends ─────────────────────────
-
-test('both adapters put our Message-ID on the wire, and neither invents one', async () => {
-  const calls: Array<{ provider: string; header: string | undefined; body: unknown }> = []
-
-  // Brevo goes out over fetch; capture the request body.
-  const realFetch = globalThis.fetch
-  globalThis.fetch = (async (_url: string, init?: { body?: string }) => {
-    const body = JSON.parse(String(init?.body ?? '{}')) as { headers?: Record<string, string> }
-    calls.push({ provider: 'brevo', header: body.headers?.['Message-Id'], body })
-    return { ok: true, json: async () => ({ messageId: '<brevo-returned@smtp-relay.example>' }) }
-  }) as unknown as typeof fetch
-
-  process.env.EMAIL_DELIVERY_ENABLED = 'true'
-  process.env.BREVO_API_KEY = 'test-key-not-a-secret'
-  const { sendViaBrevo } = await import('@/lib/email/providers/brevo')
-
+test('the Gmail adapter uses the dispatch Message-ID', async () => {
+  createHarness()
+  const { buildGmailMime } = await import('@/lib/email/providers/gmail')
   const ours = generateRfcMessageId()
-  const result = await sendViaBrevo({
-    to: 'lead@example.invalid',
-    from: '"A" <a@example.invalid>',
-    subject: 's',
-    html: '<p>b</p>',
-    text: 'b',
-    rfcMessageId: ours,
+  const raw = buildGmailMime({
+    to: 'to@example.invalid', from: 'from@example.invalid', subject: 'Hello',
+    text: 'Hello', html: '<p>Hello</p>', rfcMessageId: ours,
   })
-  globalThis.fetch = realFetch
-
-  assert.equal(calls.length, 1)
-  assert.equal(calls[0]!.header, `<${ours}>`, 'Brevo did not receive our Message-ID header')
-  // The provider's own id is kept separately and must not be confused with ours.
-  assert.equal(result.providerMessageId, '<brevo-returned@smtp-relay.example>')
-  assert.notEqual(normalizeMessageId(result.providerMessageId), ours)
-})
-
-test('a failover keeps one identity for one logical message', () => {
-  // The dispatch layer mints the id once and hands it to whichever provider
-  // sends. Modelled here as the contract both adapters share: given the same
-  // `rfcMessageId`, both produce the same header.
-  const ours = generateRfcMessageId()
-  const brevoHeader = formatMessageIdHeader(ours)
-  const resendHeader = formatMessageIdHeader(ours)
-  assert.equal(brevoHeader, resendHeader)
-  assert.equal(normalizeMessageId(brevoHeader), ours)
+  assert.ok(raw.includes('Message-ID: <' + ours + '>'))
 })
 
 // ── 3. the dispatch layer stores both identifiers, separately ───────────────

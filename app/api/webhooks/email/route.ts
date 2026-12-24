@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server'
-import crypto from 'crypto'
 import { suppressAddress, resolveWorkspacesForEmail } from '@/lib/email/suppression'
 import { verifyResendWebhook } from '@/lib/email/inbound/verifyResend'
 import { markEmailOpenedByProviderMessageId } from '@/lib/db/emails'
@@ -10,28 +9,7 @@ import {
 } from '@/lib/server/replyGuards'
 import { consumeRateLimit } from '@/lib/security/rate-limiter'
 import { getClientIp } from '@/lib/api/request'
-import { captureServerError, captureServerMessage } from '@/lib/observability/capture'
-
-// ─── Signature verification ───────────────────────────────────────────────────
-
-function verifyBrevoSignature(request: NextRequest): boolean {
-  const secret = process.env.BREVO_WEBHOOK_SECRET
-  if (!secret) {
-    if (process.env.NODE_ENV !== 'development') {
-      captureServerMessage('No BREVO_WEBHOOK_SECRET configured in production — rejecting request', { area: 'webhook/email:verify', provider: 'brevo' })
-      return false
-    }
-    return true // development only
-  }
-  const provided =
-    request.headers.get('X-Brevo-Webhook-Secret') ??
-    request.nextUrl.searchParams.get('token')
-  if (!provided) return false
-  const a = Buffer.from(provided)
-  const b = Buffer.from(secret)
-  if (a.length !== b.length) return false
-  return crypto.timingSafeEqual(a, b)
-}
+import { captureServerError } from '@/lib/observability/capture'
 
 // ─── Payload parsing ──────────────────────────────────────────────────────────
 
@@ -51,7 +29,6 @@ interface ParsedEvent {
 
 function eventDate(value: unknown): Date {
   if (typeof value === 'number' && value > 0) {
-    // Brevo sends epoch seconds; tolerate milliseconds too.
     return new Date(value < 10_000_000_000 ? value * 1000 : value)
   }
   if (typeof value === 'string') {
@@ -59,40 +36,6 @@ function eventDate(value: unknown): Date {
     if (!Number.isNaN(parsed.getTime())) return parsed
   }
   return new Date()
-}
-
-function parseBrevoPayload(payload: unknown): ParsedEvent | null {
-  if (!payload || typeof payload !== 'object') return null
-  const p = payload as Record<string, unknown>
-
-  const eventType = typeof p.event === 'string' ? p.event : ''
-  const email = typeof p.email === 'string' ? p.email.toLowerCase().trim() : ''
-  if (!email) return null
-  const mid = p['message-id']
-  const base = {
-    email,
-    rawEventType: eventType,
-    providerMessageId: typeof mid === 'string' ? mid : null,
-    occurredAt: eventDate(p.ts_event ?? p.ts ?? p.date),
-  }
-
-  if (eventType === 'hard_bounce' || eventType === 'invalid_email') {
-    return { ...base, kind: 'bounced', reason: 'bounce', isSoft: false }
-  }
-  if (eventType === 'soft_bounce' || eventType === 'blocked') {
-    return { ...base, kind: 'bounced', reason: 'bounce', isSoft: true }
-  }
-  if (eventType === 'spam') {
-    return { ...base, kind: 'complained', reason: 'complaint', isSoft: false }
-  }
-  if (eventType === 'delivered') {
-    return { ...base, kind: 'delivered', reason: 'bounce', isSoft: false }
-  }
-  if (eventType === 'click' || eventType === 'unique_click') {
-    return { ...base, kind: 'clicked', reason: 'bounce', isSoft: false }
-  }
-
-  return null
 }
 
 function parseResendPayload(payload: unknown): ParsedEvent | null {
@@ -136,20 +79,9 @@ function parseResendPayload(payload: unknown): ParsedEvent | null {
 async function handleOpenEvent(provider: string | null, payload: unknown): Promise<boolean> {
   if (!payload || typeof payload !== 'object') return false
   const p = payload as Record<string, unknown>
-  let providerMessageId: string | null = null
-
-  if (provider === 'resend') {
-    if (p.type !== 'email.opened') return false
-    const data = p.data && typeof p.data === 'object' ? (p.data as Record<string, unknown>) : {}
-    providerMessageId = typeof data.email_id === 'string' ? data.email_id : null
-  } else if (provider === 'brevo') {
-    const event = typeof p.event === 'string' ? p.event : ''
-    if (event !== 'opened' && event !== 'unique_opened') return false
-    const mid = p['message-id']
-    providerMessageId = typeof mid === 'string' ? mid : null
-  } else {
-    return false
-  }
+  if (p.type !== 'email.opened') return false
+  const data = p.data && typeof p.data === 'object' ? (p.data as Record<string, unknown>) : {}
+  const providerMessageId = typeof data.email_id === 'string' ? data.email_id : null
 
   if (providerMessageId) {
     await markEmailOpenedByProviderMessageId(providerMessageId)
@@ -293,11 +225,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       console.warn('[webhook/email] Resend signature verification failed')
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
-  } else if (provider === 'brevo') {
-    if (!verifyBrevoSignature(request)) {
-      console.warn('[webhook/email] Brevo signature verification failed')
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
   } else {
     console.warn('[webhook/email] Unknown provider:', provider)
     return NextResponse.json({ error: 'Unknown provider' }, { status: 400 })
@@ -317,8 +244,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ ok: true, opened: true })
   }
 
-  const parsed =
-    provider === 'brevo' ? parseBrevoPayload(payload) : parseResendPayload(payload)
+  const parsed = parseResendPayload(payload)
 
   if (!parsed) {
     // Event type we don't handle (e.g. email.sent) — acknowledge silently

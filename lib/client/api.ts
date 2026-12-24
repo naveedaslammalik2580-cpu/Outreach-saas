@@ -53,7 +53,7 @@ async function doRequest(
   if (method.toUpperCase() === 'POST' && brandId && brandId !== 'all' && brandId !== '__none__') {
     const target = path.split('?')[0]
     if (body instanceof FormData && target === '/api/leads/import/preview' && !body.has('brandId')) body.set('brandId', brandId)
-    else if (body && typeof body === 'object' && ['/api/leads', '/api/campaigns', '/api/templates', '/api/sender-accounts', '/api/batches', '/api/leads/import/context'].includes(target ?? '')) {
+    else if (body && typeof body === 'object' && ['/api/leads', '/api/templates', '/api/sender-accounts', '/api/batches', '/api/leads/import/context'].includes(target ?? '')) {
       body = { brandId, ...body }
     }
   }

@@ -141,12 +141,9 @@ async function seedWorkflowFixture(h: Harness) {
     })
   }
 
-  // Template, campaign, email logs, reply, and notifications
+  // Template, email logs, reply and notifications
   await h.prisma.emailTemplate.create({
     data: { id: 'tpl1', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'owner1', name: 'T1', subject: 'Orig Subj', body: 'Orig Body' },
-  })
-  await h.prisma.campaign.create({
-    data: { id: 'cmp1', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'owner1', name: 'Cmp1', subject: 'S', body: 'B', senderAccountId: 'snd1' },
   })
   await h.prisma.emailLog.create({
     data: {
@@ -157,7 +154,7 @@ async function seedWorkflowFixture(h: Harness) {
       senderAccountId: 'snd2',
       sentById: 'admin1',
       ownerId: 'admin1',
-      campaignId: 'cmp1',
+      batchId: 'other-batch',
       subject: 'Hi',
       body: 'Body',
       status: 'DELIVERED',
@@ -175,7 +172,7 @@ async function seedWorkflowFixture(h: Harness) {
       senderAccountId: 'snd1',
       sentById: 'owner1',
       ownerId: 'owner1',
-      campaignId: 'cmp1',
+      batchId: 'batch1',
       subject: 'Hi',
       body: 'Body',
       status: 'DELIVERED',
@@ -263,7 +260,8 @@ async function makeBatch(
 async function freshSender(h: Harness, owner: string, email = 'fresh@example.com'): Promise<string> {
   const id = `snd-${Math.random().toString(36).slice(2, 10)}`
   await h.prisma.senderAccount.create({
-    data: { id, brandId: 'brand1', name: 'Fresh', email, ownerId: owner, workspaceId: 'ws1', isActive: true, dailySent: 0, dailyLimit: 200 },
+    data: { id, brandId: 'brand1', name: 'Fresh', email, ownerId: owner, workspaceId: 'ws1',
+      mailboxConnection: { ownerId: owner, status: 'CONNECTED' }, isActive: true, dailySent: 0, dailyLimit: 200 },
   })
   await h.prisma.user.update({ where: { id: owner }, data: { defaultSenderAccountId: id } })
   return id
@@ -476,22 +474,23 @@ test('pause, resume and repeated sends never duplicate a sent recipient', async 
 test('a member with no default sender cannot approve', async () => {
   const h = createHarness()
   await seedWorkflowFixture(h)
-  setActor('admin1')
+  setActor('owner2')
 
   const id = await makeBatch(h, 'owner2', null, 2)
   const approveRoute = h.load<typeof import('@/app/api/batches/[id]/approve/route')>('app/api/batches/[id]/approve/route.js')
   const blocked = await callJson(approveRoute.POST, 'POST', `/api/batches/${id}/approve`, undefined, { params: { id } })
   assert.equal(blocked.status, 422)
-  assert.match(blocked.payload.error, /admin must assign/i)
+  assert.match(blocked.payload.error, /connected Gmail/i)
 })
 
 test('an inactive sender blocks approval', async () => {
   const h = createHarness()
   await seedWorkflowFixture(h)
-  setActor('admin1')
+  setActor('owner2')
 
   await h.prisma.senderAccount.create({
-    data: { id: 'snd-inact', brandId: 'brand1', name: 'Inactive', email: 'inactive@sender.invalid', ownerId: 'admin1', workspaceId: 'ws1', isActive: false, dailySent: 0, dailyLimit: 200 },
+    data: { id: 'snd-inact', brandId: 'brand1', name: 'Inactive', email: 'inactive@sender.invalid', ownerId: 'owner2', workspaceId: 'ws1',
+      mailboxConnection: { ownerId: 'owner2', status: 'CONNECTED' }, isActive: false, dailySent: 0, dailyLimit: 200 },
   })
   const id = await makeBatch(h, 'owner2', 'snd-inact', 2)
   const approveRoute = h.load<typeof import('@/app/api/batches/[id]/approve/route')>('app/api/batches/[id]/approve/route.js')
@@ -500,7 +499,7 @@ test('an inactive sender blocks approval', async () => {
   assert.match(blocked.payload.error, /inactive/i)
 })
 
-test("a user can pick any sender on the batch's brand, and none from another", async () => {
+test('a user can pick only their own Gmail sender for this brand', async () => {
   const h = createHarness()
   await seedWorkflowFixture(h)
   setActor('owner1')
@@ -514,7 +513,7 @@ test("a user can pick any sender on the batch's brand, and none from another", a
     defaultSenderAccountId: string | null
   }
   assert.ok(Array.isArray(payload.items), 'member senders must arrive under `items`')
-  assert.ok(payload.items.some((s) => s.id === 'snd2'), 'an admin-created sender on their brand is offered')
+  assert.deepEqual(payload.items.map(s => s.id), ['snd1'])
   assert.ok(payload.items.every((s) => s.brandId === 'brand1'))
 })
 
@@ -663,7 +662,7 @@ test('switching sender requires explicit action and never happens automatically'
 test('switching back to an exhausted sender is refused', async () => {
   const h = createHarness()
   await seedWorkflowFixture(h)
-  setActor('admin1')
+  setActor('owner1')
 
   const exhausted = await freshSender(h, 'owner1', 'used-up@example.com')
   const spare = await freshSender(h, 'owner1', 'spare@example.com')
@@ -900,7 +899,7 @@ test('performance figures reconcile with the underlying rows', async () => {
 })
 
 const PERFORMANCE_FIELDS = [
-  'activeBatches', 'activeCampaigns', 'bounced', 'brevoSent', 'clicked', 'delivered', 'email',
+  'activeBatches', 'bounced', 'clicked', 'delivered', 'email',
   'emailsAccepted', 'emailsAttempted', 'failed', 'gmailSent', 'leadsOwned', 'leadsReplied',
   'mailboxStatus', 'manualReplyRecords', 'name', 'opened', 'pendingFollowUps', 'replyMessages',
   'replyRate', 'resendSent', 'role', 'uniqueLeadsContacted', 'userId',
@@ -944,7 +943,7 @@ test('repeated status events do not inflate the email count', async () => {
   assert.equal(after.emailsAttempted, before.emailsAttempted, 'counted per message, not per event')
 })
 
-test('performance filters by user, date range and campaign', async () => {
+test('performance filters by user, date range and batch', async () => {
   const h = createHarness()
   await seedWorkflowFixture(h)
   setActor('admin1')
@@ -958,11 +957,13 @@ test('performance filters by user, date range and campaign', async () => {
   const noWindow = (await callJson(perfRoute.GET, 'GET', '/api/performance?from=1990-01-01&to=1990-01-02')).payload.data.rows as any[]
   assert.ok(noWindow.every((r) => r.emailsAttempted === 0))
 
-  const campaign = (await callJson(perfRoute.GET, 'GET', '/api/performance?campaignId=cmp1')).payload.data.rows as any[]
+  const batch = (await callJson(perfRoute.GET, 'GET', '/api/performance?batchId=batch1')).payload.data.rows as any[]
   const expected = h.prisma.emailLog.rows.filter(
-    (e) => e['campaignId'] === 'cmp1' && e['sentById'] === 'owner1' && e['status'] !== 'SCHEDULED',
+    (e) => e['batchId'] === 'batch1' && e['sentById'] === 'owner1' && e['status'] !== 'SCHEDULED',
   ).length
-  assert.equal(campaign.find((r) => r.userId === 'owner1')!.emailsAttempted, expected)
+  assert.equal(batch.find((r) => r.userId === 'owner1')!.emailsAttempted, expected)
+  const missing = await callJson(perfRoute.GET, 'GET', '/api/performance?batchId=unknown')
+  assert.ok(missing.payload.data.rows.every((r: { emailsAttempted: number }) => r.emailsAttempted === 0))
 })
 
 test('performance keeps historical attribution after reassignment', async () => {

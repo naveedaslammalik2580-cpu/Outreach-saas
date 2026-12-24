@@ -2,8 +2,7 @@
 
 A multi-tenant email outreach platform: Next.js 14 (App Router), TypeScript,
 Tailwind CSS, Prisma, PostgreSQL via Supabase (Mumbai region), JWT auth, and
-three sending paths — a sender's own connected Gmail mailbox, or Brevo
-(primary) with Resend fallback for senders without one.
+Gmail for outreach. Resend handles account email and incoming replies.
 
 > **Project status — 2026-12-16.** Working locally against the real Supabase
 > database. Gmail own-mailbox sending was built and proven end to end locally
@@ -16,7 +15,7 @@ three sending paths — a sender's own connected Gmail mailbox, or Brevo
 
 ---
 
-## The core model: Workspace → Brand → Campaign
+## The core model
 
 Getting this hierarchy right is the whole architecture, and the three levels are
 routinely confused.
@@ -25,12 +24,11 @@ routinely confused.
 | --- | --- |
 | **Workspace** | One tenant. The isolation boundary — nothing ever crosses it. |
 | **Brand** | A permanent business identity inside a workspace: *Tetragenuis*, *Pentium Solution*, *TETRCPA*. |
-| **Campaign** | One outreach initiative run **for** a brand — "Agency Partnership Outreach, September 2026". |
-| **Batch** | One enrolment of specific recipients into a campaign's sequence, reviewed and approved as a unit. |
+| **Batch** | A group of leads, a sequence and a sending schedule reviewed and approved together. |
 | **Sequence** | The initial email plus its follow-up steps, inside a batch. |
 
-A brand has many campaigns. **A campaign is not a brand.** Leads, senders,
-templates, campaigns, batches, message history, replies, follow-ups and queued
+A brand can have many batches. Leads, senders, templates, batches,
+message history, replies, follow-ups and queued
 work all resolve to exactly one brand.
 
 ### Who can see what
@@ -57,7 +55,7 @@ used to enumerate a tenant.
 ## Features
 
 - **Multi-tenant workspaces** with `ADMIN` / `USER` roles.
-- **Brand architecture** — brand-scoped leads, senders, templates, campaigns,
+- **Brand architecture** — brand-scoped leads, senders, templates,
   batches, history, replies, notifications, metrics and follow-ups; brands are
   archived, never casually deleted.
 - **Approval-based outreach** — an imported set becomes a batch that a person
@@ -70,17 +68,15 @@ used to enumerate a tenant.
 - **Gmail own-mailbox sending** — each sender's owner connects their own Gmail
   via OAuth (send-only scope `gmail.send`, plus `openid`/`email` to identify
   the account; no inbox read). The connected Google account's email must match
-  the sender account exactly. The refresh token is stored encrypted. A sender
-  with a connected mailbox sends **through Gmail only** — there is deliberately
-  no silent Brevo/Resend fallback, so a Gmail rejection is reported, not masked.
-  Senders without a connected mailbox use Brevo → Resend.
+  the sender account exactly. The refresh token is stored encrypted. Only the
+  owner can send. Missing or disconnected mailboxes block outreach.
 - **Open and click tracking** — both built. Opens use a signed tracking pixel;
   clicks rewrite outbound http(s) links through a signed redirect
   (`/api/track/click/…`). Unsubscribe and `mailto:` links are never rewritten.
   Dashboard shows Open Rate and Click Rate; Email History has a **Clicked**
   filter. Caveat: mail-scanner/security-gateway clicks (and Apple Mail Privacy
   opens) can inflate both — treat them as directional, not proof a human acted.
-- **Performance** — admins see per-user sent counts with a Gmail/Brevo/Resend
+- **Performance** — admins see per-user sent counts with a Gmail/Resend
   provider breakdown in **Settings → Performance**; regular users see their own
   **My Performance** on the dashboard.
 - **Compact UI** — page title in the top bar, one primary button in the tabs
@@ -109,10 +105,10 @@ used to enumerate a tenant.
 | Frontend / backend | Working locally against the real database; pages consolidated into tabbed screens (Outreach, Resources, Settings). |
 | Database | Supabase Postgres (Mumbai), connected and in local use. Schema: **35 models, 18 enums, 15 migrations** in `prisma/`. |
 | Gmail sending | Built and **proven locally 2026-12-16** (connected sender → Gmail inbox). Google app is in **Testing** mode: max 100 test users, refresh tokens expire after **7 days**, so connections need periodic reconnect until the app is verified/published. |
-| Brevo / Resend sending | Built; used for senders with no connected Gmail. |
+| Resend | Account emails, incoming replies and historical delivery events. |
 | Tracking | Open pixel + signed click redirect built (clicks added 2026-12-16). |
 | Seed | Guarded development seed in `prisma/seed.ts`; demo logins exist **only if it has been seeded**. |
-| Workers / cron | `node-cron` in-process (`lib/jobs/scheduler.ts`). Runs only while a server process stays up; **will not work on Vercel serverless as-is** — fix before deploying. |
+| Workers / cron | External scheduler calls `POST /api/cron/run` for each job in `lib/jobs/schedule.ts`. |
 | Deployment | Not deployed. Vercel is disconnected from GitHub; pushes do not deploy. |
 | Billing | `Plan` enum label only (`FREE`/`PRO`/`ENTERPRISE`). No Stripe, no plan limits enforced. |
 
@@ -196,11 +192,10 @@ anywhere, and never commit it.**
 | `SEED_DATABASE_URL` | Seed connection. Falls back to `MIGRATION_DATABASE_URL`, then `DIRECT_URL`. |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | 64-byte hex secrets. |
 | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Transactional auth email. |
-| `BREVO_API_KEY` | Primary outreach provider. |
-| `RESEND_WEBHOOK_SECRET`, `BREVO_WEBHOOK_SECRET`, `RESEND_INBOUND_WEBHOOK_SECRET` | Webhook signature verification. |
+| `RESEND_WEBHOOK_SECRET`, `RESEND_INBOUND_WEBHOOK_SECRET` | Webhook signature verification. |
 | `INBOUND_REPLY_ADDRESS` | Reply-To for inbound reply routing. Legacy `INBOUND_EMAIL_ADDRESS` still works as a fallback. |
 | `NEXT_PUBLIC_APP_URL` | Public URL used in email links and the Gmail OAuth redirect. |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Gmail mailbox OAuth (Google Cloud project with Gmail API enabled). Blank = Gmail connect feature off; Brevo/Resend sending is unchanged. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Gmail mailbox OAuth (Google Cloud project with Gmail API enabled). Blank = Gmail connect feature off; Resend sending is unchanged. |
 | `GOOGLE_REDIRECT_URI` | Optional override. Defaults to `<NEXT_PUBLIC_APP_URL>/api/mailbox/gmail/callback` — that exact URI must be registered on the Google OAuth client. |
 | `ENCRYPTION_KEY` | 64-char hex. **Required for Gmail connect** — it encrypts stored refresh tokens. **Never change it after mailboxes are connected**, or every stored token becomes unreadable and each sender must reconnect. |
 | `NEXT_PUBLIC_SENTRY_DSN` | Optional. Blank disables Sentry. |
@@ -277,11 +272,11 @@ working in this repository.
 app/
 ├── api/               REST endpoints (incl. mailbox/gmail OAuth, track/open+click)
 ├── dashboard/         Stat cards (incl. Click Rate), My Performance, tasks
-├── outreach/          Tabbed: batches, campaigns, follow-ups, email history
+├── outreach/          Tabbed batches, follow-ups, email history
 ├── resources/         Tabbed: templates, sender accounts
 ├── leads/  replies/  notifications/
 ├── settings/          Admin-only tabs: Brands, Team, Performance, Settings
-├── batches/[id]/  campaigns/[id]/  leads/[id]/
+├── batches/[id]/  leads/[id]/
 └── (public)           login, register, reset, verify, privacy, terms
 
 components/            Shared React components (ui/, brands/, leads/, batches/…)
@@ -293,9 +288,9 @@ lib/
 ├── config/            Environment and database-role validation
 ├── context/           Auth and brand React context
 ├── db/                Prisma client and the data-access layer
-├── email/             Providers (gmail/brevo/resend), mailbox OAuth, open/click
+├── email/             Gmail outreach, Resend account mail and inbound replies, open/click
 │                      tracking, rendering, suppression, transactional
-├── jobs/              node-cron scheduler (in-process; see Known limits)
+├── jobs/              External cron job registry and schedules
 ├── names/  retry/  safety/  security/  server/  templates/  workflow/  xlsx/
 
 prisma/
@@ -310,10 +305,11 @@ tests/browser/         Playwright specs (4 files) — manual, no CI
 
 ## Known limits
 
-- **Not deployed; cron won't survive serverless.** Background jobs are
-  `node-cron` timers inside the server process. They work only while that
-  process runs and will not work on Vercel serverless as-is — move to an
-  external scheduler / always-on worker before deploying.
+- **Scheduling requires an external trigger.** Confirm that the sequence
+  worker and retries are configured in the deployed environment. The app
+  registers no in-process timers. Legacy campaigns are retired. Existing
+  messages stay in Email History and pending campaigns are never automatically
+  converted into batches.
 - **Gmail connections expire.** The Google app is in Testing mode (100 test
   users, 7-day refresh-token expiry). Publishing/verifying the app is the fix.
 - **Password reset and invite mail** only reaches the Resend account owner

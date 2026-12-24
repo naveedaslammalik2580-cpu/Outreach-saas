@@ -32,7 +32,7 @@ export default function TermsPage() {
 
           <section>
             <h2 className="text-base font-bold text-ink mb-3">2. Description of Service</h2>
-            <p>Tetramagnet is a SaaS platform for managing email outreach campaigns, leads, follow-ups, and sender accounts. Features include campaign management, email scheduling, template management, and analytics. The Service is provided on an “as-is” basis and features may change over time.</p>
+            <p>Tetramagnet is a SaaS platform for managing email outreach batches, leads, follow-ups, and sender accounts. Features include batch management, email scheduling, template management, and analytics. The Service is provided on an “as-is” basis and features may change over time.</p>
           </section>
 
           <section>

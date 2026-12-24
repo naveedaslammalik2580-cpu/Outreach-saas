@@ -282,7 +282,7 @@ async function importOneFor(h: Harness, targetUserId: string, email: string): Pr
 
 // ── manual one-off sending ──────────────────────────────────────────────────
 
-test('manual send may use any sender on the lead’s brand, whoever created it', async () => {
+test('manual send refuses another mailbox on the same brand', async () => {
   const h = createHarness()
   await seedAutomationFixture(h)
   const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
@@ -299,7 +299,8 @@ test('manual send may use any sender on the lead’s brand, whoever created it',
     source: 'MANUAL' as never,
     idempotencyKey: 'manual-brand-1',
   })
-  assert.equal(res.outcome, 'ACCEPTED', res.reason)
+  assert.equal(res.reason, 'SENDER_NOT_ASSIGNED')
+  assert.equal(h.provider.calls.length, 0)
 })
 
 test('manual send refuses a sender from another brand', async () => {
@@ -324,7 +325,7 @@ test('manual send refuses a sender from another brand', async () => {
   assert.equal(h.prisma.emailLog.rows.some((e) => e['leadId'] === 'lead1'), false)
 })
 
-test('an admin sending for a member uses the member’s sender and attributes both', async () => {
+test('an admin cannot send from a member mailbox', async () => {
   const h = createHarness()
   await seedAutomationFixture(h)
   const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
@@ -341,13 +342,9 @@ test('an admin sending for a member uses the member’s sender and attributes bo
     source: 'MANUAL' as never,
     idempotencyKey: 'manual-attrib',
   })
-  assert.equal(res.outcome, 'ACCEPTED')
-
-  const log = h.prisma.emailLog.rows.find((e) => e['id'] === res.emailLogId)!
-  assert.equal(log['ownerId'], 'owner1', 'outreach belongs to the lead owner')
-  assert.equal(log['sentById'], 'owner1')
-  assert.equal(log['actingUserId'], 'admin1', 'the admin who pressed send is recorded')
-  assert.equal(log['source'], 'MANUAL')
+  assert.equal(res.reason, 'SENDER_NOT_ASSIGNED')
+  assert.equal(h.prisma.emailLog.rows.length, 0)
+  assert.equal(h.provider.calls.length, 0)
 })
 
 test('manual send consumes the same daily counter as automated steps', async () => {

@@ -39,7 +39,7 @@ import { DATABASE_OPERATIONS_DISABLED_MESSAGE } from '@/lib/safety/controls'
  * Workspace, ADMIN user, one ACTIVE brand, and the ADMIN's membership of that
  * brand. The brand is not optional: every list endpoint scopes by
  * `listAccessibleBrandIds`, which for a workspace with no brands returns an empty
- * set, so leads, campaigns, templates and metrics would all silently read as empty
+ * set, so leads, batches, templates and metrics would all silently read as empty
  * and no brand-scoped work could be created. The onboarding checklist has no
  * "create a brand" step either, so nothing would prompt the new owner to fix it.
  *

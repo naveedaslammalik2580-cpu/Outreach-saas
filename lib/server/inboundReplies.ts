@@ -108,20 +108,9 @@ export type Resolution =
  *   1. `In-Reply-To` → `rfcMessageId` (unique; minted by us before sending)
  *   2. `References`  → `rfcMessageId`, walked from the end, so the most precise
  *      referenced message wins rather than our newest row
- *   3. any candidate → Brevo `providerMessageId`, only when exactly one Brevo
- *      message carries it
- *
- * Steps 1–3 are kept as fallbacks for mail sent before tokens existed and for
- * any path that ever loses the sub-address.
- *
- * Step 3 exists because Brevo reports the `Message-ID` it put on the wire in its
- * send response, and that value is stored as `providerMessageId`. For mail sent
- * before we minted our own identifier it is the only one there is; for newer
- * mail it guards against Brevo having replaced our header with its own. It is
- * Brevo-only by construction: Resend's stored value is an API UUID that never
- * appears in a reply header. `providerMessageId` is not unique in the schema, so
- * a value shared by more than one row is treated as unrecognised rather than
- * picking one.
+ *   3. For historical mail only, match a unique provider-issued RFC ID.
+ *      Current adapters return API identifiers that cannot safely match
+ *      reply headers. Keep the historical provider predicate narrow.
  */
 export async function resolveOriginatingMessage(
   threading: ThreadingHeaders,

@@ -292,7 +292,7 @@ export function TemplatesPanel() {
         onConfirm={() => void handleConfirmDelete()}
         loading={confirmState.loading}
         title="Delete template?"
-        message="This will permanently delete the template. Any campaigns using it will be unaffected."
+        message="This will permanently delete the template. Existing batch messages will keep their saved content."
         confirmLabel="Delete Template"
       />
     </>

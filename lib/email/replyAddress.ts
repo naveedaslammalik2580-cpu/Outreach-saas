@@ -42,12 +42,9 @@ export function inboundReplyAddress(): string | undefined {
 
 // ─── Per-message reply tokens ─────────────────────────────────────────────────
 //
-// Both Brevo and Resend replace the `Message-ID` we set with one of their own,
-// and neither tells us the value they used, so a reply's `In-Reply-To` cannot be
-// matched to the message it answers. The address is the one thing a mail client
-// is guaranteed to echo back unchanged: replying goes *to* the Reply-To. Each
-// message therefore gets its own sub-address, `replies+<token>@domain`, and the
-// token is the conversation key.
+// A relay may replace the Message-ID, preventing header correlation.
+// Use a tokenized Reply-To as the primary way to find the conversation.
+// Each message gets a sub-address, `replies+<token>@domain`, and the
 //
 // The token is random, carries no information and is stored on the EmailLog.
 // It is lowercase alphanumeric rather than nanoid's mixed-case alphabet because

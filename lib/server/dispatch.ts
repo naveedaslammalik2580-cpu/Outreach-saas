@@ -1,7 +1,7 @@
 /**
  * The one path every outbound outreach message travels.
  *
- * Sequences, one-off manual messages, campaigns and retries all call
+ * Batch sequences, one-off manual messages and retries all call
  * `dispatchOutreach`. There is no second route to the provider, so eligibility,
  * suppression, quota and attribution cannot be bypassed by using a different
  * endpoint.
@@ -55,7 +55,6 @@ import { principalBrandAccessWithin } from './brandAccess'
 import { resolveSignatureForSend } from './signatureResolution'
 import { renderSignatureHtml, renderSignatureText, type SignatureForRender } from '@/lib/email/signatureRenderer'
 import { simplifyEmailHtml, htmlToPlainText } from '@/lib/email/bodyHtml'
-import { campaignSnapshotFor, evaluateCampaignApproval } from './campaignApproval'
 import {
   commitDispatchCapacity,
   effectiveSenderDailyLimit,
@@ -87,7 +86,6 @@ export interface DispatchInput {
   body: string
   source: EmailSource
   batchId?: string | null
-  campaignId?: string | null
   batchStepNumber?: number | null
   inReplyToEmailLogId?: string | null
   /**
@@ -119,7 +117,9 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     }
   }
 
-  let campaignDailyLimit: number | null = null
+  if (input.source === EmailSource.CAMPAIGN || ('campaignId' in input && input.campaignId)) {
+    return { ok: false, outcome: SendOutcome.FAILED, reason: 'CAMPAIGN_RETIRED', error: 'Use Batches in Outreach.' }
+  }
   const brandAllowed = await prisma.$transaction(async (tx) => {
     if (!await principalBrandAccessWithin(tx, input.ownerId, input.workspaceId, input.brandId)) return false
     if (input.actingUserId) {
@@ -130,20 +130,13 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       id: input.leadId, workspaceId: input.workspaceId, brandId: input.brandId, ownerId: input.ownerId,
     } })
     if (!lead) return false
-    if (input.source === EmailSource.CAMPAIGN && !input.campaignId) return false
-    if (input.campaignId) {
-      const campaign = await tx.campaign.findFirst({ where: {
-        id: input.campaignId, workspaceId: input.workspaceId, brandId: input.brandId, ownerId: input.ownerId,
-      } })
-      if (!campaign || campaign.status !== 'ACTIVE' ||
-          !evaluateCampaignApproval(campaign, await campaignSnapshotFor(tx, campaign)).approved ||
-          campaign.senderAccountId !== input.senderAccountId || campaign.subject !== input.subject || campaign.body !== input.body) return false
-      campaignDailyLimit = campaign.dailyLimit
-      if (!await tx.campaignLead.findFirst({ where: { campaignId: campaign.id, leadId: input.leadId, brandId: input.brandId } })) return false
+    if (input.batchId) {
+      const batch = await tx.outreachBatch.findFirst({
+        where: { id: input.batchId, workspaceId: input.workspaceId, brandId: input.brandId, ownerId: input.ownerId },
+        select: { approvedById: true },
+      })
+      if (!batch || batch.approvedById !== input.ownerId) return false
     }
-    if (input.batchId && !await tx.outreachBatch.findFirst({ where: {
-      id: input.batchId, workspaceId: input.workspaceId, brandId: input.brandId, ownerId: input.ownerId,
-    } })) return false
     if (input.inReplyToEmailLogId && !await tx.emailLog.findFirst({ where: {
       id: input.inReplyToEmailLogId, workspaceId: input.workspaceId, brandId: input.brandId, leadId: input.leadId,
     } })) return false
@@ -160,7 +153,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
 
   const workspace = await prisma.workspace.findUnique({
     where: { id: input.workspaceId },
-    select: { timezone: true, emailProvider: true },
+    select: { timezone: true },
   })
   if (!workspace) {
     return { ok: false, outcome: SendOutcome.FAILED, reason: 'WORKSPACE_NOT_FOUND' }
@@ -180,6 +173,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   }
 
   const senderCheck = await checkSenderEligibility({
+    actingUserId: input.actingUserId,
     senderAccountId: input.senderAccountId,
     ownerId: input.ownerId,
     workspaceId: input.workspaceId,
@@ -286,10 +280,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   }
 
   // ── 2. reserve capacity before the provider is touched ──────────────────
-  // Both counters must have room: the sender account's shared daily limit
-  // (min of its configured dailyLimit and the warmup ramp, counted across
-  // every user sending through it) and, for a campaign send, the campaign's
-  // own dailyLimit. The reservation is atomic per counter; see quota.ts.
+  // Manual sends and batch steps share the mailbox limit and warmup ramp.
   const day = workspaceDay(new Date(), workspace.timezone)
   const quota: DispatchQuota = {
     sender: {
@@ -298,28 +289,9 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       day,
       limit: effectiveSenderDailyLimit(sender),
     },
-    campaign:
-      input.campaignId && campaignDailyLimit !== null
-        ? {
-            workspaceId: input.workspaceId,
-            campaignId: input.campaignId,
-            day,
-            limit: Math.max(0, Math.floor(campaignDailyLimit)),
-          }
-        : null,
   }
   const reservation = await reserveDispatchCapacity(quota)
   if (!reservation.ok) {
-    if (reservation.scope === 'campaign') {
-      return {
-        ok: false,
-        outcome: SendOutcome.FAILED,
-        reason: 'CAMPAIGN_DAILY_LIMIT_REACHED',
-        error:
-          `This campaign has reached its daily limit of ${reservation.limit} sends today. ` +
-          'Remaining recipients stay queued for the daily reset.',
-      }
-    }
     return {
       ok: false,
       outcome: SendOutcome.FAILED,
@@ -364,22 +336,13 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   // that is meant to be prose, which is exactly what a filter looks for.
   const textBody = htmlToPlainText(htmlBody) + (signatureText ? `\n\n${signatureText}` : '')
 
-  // Minted here, once, before any provider is chosen. The dispatch layer owns
-  // the logical message identity: if Brevo refuses and Resend sends the retry,
-  // both carry this same value, so the conversation has one identifier whatever
-  // path it took. Adapters never generate their own.
+  // Keep the RFC identifier and inbound reply token with the same claim.
   const rfcMessageId = generateRfcMessageId()
-  // The reply-matching key, minted with the Message-ID and for the same reason:
-  // one logical message keeps one token whichever provider sends it. It travels
-  // in the Reply-To, which providers leave alone.
   const replyToken = generateReplyToken()
-  // Our own open-tracking pixel, keyed to this message's Message-ID, so opens
-  // are recorded whichever provider delivers it. HTML part only.
   // Pixel first, then the signature. A client that clips a long message clips
   // from the bottom, and an unloaded pixel records no open at all.
   // Links in the body and signature are wrapped through the click redirect
-  // before any provider is chosen, so clicks are recorded the same way for
-  // Gmail, Brevo and Resend sends. Unsubscribe and mailto links are untouched.
+  // Unsubscribe and mailto links are untouched.
   const trackedHtmlBody =
     rewriteLinksForClickTracking(htmlBody, appUrl, rfcMessageId) +
     openPixelHtml(appUrl, rfcMessageId) +
@@ -433,12 +396,12 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   let ambiguous = false
   try {
     providerResult = await dispatchToProvider({
+      mailboxOwnerId: input.ownerId,
       to: lead.email,
       from: fromHeader,
       subject: renderedSubject,
       html: trackedHtmlBody,
       text: textBody,
-      forceProvider: (workspace.emailProvider ?? 'auto') as 'auto' | 'mailbox' | Provider,
       senderAccountId: sender.id,
       workspaceId: input.workspaceId,
       // `replies+<token>@domain`: the reply comes back to the address that
@@ -513,7 +476,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       from: fromHeader,
       // Kept even on a definite failure: the headers carried this token, and
       // if any copy of the message was delivered anyway (provider said no
-      // but sent, a failover copy, a forwarded original) its
+      // but sent, a forwarded original) its
       // List-Unsubscribe link must still resolve to this log.
       unsubscribeToken,
       providerMessageId: null,
@@ -540,7 +503,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       outcome: SendOutcome.FAILED,
       emailLogId: log.id,
       reason: 'PROVIDER_REJECTED',
-      error: providerResult.error ?? 'Send failed',
+      error: providerResult.reason ?? providerResult.error ?? 'Send failed',
     }
   }
 
@@ -595,7 +558,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
  * Raises a notification for a send, when the send is one a person should hear
  * about.
  *
- * The restraint here is the point. A sequence step or a campaign send happens
+ * The restraint here is the point. A sequence step happens
  * hundreds of times an hour and already reports itself through the batch
  * notifications (`BATCH_READY_FOR_REVIEW`, `SEQUENCE_COMPLETED`) and the email
  * log, so announcing each one individually would bury everything else in the
@@ -705,7 +668,6 @@ function writeLog(input: DispatchInput, fields: LogFields) {
       senderAccountId: fields.senderAccountId,
       source: input.source,
       batchId: input.batchId ?? null,
-      campaignId: input.campaignId ?? null,
       batchStepNumber: input.batchStepNumber ?? null,
       inReplyToEmailLogId: input.inReplyToEmailLogId ?? null,
       provider: fields.provider,

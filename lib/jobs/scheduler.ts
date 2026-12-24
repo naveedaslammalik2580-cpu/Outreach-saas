@@ -1,11 +1,9 @@
 /**
  * In-process scheduling is retired.
  *
- * Production runs on Vercel, which has no long-lived process, so node-cron
- * timers registered here never fired — four of the five jobs silently never
- * ran. All five jobs are now triggered externally: Supabase pg_cron POSTs
- * to /api/cron/run with { "job": "<name>" } on each job's interval (see
- * JOB_SCHEDULE in schedule.ts), and lib/jobs/registry.ts dispatches.
+ * Each job in JOB_SCHEDULE requires an external trigger. Supabase pg_cron
+ * can POST the job name to /api/cron/run on the configured interval.
+ * The registry accepts batch sequence work and has no campaign sender.
  *
  * startScheduler stays as a no-op so any stale import keeps working and
  * logs why nothing was registered, instead of failing at startup.

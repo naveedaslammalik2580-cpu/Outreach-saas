@@ -9,8 +9,8 @@
  * Three rules this file keeps:
  *
  *  1. **Nothing here is dispatchable.** Every `SendWorkItem` is in a terminal
- *     state, both batches are COMPLETED or PAUSED_BY_USER, neither campaign is
- *     ACTIVE, and the one follow-up is scheduled in the future. Running a
+ *     state, both batches are COMPLETED or PAUSED_BY_USER, and the follow-up
+ *     is scheduled in the future. Running a
  *     worker against a seeded database sends no email, because there is nothing
  *     for it to claim.
  *  2. **Every address is fictional.** `.example` and `.invalid` are reserved by
@@ -24,7 +24,6 @@
 import {
   PrismaClient,
   BatchState,
-  CampaignStatus,
   EmailSource,
   EmailStatus,
   LeadQualification,
@@ -484,78 +483,6 @@ async function main() {
     },
   })
 
-  // ── Campaigns ─────────────────────────────────────────────────────────────
-  // Neither is ACTIVE. One has never been reviewed; the other was approved and
-  // then paused, which is the state where an edit must invalidate the approval.
-
-  const draftCampaign = await prisma.campaign.create({
-    data: { brandId: tetragenuis.id, senderBrandId: tetragenuis.id, templateBrandId: tetragenuis.id,
-      name: 'Q3 freight operators',
-      subject: 'Reducing handling time at {{company}}',
-      body: 'Hi {{firstName}},\n\nA short note about handling time.\n\n{{senderName}}',
-      status: CampaignStatus.DRAFT,
-      dailyLimit: 40,
-      followUpDays: 4,
-      fromEmail: northwindSender.email,
-      senderAccountId: northwindSender.id,
-      templateId: introTemplate.id,
-      ownerId: ada.id,
-      workspaceId: northwind.id,
-    },
-  })
-
-  const approvedPausedCampaign = await prisma.campaign.create({
-    data: { brandId: tetragenuis.id, senderBrandId: tetragenuis.id,
-      name: 'Regional carriers — paused',
-      subject: 'Introduction from Northwind',
-      body: 'Hi {{firstName}},\n\nWe work with carriers in your region.\n\n{{senderName}}',
-      status: CampaignStatus.PAUSED,
-      dailyLimit: 25,
-      followUpDays: 3,
-      fromEmail: rafSender.email,
-      senderAccountId: rafSender.id,
-      ownerId: raf.id,
-      workspaceId: northwind.id,
-      sent: 2,
-      opened: 1,
-      replied: 1,
-      // Approved, then paused by a person. An edit from here invalidates the
-      // approval: the snapshot no longer matches the live content.
-      approvedAt: daysAgo(7),
-      approvedById: ada.id,
-      approvedSnapshot: snapshotOf(['Introduction from Northwind', 'v1', rafSender.id]),
-    },
-  })
-
-  await prisma.campaignLead.createMany({
-    data: [
-      { brandId: danaRaf.brandId, campaignId: approvedPausedCampaign.id, leadId: danaRaf.id, status: 'SENT' },
-      { brandId: omar.brandId, campaignId: approvedPausedCampaign.id, leadId: omar.id, status: 'REPLIED' },
-      { brandId: pia.brandId, campaignId: draftCampaign.id, leadId: pia.id, status: 'PENDING' },
-    ],
-  })
-
-  await prisma.followUpSequence.createMany({
-    data: [
-      {
-        campaignId: approvedPausedCampaign.id,
-        stepNumber: 1,
-        delayDays: 0,
-        subject: 'Introduction from Northwind',
-        body: 'Hi {{firstName}},\n\nWe work with carriers in your region.\n\n{{senderName}}',
-      },
-      {
-        campaignId: approvedPausedCampaign.id,
-        stepNumber: 2,
-        delayDays: 4,
-        subject: 'Re: Introduction from Northwind',
-        body: 'Hi {{firstName}},\n\nClosing the loop on this.\n\n{{senderName}}',
-      },
-    ],
-  })
-
-  console.log('✅ Campaigns: 2 (1 draft/unreviewed, 1 approved then paused)')
-
   // ── Batches ───────────────────────────────────────────────────────────────
   // A completed batch and a batch the owner paused. Neither can dispatch:
   // COMPLETED has no pending steps, and PAUSED_BY_USER is never overridden.
@@ -719,9 +646,9 @@ async function main() {
       source: EmailSource.SEQUENCE_INITIAL,
       batchId: completedBatch.id,
       batchStepNumber: 1,
-      provider: 'brevo',
+      provider: 'gmail',
       outcome: SendOutcome.ACCEPTED,
-      providerMessageId: 'seed-brevo-0001',
+      providerMessageId: 'seed-gmail-0001',
       idempotencyKey: `seq:${completedBatch.id}:${danaRecipient.id}:1:v1`,
       unsubscribeToken: 'seed-unsub-token-0001',
       createdAt: daysAgo(9),
@@ -744,9 +671,9 @@ async function main() {
       batchId: completedBatch.id,
       batchStepNumber: 2,
       inReplyToEmailLogId: e1.id,
-      provider: 'brevo',
+      provider: 'gmail',
       outcome: SendOutcome.ACCEPTED,
-      providerMessageId: 'seed-brevo-0002',
+      providerMessageId: 'seed-gmail-0002',
       idempotencyKey: `seq:${completedBatch.id}:${danaRecipient.id}:2:v1`,
       unsubscribeToken: 'seed-unsub-token-0002',
       createdAt: daysAgo(6),
@@ -769,9 +696,9 @@ async function main() {
       source: EmailSource.SEQUENCE_INITIAL,
       batchId: completedBatch.id,
       batchStepNumber: 1,
-      provider: 'brevo',
+      provider: 'gmail',
       outcome: SendOutcome.ACCEPTED,
-      providerMessageId: 'seed-brevo-0003',
+      providerMessageId: 'seed-gmail-0003',
       idempotencyKey: `seq:${completedBatch.id}:${omarRecipient.id}:1:v1`,
       unsubscribeToken: 'seed-unsub-token-0003',
       createdAt: daysAgo(6),
@@ -1193,13 +1120,6 @@ async function main() {
     workspaceId: northwind.id, brandId: tetrcpa.id, ownerId: mira.id,
     name: 'TETRCPA introduction', subject: 'Accounting at {{company}}', body: 'Hello {{firstName}}, a historical example.',
   } })
-  const cpaCampaign = await prisma.campaign.create({ data: {
-    workspaceId: northwind.id, brandId: tetrcpa.id, ownerId: mira.id,
-    name: 'TETRCPA accounting introduction', subject: cpaTemplate.subject, body: cpaTemplate.body,
-    fromEmail: cpaSender.email, senderAccountId: cpaSender.id, senderBrandId: tetrcpa.id,
-    templateId: cpaTemplate.id, templateBrandId: tetrcpa.id, status: CampaignStatus.DRAFT,
-  } })
-  await prisma.campaignLead.create({ data: { campaignId: cpaCampaign.id, leadId: cpaLead.id, brandId: tetrcpa.id } })
   await prisma.outreachBatch.create({ data: {
     workspaceId: northwind.id, brandId: tetrcpa.id, ownerId: mira.id, createdById: mira.id,
     name: 'TETRCPA draft', state: BatchState.DRAFT, senderAccountId: cpaSender.id, senderBrandId: tetrcpa.id,
@@ -1235,7 +1155,7 @@ async function main() {
   console.log('     bo.admin@example.invalid   / Admin123!   (admin, Harbourline)')
   console.log('     sena.rep@example.invalid   / User123!    (member, Harbourline)')
   console.log('\n   Nothing in this fixture is dispatchable: no PENDING work is due,')
-  console.log('   no campaign is ACTIVE, and every address is unroutable by RFC.')
+  console.log('   and every address is unroutable by RFC.')
 }
 
 main()

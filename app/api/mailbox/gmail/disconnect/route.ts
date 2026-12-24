@@ -21,7 +21,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     )
     if (!sender) return notFoundResponse('Sender account')
     const result = await disconnectGmail(sender.id)
-    // Honest about revocation: the local row is gone either way, but if
+    // Honest about revocation: the local credential is cleared either way, but if
     // Google did not confirm the grant is revoked the user must be told it
     // may still be live and where to kill it manually.
     return successResponse({

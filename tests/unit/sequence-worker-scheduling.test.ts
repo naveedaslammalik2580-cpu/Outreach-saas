@@ -70,6 +70,20 @@ test('in-process scheduler registers nothing; jobs are triggered externally', as
 })
 
 // ── scheduled pass ─────────────────────────────────────────────────────────
+test('a legacy campaign job is cancelled before dispatch', async () => {
+  const { h, worker } = await setup('true')
+  await h.prisma.outreachBatch.update({ where: { id: 'b1' }, data: { state: 'PAUSED_BY_USER' } })
+  await h.prisma.sendWorkItem.create({ data: {
+    id: 'legacy', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'owner1', leadId: 'lead1',
+    source: 'CAMPAIGN', senderAccountId: 'snd1', subject: 'S', body: 'B', state: 'PENDING',
+    runAfter: new Date(Date.now() - HOUR), idempotencyKey: 'old-campaign',
+  } })
+  await worker.runSequenceWorker({ workerId: 'sequence-worker:test' })
+  const row = h.prisma.sendWorkItem.rows[0]!
+  assert.equal(row['state'], 'CANCELLED')
+  assert.equal(row['lastError'], 'CAMPAIGN_RETIRED')
+  assert.equal(h.provider.calls.length, 0)
+})
 
 test('a scheduled pass queues and sends a due step, then its follow-up when that comes due', async () => {
   const { h, worker } = await setup('true')

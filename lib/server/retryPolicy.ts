@@ -68,7 +68,7 @@ export function classifyFailure(reason?: string, error?: string): FailureClassif
 
   // The threshold is not a failure — the item waits for capacity rather than
   // consuming a retry attempt.
-  if (reason === 'SENDER_THRESHOLD_REACHED' || reason === 'CAMPAIGN_DAILY_LIMIT_REACHED') {
+  if (reason === 'SENDER_THRESHOLD_REACHED') {
     return { retryable: true, reason: label, backoffMs: () => 15 * 60 * 1000 }
   }
 

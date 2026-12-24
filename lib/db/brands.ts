@@ -183,7 +183,7 @@ export async function countBrandRecords(brandId: string): Promise<Record<string,
 /**
  * Archives a brand. Deletes nothing.
  *
- * Archiving withdraws the right to start new work — campaigns, imports and
+ * Archiving withdraws the right to start new work — batches, imports and
  * sending all refuse an archived brand — while every lead, message, reply and
  * report stays exactly where it was and still renders its brand name.
  */
@@ -222,7 +222,7 @@ export async function listWorkspaceBrands(workspaceId: string) {
     where: { workspaceId },
     orderBy: [{ status: 'asc' }, { name: 'asc' }],
     include: {
-      _count: { select: { memberships: true, leads: true, campaigns: true, senderAccounts: true } },
+      _count: { select: { memberships: true, leads: true, batches: true, senderAccounts: true } },
     },
   })
   return brands

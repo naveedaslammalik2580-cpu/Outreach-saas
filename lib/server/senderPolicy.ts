@@ -2,13 +2,8 @@
  * Who may send through which sender, and whether a lead may be contacted.
  *
  * One authority, used by every sending path: approved sequences, one-off
- * manual messages, campaigns and retries. Eligibility is always judged against
- * the **lead owner**, never against whoever is operating the UI — an admin
- * acting on a member's behalf consumes that member's allowance.
- *
- * Senders are shared by brand: a sender belongs to one brand, and anyone with
- * access to that brand may send through it. `ownerId` on a sender records who
- * created it; it does not restrict who may use it.
+ * manual messages and retries. Only the owner may send
+ * through a connected Gmail mailbox.
  */
 import { prisma } from '@/lib/db/client'
 import { effectiveSenderDailyLimit, warmupDailyCap } from '@/lib/workflow/constants'
@@ -20,6 +15,7 @@ export type SenderRejection =
   | 'SENDER_WRONG_WORKSPACE'
   | 'SENDER_WRONG_BRAND'
   | 'SENDER_NOT_ASSIGNED'
+  | 'GMAIL_DISCONNECTED'
   | 'SENDER_INACTIVE'
   | 'SENDER_THRESHOLD_REACHED'
 
@@ -53,6 +49,7 @@ export interface SenderCheck {
 export async function checkSenderEligibility(input: {
   senderAccountId: string
   ownerId: string
+  actingUserId?: string | null
   workspaceId: string
   /**
    * The brand the message will be sent as.
@@ -74,6 +71,7 @@ export async function checkSenderEligibility(input: {
       name: true,
       email: true,
       ownerId: true,
+      mailboxConnection: { select: { ownerId: true, status: true } },
       workspaceId: true,
       brandId: true,
       isActive: true,
@@ -98,7 +96,14 @@ export async function checkSenderEligibility(input: {
       message: 'That sender belongs to a different brand.',
     }
   }
-  // Brand access, not ownership: every member of the sender's brand may use it.
+  const mailbox = sender.mailboxConnection
+  if (sender.ownerId !== input.ownerId || (mailbox && mailbox.ownerId !== input.ownerId) ||
+      (input.actingUserId && input.actingUserId !== input.ownerId)) {
+    return { ok: false, reason: 'SENDER_NOT_ASSIGNED', message: 'Only the Gmail owner can use this mailbox.' }
+  }
+  if (mailbox?.status !== 'CONNECTED') {
+    return { ok: false, reason: 'GMAIL_DISCONNECTED', message: 'Connect or reconnect your Gmail mailbox before sending.' }
+  }
   // Archived brands are not refused here — whether an archived brand may still
   // send is decided by the paths that start new work, not by the sender check.
   if (!await principalBrandAccessWithin(prisma, input.ownerId, input.workspaceId, sender.brandId, false)) {
@@ -119,9 +124,7 @@ export async function checkSenderEligibility(input: {
     }
   }
 
-  // The limit belongs to the sender account, shared by every user sending
-  // through it: min(configured dailyLimit, warmup ramp). Usage is the whole
-  // sender's day, not this owner's slice of it.
+  // Enforce the mailbox daily limit and warmup ramp across all sends.
   const dailyLimit = effectiveSenderDailyLimit(sender)
   const usage = await readSenderUsage(
     {
@@ -216,19 +219,18 @@ export async function checkLeadSendable(input: {
   return { ok: true }
 }
 
-/**
- * Senders a member may choose from: every sender on a brand they are assigned
- * to (every brand, for an admin), within one brand when one is named.
- */
+/** Only the mailbox owner can select a connected sender on an accessible brand. */
 export async function listAssignedSenders(
   userId: string,
   workspaceId: string,
   brandId?: string | null,
+  actorId = userId,
 ) {
   const brandIds = await usableBrandIds(userId, workspaceId)
-  return prisma.senderAccount.findMany({
+  const senders = await prisma.senderAccount.findMany({
     where: {
       workspaceId,
+      ownerId: userId,
       brandId: brandId ? { in: brandIds.includes(brandId) ? [brandId] : [] } : { in: brandIds },
     },
     select: {
@@ -237,9 +239,16 @@ export async function listAssignedSenders(
       email: true,
       isActive: true,
       warmupStatus: true,
+      ownerId: true,
+      mailboxConnection: { select: { ownerId: true, status: true } },
       brandId: true,
     },
     orderBy: { createdAt: 'asc' },
+  })
+  return senders.flatMap(({ ownerId, mailboxConnection, ...sender }) => {
+    if (!mailboxConnection || ownerId !== userId || mailboxConnection.ownerId !== userId ||
+        actorId !== userId || mailboxConnection.status !== 'CONNECTED') return []
+    return [sender]
   })
 }
 
@@ -275,7 +284,6 @@ export async function resolveDefaultSender(
   // A default carried over from another brand is not a default here: it would
   // send this brand's outreach under another brand's name.
   if (user?.defaultSenderAccountId) {
-    if (!brandId) return user.defaultSenderAccountId
     if (usable.some((s) => s.id === user.defaultSenderAccountId)) return user.defaultSenderAccountId
   }
 

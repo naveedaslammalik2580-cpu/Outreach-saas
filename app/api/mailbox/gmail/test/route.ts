@@ -25,9 +25,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (!sender) return notFoundResponse('Sender account')
     const connection = await prisma.mailboxConnection.findUnique({
       where: { senderAccountId_workspaceId: { senderAccountId: sender.id, workspaceId: sender.workspaceId } },
-      select: { id: true, status: true },
+      select: { id: true, status: true, ownerId: true },
     })
-    if (!connection || connection.status !== 'CONNECTED') {
+    if (!connection || connection.ownerId !== sender.ownerId || connection.status !== 'CONNECTED') {
       return errorResponse('Gmail is not connected for this sender', 409)
     }
     const account = await prisma.senderAccount.findUnique({

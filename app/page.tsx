@@ -52,10 +52,10 @@ const JSON_LD = {
 }
 
 const FEATURES = [
-  { title: 'Lead Management', icon: '◉', body: 'Import leads from CSV or Excel. Duplicates are checked before leads are added, so the same person never enters a campaign twice.' },
+  { title: 'Lead Management', icon: '◉', body: 'Import leads from CSV or Excel. Duplicates are checked before leads are added, so you can review them before sending.' },
   { title: 'Email Sequences', icon: '⟳', body: 'Plan Day 1, Day 3 and Day 6 follow-ups once, so every step is prepared in advance and no follow-up is forgotten.' },
-  { title: 'Templates', icon: '✉', body: 'Write once, personalise with names, companies and details, and reuse the same proven message across campaigns.' },
-  { title: 'Reply Management', icon: '↩', body: 'Read every reply beside the lead and campaign that produced it. No more searching your inbox to find who answered.' },
+  { title: 'Templates', icon: '✉', body: 'Write once, personalise with names, companies and details, and reuse the same proven message across batches.' },
+  { title: 'Reply Management', icon: '↩', body: 'Read every reply beside the lead and batch that produced it. No more searching your inbox to find who answered.' },
 ]
 
 export default function HomePage() {
@@ -211,11 +211,11 @@ export default function HomePage() {
         <div className="sl-center">
           <span className="sl-eyebrow">SAFETY &amp; SENDING CONTROLS</span>
           <h2>Safety before sending.</h2>
-          <p className="sl-sub">Four controls protect your mailbox and your leads on every campaign.</p>
+          <p className="sl-sub">Four controls protect your mailbox and your leads on every batch.</p>
         </div>
         <div className="p3-features">
-          <article className="p3-feature"><span className="p3-icon" aria-hidden="true">✓</span><h3>Campaign approval</h3><p>Nothing sends until you review and approve the batch.</p></article>
-          <article className="p3-feature"><span className="p3-icon" aria-hidden="true">◉</span><h3>Daily sending limits</h3><p>Each sender has a daily sending limit to help control campaign volume.</p></article>
+          <article className="p3-feature"><span className="p3-icon" aria-hidden="true">✓</span><h3>Batch approval</h3><p>Nothing sends until you review and approve the batch.</p></article>
+          <article className="p3-feature"><span className="p3-icon" aria-hidden="true">◉</span><h3>Daily sending limits</h3><p>Each sender has a daily sending limit to help control batch volume.</p></article>
           <article className="p3-feature"><span className="p3-icon" aria-hidden="true">■</span><h3>Stop on reply</h3><p>The moment a lead replies, their follow-up sequence stops automatically. No awkward extra email.</p></article>
           <article className="p3-feature"><span className="p3-icon" aria-hidden="true">⊘</span><h3>Unsubscribe protection</h3><p>Anyone who unsubscribes is added to your suppression list and removed from future sending.</p></article>
         </div>
@@ -225,12 +225,12 @@ export default function HomePage() {
         <div className="sl-center">
           <span className="sl-eyebrow">COLD EMAIL TRACKING</span>
           <h2>Know exactly what happened after you pressed send.</h2>
-          <p className="sl-sub">See opens, clicks and replies for every campaign, and spot the leads who are warm enough for a personal email today.</p>
+          <p className="sl-sub">See opens, clicks and replies for every batch, and spot the leads who are warm enough for a personal email today.</p>
         </div>
         <div className="sl-grid3 p4-track-features">
           <div className="sl-card"><h3>Open and click tracking</h3><p>Know who opened, who clicked, and which follow-up got the attention.</p></div>
-          <div className="sl-card"><h3>Reply statistics</h3><p>Reply counts and rates sit beside each campaign, not buried in an inbox.</p></div>
-          <div className="sl-card"><h3>Campaign performance</h3><p>Compare sent, opened, clicked and replied across campaigns and team members.</p></div>
+          <div className="sl-card"><h3>Reply statistics</h3><p>Filter Performance by batch to see how many leads replied.</p></div>
+          <div className="sl-card"><h3>Batch performance</h3><p>Compare sent, opened, clicked and replied across batches and team members.</p></div>
         </div>
         {/* TEMPORARY DEVELOPMENT PLACEHOLDER — replace with a genuine dashboard/performance screenshot from a test workspace. Do not replace with fabricated UI. */}
         <div className="p2-shot p4-shot" role="img" aria-label="Temporary placeholder for a genuine TetraMagnet performance screenshot">

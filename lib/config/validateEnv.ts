@@ -17,17 +17,9 @@ export function validateEnv(): void {
   //   NEXT_PUBLIC_APP_URL → all email links silently embed http://localhost:3000
   //   INBOUND_REPLY_ADDRESS → Reply-To silently omitted; inbound reply tracking broken
   //
-  // Provider keys are conditional (finding 56): a Gmail-only deployment does
-  // not need Brevo, and Resend is needed only while account email is enabled.
-  //   RESEND_*  → transactional.ts (verify/reset/welcome) exclusively uses
-  //               Resend; required unless TRANSACTIONAL_EMAIL_ENABLED=false
-  //               is set explicitly, which is the operator saying account
-  //               email is deliberately off.
-  //   BREVO_API_KEY → campaign fallback provider; required unless the Gmail
-  //               mailbox trio below is fully configured.
+  // Require account email credentials only when transactional mail is enabled.
   const transactionalEnabled = process.env.TRANSACTIONAL_EMAIL_ENABLED !== 'false'
   const gmailVars = ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'ENCRYPTION_KEY']
-  const gmailConfigured = gmailVars.every((v) => process.env[v]?.trim())
 
   const required = [
     'DATABASE_URL',
@@ -37,7 +29,6 @@ export function validateEnv(): void {
     ...(transactionalEnabled
       ? ['RESEND_API_KEY', 'RESEND_FROM_EMAIL', 'RESEND_WEBHOOK_SECRET']
       : []),
-    ...(gmailConfigured ? [] : ['BREVO_API_KEY']),
   ]
 
   const missing: string[] = required.filter((v) => !process.env[v]?.trim())
@@ -110,19 +101,13 @@ export function validateEnv(): void {
   }
 
   // Gmail mailbox connect is optional-until-enabled: with none of these set
-  // the feature fails closed and Brevo/Resend sending is unchanged. A partial
+  // the feature fails closed. A partial
   // set is a misconfiguration worth naming at startup.
   const gmailSet = gmailVars.filter((v) => process.env[v]?.trim())
   if (gmailSet.length > 0 && gmailSet.length < gmailVars.length) {
     missing.push(
       `Gmail mailbox connect is partly configured — set all of ${gmailVars.join(', ')} or none`,
     )
-  }
-
-  // Conditional: if Brevo is configured as a campaign provider its webhook secret is also required
-  // (verifyBrevoSignature() rejects all webhook events in prod without it)
-  if (process.env.BREVO_API_KEY && !process.env.BREVO_WEBHOOK_SECRET) {
-    missing.push('BREVO_WEBHOOK_SECRET (BREVO_API_KEY is set but webhook secret is missing)')
   }
 
   // Set, but set to Resend's shared sandbox sender — the value .env.example

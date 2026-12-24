@@ -5,61 +5,30 @@
 > below still has to be done for whichever domain and providers production
 > uses.
 
-Sending routes, in order:
+## Sending routes
 
-1. **Connected Gmail mailbox** — if the sender account's owner has connected
-   their Gmail (OAuth, send-only `gmail.send` scope, connected email must match
-   the sender exactly), mail goes through that mailbox **only**. No silent
-   Brevo/Resend fallback: a Gmail rejection is reported as a failure.
-2. **Brevo → Resend** — senders with no connected Gmail use Brevo (primary)
-   with Resend fallback. Both are HTTP-API providers; you do not configure
-   SMTP for outreach. (SMTP is only the *planned* route for password-reset
-   mail — see §9.)
-
-For Gmail-sent mail, Google handles SPF/DKIM/DMARC for the mailbox domain —
-§§2–4 below apply to Brevo/Resend sending from your own domain. Gmail caveats:
-the Google app is in **Testing** mode (100 test users, refresh tokens expire
-after 7 days, so senders must reconnect weekly until the app is verified), and
-Gmail's own per-account sending limits apply on top of the sender's
-`dailyLimit`.
+- A connected Gmail sender uses its own mailbox. An expired or disconnected
+  sender must reconnect. A Gmail failure never switches providers.
+- Manual and scheduled outreach require the owner's connected Gmail mailbox.
+- Resend handles account mail under separate transactional delivery controls.
+- Historical records and reply matching remain available. The status
+  endpoint accepts only signed Resend events in production.
 
 ---
 
 ## 1. Why own domain matters
 
-Free provider addresses (`@gmail.com`, `@yahoo.com`, `@outlook.com`) fail SPF alignment checks
-because the sending domain (Brevo/Resend infrastructure) doesn't match the envelope sender.
-Inbox providers will either reject the mail or route it to spam.
-
-**Use a domain you own** — e.g. `outreach@yourcompany.com` — set as the `email` field on your
-Sender Account. Then authenticate that domain in both Brevo and Resend dashboards.
+Use an address on a verified domain for Resend. For a personal Gmail address, connect the mailbox directly.
 
 ---
 
 ## 2. SPF — authorise your senders
 
-Add a TXT record to your DNS zone. If you send through both Brevo and Resend:
-
-```
-v=spf1 include:spf.sendinblue.com include:amazonses.com ~all
-```
-
-> Resend routes through Amazon SES infrastructure. Check your Resend dashboard →
-> **Domains** for the exact include value if it differs.
-
-One SPF record per domain; merge all includes into a single record.
+Publish the SPF record for the exact host shown in the Resend Domains dashboard. Check for an existing SPF policy on that host before making changes.
 
 ---
 
 ## 3. DKIM — sign outgoing mail
-
-### Brevo
-1. Dashboard → **Senders & IP** → **Domains** → **Add a domain**
-2. Brevo generates a `CNAME` or `TXT` record like:
-   ```
-   mail._domainkey.yourcompany.com  CNAME  yourcompany.com._domainkey.sendinblue.com.
-   ```
-3. Add it to your DNS zone and click **Verify**.
 
 ### Resend
 1. Dashboard → **Domains** → **Add Domain**
@@ -85,16 +54,9 @@ eventually `p=reject` for maximum protection.
 
 ## 5. Sender warm-up
 
-Fresh IP/domain combinations are unknown to inbox providers. Start slow:
-
-- Week 1: ≤ 50 emails/day
-- Week 2: ≤ 150 emails/day
-- Week 3+: ≤ 300/day (Brevo free tier cap)
-
-The `dailyLimit` field on Sender Account enforces a per-account ceiling. Set it low
-for new accounts and increase it weekly. The `warmupStatus` field (`COLD → WARMING → WARM`)
-is shown on the sender account and adjusted by the warm-up checker job — which
-only runs while the server process (and its in-process cron) is up.
+The sender cap is the lower of the configured daily limit and the current
+ramp limit. Cold senders have a cap of 10 and warming senders have a cap
+of 25. Warm senders retain their configured daily limit.
 
 ---
 
@@ -103,19 +65,10 @@ only runs while the server process (and its in-process cron) is up.
 Bounces and complaints are processed automatically via the webhook endpoint:
 
 ```
-POST /api/webhooks/email?provider=brevo
 POST /api/webhooks/email?provider=resend
 ```
 
-Configure these URLs in your provider dashboards:
-
-### Brevo
-Dashboard → **Transactional** → **Webhooks** → **Add a webhook**
-- URL: `https://yourdomain.com/api/webhooks/email?provider=brevo`
-- Events to select: **Hard Bounce**, **Spam**
-- Set the same value as `BREVO_WEBHOOK_SECRET` in **Secret** field
-
-### Resend
+Configure the status URL in the Resend dashboard.
 Dashboard → **Webhooks** → **Add endpoint**
 - URL: `https://yourdomain.com/api/webhooks/email?provider=resend`
 - Events to select: `email.bounced`, `email.complained`
@@ -151,10 +104,10 @@ so a network blip never blocks a legitimate send.
 | Emails landing in spam | SPF/DKIM not set up | Add DNS records, verify in dashboard |
 | `invalid_recipient` errors | Recipient email fails MX check | Import only real addresses; clean your list |
 | `suppressed` errors | Prior hard bounce/complaint | Check Lead.emailStatus; clean list |
-| All providers exhausted | Hit daily/monthly limits | Raise `BREVO_DAILY_LIMIT` / `RESEND_MONTHLY_LIMIT` or upgrade plan |
-| Gmail.com FROM address via Brevo/Resend | Free provider in Sender Account, no mailbox connected | Connect that Gmail mailbox (own-mailbox sending), or change to an owned-domain email |
+| Resend allowance exhausted | Daily or monthly cap reached | Review usage and the next reset before retrying |
+| Missing Gmail connection | No active mailbox for this brand | Connect Gmail in Sender Accounts and check activation |
 | Gmail send fails after ~7 days | Google app in Testing mode; refresh token expired | Reconnect the mailbox; verify/publish the Google app for a permanent fix |
-| Connected sender's mail not falling back | By design | Gmail-connected senders never fall back to Brevo/Resend; fix or disconnect the mailbox |
+| Gmail sender blocked | Grant expired or disconnected | Reconnect the original mailbox |
 
 ---
 

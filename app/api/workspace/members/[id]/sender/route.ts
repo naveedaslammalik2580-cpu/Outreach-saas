@@ -11,11 +11,8 @@ import { principalBrandAccessWithin } from '@/lib/server/brandAccess'
 /**
  * Sets a member's default sender — a preference, not a grant.
  *
- * Admin-only, and scoped to the admin's own workspace. Senders are shared by
- * brand: every member of a sender's brand may already use it, so this neither
- * transfers the sender nor changes who may send through it. It only picks which
- * of the senders the member can use is preselected. The member must have access
- * to the sender's brand.
+ * Admins can select a member's connected mailbox on an accessible brand.
+ * Setting a default never transfers mailbox access.
  *
  * Changing the default deliberately does not touch historical attribution on
  * messages already sent.
@@ -41,10 +38,12 @@ export async function PATCH(
       if (!admin) return forbiddenResponse()
       if (senderAccountId) {
         const sender = await tx.senderAccount.findFirst({
-          where: { id: senderAccountId, workspaceId: actor.workspaceId },
-          select: { id: true, brandId: true },
+          where: { id: senderAccountId, workspaceId: actor.workspaceId, ownerId: member.id },
+          select: { id: true, brandId: true, mailboxConnection: { select: { ownerId: true, status: true } } },
         })
-        if (!sender) return notFoundResponse('Sender account')
+        if (sender?.mailboxConnection?.ownerId !== member.id || sender.mailboxConnection.status !== 'CONNECTED') {
+          return notFoundResponse('Sender account')
+        }
         if (!await principalBrandAccessWithin(tx, member.id, actor.workspaceId, sender.brandId, false)) {
           return notFoundResponse('Sender account')
         }

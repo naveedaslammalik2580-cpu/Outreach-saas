@@ -5,6 +5,7 @@ import { withAuth } from '@/lib/auth/withAuth'
 import type { AuthContext } from '@/lib/auth/withAuth'
 import { getSenderAccountById, updateSenderAccount, deleteSenderAccount, SenderSignatureError } from '@/lib/db'
 import { successResponse, errorResponse, notFoundResponse } from '@/lib/api/response'
+import { disconnectGmail } from '@/lib/email/mailbox/gmail'
 import { updateSenderAccountSchema } from '@/lib/api/validation'
 
 export const dynamic = 'force-dynamic'
@@ -80,8 +81,17 @@ export async function DELETE(
       const access = await requireBrandRecordAccess(resolved.actor, existing, 'Sender account')
       if (!access.ok) return access.error
 
-      await deleteSenderAccount(params.id)
-      return successResponse({ deleted: true })
+      if (existing.mailboxConnection && existing.ownerId !== resolved.actor.userId) {
+        return errorResponse('Only the mailbox owner can remove a Gmail sender.', 403)
+      }
+      const result = existing.mailboxConnection ? await disconnectGmail(existing.id) : null
+      const deleted = await deleteSenderAccount(params.id, resolved.actor.workspaceId)
+      if (!deleted) return errorResponse('Failed to delete sender account. Refresh and check Gmail permissions.', 500)
+      if (deleted.count !== 1) return errorResponse('Sender changed. Refresh before deleting.', 409)
+      return successResponse({
+        deleted: true,
+        ...(result?.revokeError ? { warning: 'Google did not confirm revocation. Remove this app at myaccount.google.com/permissions.' } : {}),
+      })
     } catch {
       return errorResponse('Failed to delete sender account', 500)
     }

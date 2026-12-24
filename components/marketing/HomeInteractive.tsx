@@ -26,7 +26,7 @@ const FAQS = [
   ['Where do replies go?', 'Replies are shown beside the lead in TetraMagnet (see Core Features), and automatic follow-up stopping is covered under Safety & Sending Controls.'],
   ['Can my team use it?', 'Yes. Invite members by email, assign roles and brands, and each person sends from their own mailbox.'],
   ['What happens when someone unsubscribes?', 'They join your suppression list and are removed from future sending automatically.'],
-  ['How do I add leads?', 'Import a CSV or Excel file; duplicates are checked before leads join a campaign.'],
+  ['How do I add leads?', 'Import a CSV or Excel file. We check for duplicates before you add leads to a batch.'],
 ]
 
 export function FaqAccordion() {

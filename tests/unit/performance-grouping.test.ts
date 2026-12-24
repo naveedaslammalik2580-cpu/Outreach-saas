@@ -59,9 +59,6 @@ async function seed(): Promise<Harness> {
   for (const [id, owner, brand, state] of [['bat1', 'u2', 'b1', 'SENDING'], ['bat2', 'u2', 'b1', 'DRAFT'], ['bat3', 'u1', 'b2', 'APPROVED']] as const) {
     await p.outreachBatch.create({ data: { id, workspaceId: 'ws1', brandId: brand, ownerId: owner, createdById: owner, name: id, state } })
   }
-  for (const [id, owner, brand, status] of [['c1', 'u1', 'b1', 'ACTIVE'], ['c2', 'u1', 'b2', 'PAUSED'], ['c3', 'u3', 'b2', 'ACTIVE']] as const) {
-    await p.campaign.create({ data: { id, workspaceId: 'ws1', brandId: brand, ownerId: owner, name: id, subject: 's', body: 'b', status } })
-  }
   return h
 }
 
@@ -78,7 +75,6 @@ async function reference(perf: Perf, filters: Parameters<Perf['performanceForWor
 const FILTER_CASES: Array<[string, NonNullable<Parameters<Perf['performanceForWorkspace']>[1]>]> = [
   ['no filters', {}],
   ['one brand', { brandIds: ['b1'] }],
-  ['a campaign', { campaignId: 'c1' }],
   ['a batch', { batchId: 'bat1' }],
   ['a date range', { from: new Date('2026-09-05T00:00:00Z'), to: new Date('2026-09-30T00:00:00Z') }],
 ]
@@ -98,11 +94,11 @@ test('the fixture exercises every figure, so parity is not trivially all zeros',
   assert.deepEqual(
     { leadsOwned: u1.leadsOwned, attempted: u1.emailsAttempted, accepted: u1.emailsAccepted, contacted: u1.uniqueLeadsContacted,
       opened: u1.opened, clicked: u1.clicked, bounced: u1.bounced, failed: u1.failed, leadsReplied: u1.leadsReplied, replyMessages: u1.replyMessages,
-      followUps: u1.pendingFollowUps, batches: u1.activeBatches, campaigns: u1.activeCampaigns },
+      followUps: u1.pendingFollowUps, batches: u1.activeBatches },
     // contacted is 2, not 3: a2's only accepted mail bounced, so a2 was
     // never delivered to and is outside the contacted/reply cohort.
     { leadsOwned: 3, attempted: 6, accepted: 5, contacted: 2, opened: 1, clicked: 1, bounced: 1, failed: 1, leadsReplied: 1, replyMessages: 2,
-      followUps: 1, batches: 1, campaigns: 1 },
+      followUps: 1, batches: 1 },
   )
   assert.equal(rows.find((r) => r.userId === 'u2')!.activeBatches, 1)
   assert.ok(!rows.some((r) => r.userId === 'x1'), 'another workspace’s user appeared')

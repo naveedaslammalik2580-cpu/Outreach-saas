@@ -1,8 +1,7 @@
 /**
  * Open tracking by our own pixel.
  *
- * Opens used to come only from provider webhooks: Brevo's `opened` events, and
- * Resend's `email.opened` — which Resend only emits when open tracking is
+ * Resend emits `email.opened` only when open tracking is
  * switched on for the domain *and* the webhook is configured. Production had
  * recorded no open on any Resend-sent email. A pixel of our own records opens
  * whichever provider delivered the message.

@@ -7,7 +7,6 @@ export interface PerformanceFilters {
   /** Inclusive ISO calendar days, e.g. 2026-09-01. */
   from?: string
   to?: string
-  campaignId?: string
   batchId?: string
 }
 

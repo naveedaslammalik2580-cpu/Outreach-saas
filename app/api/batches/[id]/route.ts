@@ -1,7 +1,7 @@
 import type { NextRequest, NextResponse } from 'next/server'
 import { successResponse, notFoundResponse } from '@/lib/api/response'
 import { withActor, readJson, str, serviceError } from '@/lib/server/route'
-import { assertSameWorkspace } from '@/lib/server/authz'
+import { listAssignedSenders } from '@/lib/server/senderPolicy'
 import { requireBrandRecordAccess } from '@/lib/server/brandAccess'
 import { loadBatch, enqueueDueWork } from '@/lib/server/batches'
 import { serializeBatch } from '@/lib/server/batchSerializer'
@@ -40,8 +40,10 @@ export async function PATCH(
     const senderAccountId = str(body, 'senderAccountId')
 
     if (senderAccountId) {
-      const conflict = await assertSameWorkspace(actor, { senderAccountId })
-      if (conflict) return conflict
+      const choices = await listAssignedSenders(batch.ownerId, batch.workspaceId, batch.brandId, actor.userId)
+      if (!choices.some(s => s.id === senderAccountId)) {
+        return serviceError({ status: 422, error: 'Choose your connected Gmail mailbox for this brand.' })
+      }
     }
 
     let scheduled: Date | null | undefined

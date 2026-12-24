@@ -1,10 +1,7 @@
 /**
  * Dashboard metrics: batched reads must not change the numbers.
  *
- * `getUserMetrics` and `getAdminMetrics` were rewritten from sequential `await`s
- * into one `Promise.all` each, and the per-campaign counts were replaced by three
- * `groupBy` aggregates. Both are performance changes that must be invisible in the
- * output, so these tests pin the values rather than the shape of the code.
+ * Exercise the reported figures independently of how the queries are grouped.
  *
  * Scope, and why it is split. `getUserMetrics` is covered here: the fake database
  * can model every query it makes. `getAdminMetrics` is covered in

@@ -7,20 +7,8 @@ import crypto from 'crypto'
  * Why we mint our own
  * -------------------
  * Reply correlation works by matching a reply's `In-Reply-To` against the
- * `Message-ID` of the message it answers. We used to store whatever the sending
- * API handed back, but the two providers do not mean the same thing by that:
- *
- *   - Brevo returns the real RFC `Message-ID`, so matching worked.
- *   - Resend returns its own API UUID, which is *not* the `Message-ID` it stamps
- *     on the outgoing mail. A reply's `In-Reply-To` could therefore never equal
- *     the stored value, and every reply to a Resend-sent message was discarded
- *     as an unresolved conversation.
- *
- * Generating the identifier ourselves removes the dependency on provider
- * semantics entirely: the same value goes out as a header, is stored on the
- * `EmailLog`, and comes back in `In-Reply-To`. It also survives provider
- * failover — if Brevo refuses and Resend sends the retry, the logical message
- * keeps one identity.
+ * `Message-ID` of the message it answers. Store this separately because the
+ * Resend API returns its own identifier for delivery events.
  *
  * What is deliberately *not* in it
  * --------------------------------

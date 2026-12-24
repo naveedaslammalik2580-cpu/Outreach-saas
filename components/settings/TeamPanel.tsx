@@ -63,7 +63,7 @@ export function TeamPanel() {
     open: boolean; id: string | null; name: string; loading: boolean
   }>({ open: false, id: null, name: '', loading: false })
 
-  // Admins assign from every sender in the workspace.
+  // MemberSenderSelect narrows this list to the member's connected mailboxes.
   const { data: sendersData, mutate: mutateSenders } = useSWR(
     isAdmin ? 'settings-senders' : null,
     () => listSenderAccounts(1, 100),

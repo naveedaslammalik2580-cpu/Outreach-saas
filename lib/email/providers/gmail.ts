@@ -2,7 +2,7 @@
  * Gmail provider: sends through the sender account's own connected mailbox
  * (users.messages.send, scope gmail.send only).
  *
- * Unlike Brevo/Resend there is no failover from here: sendEmail routes a
+ * The Gmail route has no fallback. Dispatch routes a
  * connected sender to Gmail alone, because resending through another provider
  * after an uncertain Gmail outcome could deliver the same email twice.
  */
@@ -19,8 +19,9 @@ import {
 } from '@/lib/email/providerAmbiguity'
 import { prisma } from '@/lib/db/client'
 import { decrypt } from '@/lib/security/encryption'
-import { gmailConfig } from '@/lib/email/mailbox/gmail'
-import type { ProviderSendOptions, ProviderSendResult } from './brevo'
+import { parseFromHeader } from '@/lib/email/fromAddress'
+import { gmailConfig, emailMatchesSender } from '@/lib/email/mailbox/gmail'
+import type { ProviderSendOptions, ProviderSendResult } from './types'
 import { captureServerError, captureServerMessage } from '@/lib/observability/capture'
 
 export interface GmailSendOptions extends ProviderSendOptions {
@@ -44,8 +45,10 @@ function headerLine(name: string, value: string): string {
 /** Builds the RFC 822 message Gmail's API takes as base64url `raw`. */
 export function buildGmailMime(opts: ProviderSendOptions): string {
   const boundary = `----=_Part_${Buffer.from(opts.subject + opts.to).toString('hex').slice(0, 24)}`
+  const { name, email } = parseFromHeader(opts.from)
+  const from = name && /[^\x20-\x7e]/.test(name) ? `${encodeHeader(name)} <${email}>` : opts.from
   const headers: string[] = [
-    headerLine('From', encodeHeader(opts.from)),
+    headerLine('From', from),
     headerLine('To', opts.to),
     headerLine('Subject', encodeHeader(opts.subject)),
     'MIME-Version: 1.0',
@@ -77,10 +80,10 @@ export function buildGmailMime(opts: ProviderSendOptions): string {
   ].join('\r\n')
 }
 
-async function markExpired(connectionId: string, error: string): Promise<void> {
+async function markExpired(connectionId: string, encryptedRefreshToken: string, error: string): Promise<void> {
   try {
-    await prisma.mailboxConnection.update({
-      where: { id: connectionId },
+    await prisma.mailboxConnection.updateMany({
+      where: { id: connectionId, status: 'CONNECTED', encryptedRefreshToken },
       data: { status: 'EXPIRED', lastError: error.slice(0, 500) },
     })
   } catch (err) {
@@ -98,8 +101,7 @@ export async function refreshGmailAccessToken(
   try {
     refreshToken = decrypt(encryptedRefreshToken)
   } catch {
-    await markExpired(connectionId, 'Stored Gmail token could not be decrypted')
-    return { error: 'Gmail connection needs reconnecting' }
+    return { error: 'Could not decrypt the Gmail credential. Check the server encryption key.' }
   }
   let response: Response
   try {
@@ -128,10 +130,9 @@ export async function refreshGmailAccessToken(
   }
   if (!response.ok || !data.access_token) {
     const message = data.error_description ?? data.error ?? `Gmail token refresh failed (${response.status})`
-    // invalid_grant / 401 means the grant is gone (revoked, or the 7-day
-    // testing-mode expiry): definite failure, user must reconnect.
-    if (data.error === 'invalid_grant' || response.status === 401 || response.status === 400) {
-      await markExpired(connectionId, message)
+    // Client configuration and access-token errors do not invalidate a grant.
+    if (data.error === 'invalid_grant') {
+      await markExpired(connectionId, encryptedRefreshToken, message)
       return { error: `Gmail connection expired — reconnect Gmail. (${message})` }
     }
     // Transient (5xx etc.): the grant may be fine and nothing was sent.
@@ -150,13 +151,23 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
   try {
     const connection = await prisma.mailboxConnection.findUnique({
       where: { id: opts.mailboxConnectionId },
-      select: { id: true, status: true, encryptedRefreshToken: true, workspaceId: true },
+      select: { id: true, email: true, status: true, encryptedRefreshToken: true, workspaceId: true },
     })
     if (!connection || connection.status !== 'CONNECTED') {
       return { success: false, error: 'Gmail connection expired — reconnect Gmail.' }
     }
+    if (!emailMatchesSender(connection.email, parseFromHeader(opts.from).email)) {
+      return { success: false, error: 'Gmail address does not match the sender.' }
+    }
     const refreshed = await refreshGmailAccessToken(connection.id, connection.encryptedRefreshToken)
     if ('error' in refreshed) return { success: false, error: refreshed.error }
+
+    // Refresh may take seconds. Check that the same grant is still active.
+    const active = await prisma.mailboxConnection.findFirst({
+      where: { id: connection.id, status: 'CONNECTED', encryptedRefreshToken: connection.encryptedRefreshToken },
+      select: { id: true },
+    })
+    if (!active) return { success: false, error: 'Gmail connection changed during refresh.' }
 
     const response = await fetch(
       'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',
@@ -178,7 +189,6 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
     } | null
     if (!response.ok) {
       const message = data?.error?.message ?? `Gmail error ${response.status}`
-      if (response.status === 401) await markExpired(connection.id, message)
       captureServerMessage(message, { area: 'gmail:send', workspaceId: connection.workspaceId, provider: 'gmail', status: response.status })
       // 5xx/408 do not prove Gmail rejected the message. Uncertain; and
       // Gmail sends never fail over to another provider regardless.

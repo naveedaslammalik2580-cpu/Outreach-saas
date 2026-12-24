@@ -80,6 +80,7 @@ export async function serializeBatch(
     name: batch.name,
     state: batch.state,
     workspaceId: batch.workspaceId,
+    brandId: batch.brandId,
     ownerId: batch.ownerId,
     ownerName: batch.owner.name,
     createdById: batch.createdById,

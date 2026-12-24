@@ -70,7 +70,7 @@ test('a password reset sends while outreach delivery is disabled', async () => {
 
   assert.equal(sent, true, 'the outreach kill switch must not withhold account email')
   assert.equal(calls.length, 1)
-  assert.equal(calls[0]!.body['from'], 'Outreach <hello@tetramagnet.invalid>')
+  assert.equal(calls[0]!.body['from'], 'Tetramagnet <hello@tetramagnet.invalid>')
   assert.match(String(calls[0]!.body['html']), /reset-password\?token=abc/)
 })
 
@@ -125,6 +125,6 @@ test('the Resend sandbox sender is called out, because it only reaches the accou
   const logs = captureLogs()
 
   assert.equal(await sendPasswordResetEmail({ to: 'person@example.invalid', resetUrl: 'https://x.invalid/r', name: 'P' }), true)
-  assert.equal(calls[0]!.body['from'], 'Outreach <onboarding@resend.dev>')
+  assert.equal(calls[0]!.body['from'], 'Tetramagnet <onboarding@resend.dev>')
   assert.ok(logs.some((l) => /RESEND_FROM_EMAIL is not set/.test(l)), `expected a warning, got: ${logs.join(' | ')}`)
 })

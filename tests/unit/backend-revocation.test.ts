@@ -225,29 +225,26 @@ test('the generation read for a new credential is the one the password was check
   )
 })
 
-// ── campaign approval is wired and gates dispatch ───────────────────────────
-
-test('the campaign client wrapper posts to the real approval endpoint', async () => {
+test('all legacy campaign and sequence endpoints return Gone without dispatching', async () => {
   const h = createHarness()
-  const campaigns = h.load<typeof import('@/lib/client/campaigns')>('lib/client/campaigns.js')
-
-  let seen: { url?: string; method?: string } = {}
-  const original = globalThis.fetch
-  globalThis.fetch = (async (url: string, init?: RequestInit) => {
-    seen = { url, method: init?.method }
-    return new Response(JSON.stringify({ success: true, data: { id: 'c1', approved: true } }), {
-      status: 200,
-    })
-  }) as typeof fetch
-
-  try {
-    await campaigns.approveCampaign('c1')
-  } finally {
-    globalThis.fetch = original
+  const retired = {
+    campaigns: ['GET', 'POST'],
+    'campaigns/[id]': ['GET', 'PATCH', 'DELETE'],
+    'campaigns/[id]/send': ['POST'],
+    'campaigns/[id]/approve': ['POST'],
+    'campaigns/[id]/leads': ['POST'],
+    'campaigns/[id]/leads/[leadId]': ['DELETE'],
+    'campaigns/[id]/status': ['PATCH'],
+    sequences: ['GET', 'POST'],
+    'sequences/[id]': ['GET', 'PATCH', 'DELETE'],
   }
-
-  assert.equal(seen.url, '/api/campaigns/c1/approve')
-  assert.equal(seen.method, 'POST')
+  for (const [route, methods] of Object.entries(retired)) {
+    const handlers = h.load<Record<string, () => Response>>('app/api/' + route + '/route.js')
+    for (const method of methods) {
+      assert.equal((await handlers[method]!()).status, 410, method + ' ' + route)
+    }
+  }
+  assert.equal(h.provider.calls.length, 0)
 })
 
 test('approving a legacy campaign answers 410 and sends nothing', async () => {
@@ -271,10 +268,7 @@ test('approving a legacy campaign answers 410 and sends nothing', async () => {
     'app/api/campaigns/[id]/approve/route.js',
   )
 
-  const res = await route.POST(
-    new NextRequest('http://localhost/api/campaigns/camp1/approve', { method: 'POST' }),
-    { params: { id: 'camp1' } },
-  )
+  const res = await route.POST()
 
   assert.equal(res.status, 410, 'Campaigns are retired')
   const updated = await h.prisma.campaign.findUnique({ where: { id: 'camp1' } })
@@ -303,44 +297,8 @@ test('a campaign with no sender also answers 410 on approve', async () => {
     'app/api/campaigns/[id]/approve/route.js',
   )
 
-  const res = await route.POST(
-    new NextRequest('http://localhost/api/campaigns/camp1/approve', { method: 'POST' }),
-    { params: { id: 'camp1' } },
-  )
+  const res = await route.POST()
   assert.equal(res.status, 410, 'Campaigns are retired')
-})
-
-test('an unapproved campaign is blocked from dispatch', async () => {
-  const h = createHarness()
-  const approval = h.load<typeof import('@/lib/server/campaignApproval')>(
-    'lib/server/campaignApproval.js',
-  )
-  const state = approval.evaluateCampaignApproval({
-    subject: 'Hello',
-    body: 'Body',
-    senderAccountId: 'snd1',
-    approvedAt: null,
-    approvedSnapshot: null,
-  })
-  assert.equal(state.approved, false)
-})
-
-test('a campaign edited after approval is blocked until re-approved', async () => {
-  const h = createHarness()
-  const approval = h.load<typeof import('@/lib/server/campaignApproval')>(
-    'lib/server/campaignApproval.js',
-  )
-  const base = { subject: 'Hello', body: 'Body', senderAccountId: 'snd1' }
-  const snapshot = approval.campaignSnapshot(base)
-
-  const stale = approval.evaluateCampaignApproval({
-    ...base,
-    subject: 'Edited subject',
-    approvedAt: new Date(),
-    approvedSnapshot: snapshot,
-  })
-  assert.equal(stale.approved, false)
-  assert.equal(stale.needsReapproval, true)
 })
 
 // ── uncertain sends are visible, and only to the right people ───────────────

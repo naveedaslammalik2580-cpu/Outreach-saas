@@ -21,12 +21,8 @@ import {
  * shared daily threshold. What it does *not* require is a batch: the caller's
  * explicit confirmation is the approval for this one message.
  *
- * Two things this route fixes from the earlier implementation:
- *
- *  - an admin acting for a member may no longer use an unrelated member's
- *    sender; eligibility is judged against the **lead owner**;
- *  - a one-off can no longer be sent silently while a sequence is still running
- *    for that lead — the caller must explicitly pause it.
+ * Only the lead owner can send. An existing sequence requires explicit
+ * confirmation before it is paused.
  */
 export async function POST(
   request: NextRequest,
@@ -48,6 +44,7 @@ export async function POST(
     // either reads as 404, so a colleague's pipeline cannot be probed.
     const brandIds = await listAccessibleBrandIds(actor, { includeArchived: true })
     if (!canAccessBrandRecord(actor, brandIds, lead)) return notFoundResponse('Lead')
+    if (actor.userId !== lead.ownerId) return errorResponse('Only the lead owner can send from their Gmail mailbox.', 403)
 
     const body = await readJson(req)
     const senderAccountId = str(body, 'senderAccountId')
@@ -81,9 +78,7 @@ export async function POST(
       // Taken from the lead, never from the request body: the identity a
       // message goes out under follows the relationship, not the caller.
       brandId: lead.brandId,
-      // The outreach belongs to the lead's owner even when an admin sends it.
       ownerId: lead.ownerId,
-      actingUserId: actor.userId === lead.ownerId ? null : actor.userId,
       leadId: lead.id,
       senderAccountId,
       subject,

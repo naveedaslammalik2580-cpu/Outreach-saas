@@ -348,7 +348,7 @@ export async function unsubscribeLead(id: string) {
         title: 'Lead unsubscribed',
         message:
           `${normalizedEmail} unsubscribed. The address is suppressed for the whole ` +
-          'workspace and pending sequences, follow-ups and campaign sends to it have been stopped.',
+          'workspace and pending sequences and follow-ups to it have been stopped.',
         href: target.href,
         dedupeKey: `unsubscribed:${primary.workspaceId}:${normalizedEmail}`,
       })),
@@ -515,17 +515,5 @@ export async function getUnhandledReplyCount(
     })
   } catch {
     return 0
-  }
-}
-
-export async function getLeadsForCampaign(campaignId: string) {
-  try {
-    return await prisma.campaignLead.findMany({
-      where: { campaignId },
-      include: { lead: true },
-    })
-  } catch (error) {
-    console.error('[leads:getLeadsForCampaign]', error)
-    return null
   }
 }

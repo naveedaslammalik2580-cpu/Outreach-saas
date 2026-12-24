@@ -6,7 +6,7 @@
  *
  * Brand membership and record ownership are **separate**. Being assigned to a
  * brand grants the right to work *in* it; it grants no right to read another
- * member's leads, replies, campaigns or sends inside it. Every scoped query
+ * member's leads, replies, batches or sends inside it. Every scoped query
  * therefore applies both:
  *
  *     brand scope   →  which brands (role + BrandMembership)
@@ -138,7 +138,7 @@ export async function listAccessibleBrands(
  * look identical from outside — otherwise the difference between the two
  * responses enumerates the tenant.
  *
- * `requireActive` is for operations that *start* something: a campaign, an
+ * `requireActive` is for operations that *start* something: a batch, an
  * import, a send. Reading an archived brand's history stays allowed.
  */
 export async function requireBrandAccess(
@@ -346,7 +346,6 @@ export async function assertSameBrand(
     leadIds?: string[]
     senderAccountId?: string | null
     templateId?: string | null
-    campaignId?: string | null
     batchId?: string | null
   },
 ): Promise<NextResponse | null> {
@@ -371,13 +370,6 @@ export async function assertSameBrand(
       select: { id: true },
     })
     if (!found) return notFoundResponse('Template')
-  }
-  if (refs.campaignId) {
-    const found = await prisma.campaign.findFirst({
-      where: { ...base, id: refs.campaignId },
-      select: { id: true },
-    })
-    if (!found) return notFoundResponse('Campaign')
   }
   if (refs.batchId) {
     const found = await prisma.outreachBatch.findFirst({

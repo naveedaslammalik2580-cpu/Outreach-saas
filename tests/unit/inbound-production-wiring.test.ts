@@ -8,7 +8,7 @@
  *   - the endpoint is public but signed — a missing or wrong signature is
  *     rejected before any parsing or database work;
  *   - the receiving provider is Resend regardless of who *sent* the original, so
- *     a Brevo-sent conversation answered through the Resend inbound webhook must
+ *     a Gmail-sent conversation answered through the Resend inbound webhook must
  *     resolve exactly like a Resend-sent one;
  *   - a genuine reply stops everything still queued for that lead, including the
  *     standalone follow-ups that previously survived it;
@@ -91,7 +91,7 @@ async function setup(): Promise<Harness> {
   // Two outbound messages for the same lead: one sent through each provider.
   // Both carry an identifier we minted, which is the point — the sending
   // provider must not affect how the reply resolves.
-  for (const provider of ['brevo', 'resend']) {
+  for (const provider of ['gmail', 'resend']) {
     await h.prisma.emailLog.create({ data: {
       id: `log-${provider}`, workspaceId: 'ws1', brandId: 'brand1', leadId: 'lead1',
       ownerId: 'owner1', sentById: 'owner1', senderAccountId: 'snd1',
@@ -114,7 +114,7 @@ const call = async (h: Harness, req: NextRequest) => {
 test('a correctly signed event is accepted in production', async () => {
   const h = await setup()
   prodMode(SECRET_B64)
-  const res = await call(h, signed(event({ emailId: 'in-1', from: 'lea@example.invalid', inReplyTo: '<msg-brevo@app.invalid>' }), SECRET_B64))
+  const res = await call(h, signed(event({ emailId: 'in-1', from: 'lea@example.invalid', inReplyTo: '<msg-gmail@app.invalid>' }), SECRET_B64))
   assert.equal(res.status, 200)
   assert.equal(h.prisma.leadReply.rows.length, 1)
 })
@@ -122,7 +122,7 @@ test('a correctly signed event is accepted in production', async () => {
 test('a missing signature is rejected before anything is written', async () => {
   const h = await setup()
   prodMode(SECRET_B64)
-  const res = await call(h, unsigned(event({ emailId: 'in-2', from: 'lea@example.invalid', inReplyTo: '<msg-brevo@app.invalid>' })))
+  const res = await call(h, unsigned(event({ emailId: 'in-2', from: 'lea@example.invalid', inReplyTo: '<msg-gmail@app.invalid>' })))
   assert.equal(res.status, 401)
   assert.equal(h.prisma.leadReply.rows.length, 0, 'an unsigned request reached the database')
   assert.equal(h.prisma.unprocessedInboundEmail.rows.length, 0)
@@ -133,7 +133,7 @@ test('an invalid signature is rejected', async () => {
   prodMode(SECRET_B64)
   // Signed with a different key than the endpoint is configured with.
   const wrong = Buffer.from('a-completely-different-key').toString('base64')
-  const res = await call(h, signed(event({ emailId: 'in-3', from: 'lea@example.invalid', inReplyTo: '<msg-brevo@app.invalid>' }), wrong))
+  const res = await call(h, signed(event({ emailId: 'in-3', from: 'lea@example.invalid', inReplyTo: '<msg-gmail@app.invalid>' }), wrong))
   assert.equal(res.status, 401)
   assert.equal(h.prisma.leadReply.rows.length, 0)
 })
@@ -141,14 +141,14 @@ test('an invalid signature is rejected', async () => {
 test('production refuses everything when no inbound secret is configured', async () => {
   const h = await setup()
   prodMode() // no secret at all
-  const res = await call(h, signed(event({ emailId: 'in-4', from: 'lea@example.invalid', inReplyTo: '<msg-brevo@app.invalid>' }), SECRET_B64))
+  const res = await call(h, signed(event({ emailId: 'in-4', from: 'lea@example.invalid', inReplyTo: '<msg-gmail@app.invalid>' }), SECRET_B64))
   assert.equal(res.status, 401, 'an unconfigured production endpoint must not accept events')
 })
 
 test('a duplicate signed event returns 2xx without writing twice', async () => {
   const h = await setup()
   prodMode(SECRET_B64)
-  const payload = event({ emailId: 'in-dup', from: 'lea@example.invalid', inReplyTo: '<msg-brevo@app.invalid>' })
+  const payload = event({ emailId: 'in-dup', from: 'lea@example.invalid', inReplyTo: '<msg-gmail@app.invalid>' })
   const first = await call(h, signed(payload, SECRET_B64))
   const second = await call(h, signed(payload, SECRET_B64))
   assert.equal(first.status, 200)
@@ -158,13 +158,13 @@ test('a duplicate signed event returns 2xx without writing twice', async () => {
 
 // ── the provider that sent must not affect the reply ────────────────────────
 
-test('a Brevo-sent conversation resolves through the Resend inbound webhook', async () => {
+test('a Gmail-sent conversation resolves through the Resend inbound webhook', async () => {
   const h = await setup()
   devMode()
-  const res = await call(h, unsigned(event({ emailId: 'in-b', from: 'lea@example.invalid', inReplyTo: '<msg-brevo@app.invalid>' })))
+  const res = await call(h, unsigned(event({ emailId: 'in-b', from: 'lea@example.invalid', inReplyTo: '<msg-gmail@app.invalid>' })))
   assert.equal(res.status, 200)
   const row = h.prisma.leadReply.rows[0]!
-  assert.equal(row['emailLogId'], 'log-brevo', 'the Brevo-sent message was not matched')
+  assert.equal(row['emailLogId'], 'log-gmail', 'the Gmail-sent message was not matched')
   assert.equal(row['workspaceId'], 'ws1')
   assert.equal(row['brandId'], 'brand1')
   assert.equal(row['leadId'], 'lead1')
@@ -183,7 +183,7 @@ test('a Resend-sent conversation resolves identically', async () => {
 test('ownership is taken from the matched message, whichever provider sent it', async () => {
   const h = await setup()
   devMode()
-  for (const [provider, emailId] of [['brevo', 'in-o1'], ['resend', 'in-o2']] as const) {
+  for (const [provider, emailId] of [['gmail', 'in-o1'], ['resend', 'in-o2']] as const) {
     const fresh = await setup()
     devMode()
     await call(fresh, unsigned(event({ emailId, from: 'lea@example.invalid', inReplyTo: `<msg-${provider}@app.invalid>` })))
@@ -200,7 +200,7 @@ test('ownership is taken from the matched message, whichever provider sent it', 
 test('no provider send happens while handling inbound mail', async () => {
   const h = await setup()
   devMode()
-  await call(h, unsigned(event({ emailId: 'in-nosend', from: 'lea@example.invalid', inReplyTo: '<msg-brevo@app.invalid>' })))
+  await call(h, unsigned(event({ emailId: 'in-nosend', from: 'lea@example.invalid', inReplyTo: '<msg-gmail@app.invalid>' })))
   assert.deepEqual(h.provider.calls, [], 'an inbound reply triggered an outbound send')
 })
 
@@ -218,7 +218,7 @@ test('a genuine reply cancels the lead’s pending standalone follow-ups', async
   await h.prisma.followUp.create({ data: { id: 'fu-done', leadId: 'lead1', brandId: 'brand1', userId: 'owner1', scheduledAt: alreadyDone, done: true, completedAt: alreadyDone } })
   await h.prisma.followUp.create({ data: { id: 'fu-other-lead', leadId: 'lead2', brandId: 'brand1', userId: 'owner2', scheduledAt: new Date(Date.now() + 86_400_000), done: false } })
 
-  await call(h, unsigned(event({ emailId: 'in-fu', from: 'lea@example.invalid', inReplyTo: '<msg-brevo@app.invalid>' })))
+  await call(h, unsigned(event({ emailId: 'in-fu', from: 'lea@example.invalid', inReplyTo: '<msg-gmail@app.invalid>' })))
 
   const byId = (id: string) => h.prisma.followUp.rows.find((f) => f['id'] === id)!
   assert.equal(byId('fu-pending')['done'], true, 'the replying lead’s follow-up was left pending')
@@ -237,7 +237,7 @@ test('cancellation reaches a lead that has follow-ups but no sequence', async ()
   await h.prisma.followUp.create({ data: { id: 'fu-solo', leadId: 'lead1', brandId: 'brand1', userId: 'owner1', scheduledAt: new Date(Date.now() + 86_400_000), done: false } })
   assert.equal(h.prisma.batchRecipient.rows.length, 0)
 
-  await call(h, unsigned(event({ emailId: 'in-solo', from: 'lea@example.invalid', inReplyTo: '<msg-brevo@app.invalid>' })))
+  await call(h, unsigned(event({ emailId: 'in-solo', from: 'lea@example.invalid', inReplyTo: '<msg-gmail@app.invalid>' })))
   assert.equal(h.prisma.followUp.rows.find((f) => f['id'] === 'fu-solo')!['done'], true)
 })
 
@@ -262,7 +262,7 @@ test('marking replies handled changes review state and nothing else', async () =
   const replies = h.load<typeof import('@/lib/server/replies')>('lib/server/replies.js')
 
   // A reply already exists and has already stopped automation.
-  await call(h, unsigned(event({ emailId: 'in-h', from: 'lea@example.invalid', inReplyTo: '<msg-brevo@app.invalid>' })))
+  await call(h, unsigned(event({ emailId: 'in-h', from: 'lea@example.invalid', inReplyTo: '<msg-gmail@app.invalid>' })))
   const notesBefore = h.prisma.notification.rows.length
   const providerCallsBefore = h.provider.calls.length
 
@@ -287,7 +287,7 @@ test('automation stops on the reply even if nobody ever marks it handled', async
   devMode()
   await h.prisma.followUp.create({ data: { id: 'fu-never', leadId: 'lead1', brandId: 'brand1', userId: 'owner1', scheduledAt: new Date(Date.now() + 86_400_000), done: false } })
 
-  await call(h, unsigned(event({ emailId: 'in-never', from: 'lea@example.invalid', inReplyTo: '<msg-brevo@app.invalid>' })))
+  await call(h, unsigned(event({ emailId: 'in-never', from: 'lea@example.invalid', inReplyTo: '<msg-gmail@app.invalid>' })))
 
   assert.equal(h.prisma.lead.rows.find((l) => l['id'] === 'lead1')!['replyHandled'], false,
     'the reply should still be awaiting review')

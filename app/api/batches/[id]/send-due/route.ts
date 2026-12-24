@@ -12,8 +12,8 @@ import { EMAIL_DELIVERY_DISABLED_MESSAGE, isEmailDeliveryEnabled } from '@/lib/s
  *
  * The manual path for follow-ups: it works with `BACKGROUND_JOBS_ENABLED=false`
  * because nothing runs in the background — the request does the work and
- * answers with a summary. Admin or the batch owner only (a colleague's batch
- * reads as 404). Every per-send check lives in `sendDueForBatch`, which uses
+ * answers with a summary. Only the owner can trigger delivery.
+ * Every per-send check lives in `sendDueForBatch`, which uses
  * the worker's own pipeline.
  *
  * Answers `{ sent, failed, skipped, uncertain, remaining, dueRemaining }`.
@@ -33,6 +33,8 @@ export async function POST(
     if (batch.state !== BatchState.SCHEDULED && batch.state !== BatchState.SENDING) {
       return errorResponse('Only an approved, scheduled batch that is not paused can send.', 409)
     }
+
+    if (actor.userId !== batch.ownerId) return errorResponse('Only the Gmail owner can send this batch.', 403)
 
     const result = await sendDueForBatch({
       batchId: batch.id,

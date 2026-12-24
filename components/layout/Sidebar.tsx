@@ -17,15 +17,15 @@ interface NavItem {
 }
 
 /**
- * Former pages now live as tabs: Outreach holds batches, campaigns, follow-ups
+ * Former pages now live as tabs: Outreach holds batches, follow-ups
  * and email history; Resources holds templates, senders and signatures; the
  * activity feed is on the dashboard. Notifications is reached from the bell.
  */
 const NAV_ITEMS: NavItem[] = [
   { href: '/dashboard', label: 'Dashboard', icon: '⊞' },
   { href: '/leads', label: 'Leads', icon: '👤' },
-  // Batch and campaign detail pages keep their own URLs but belong here.
-  { href: '/outreach', label: 'Outreach', icon: '📨', also: ['/batches', '/campaigns'] },
+  // Legacy detail links redirect to Batches.
+  { href: '/outreach', label: 'Outreach', icon: '📨', also: ['/batches'] },
   { href: '/replies', label: 'Replies', icon: '💬' },
   { href: '/resources', label: 'Resources', icon: '📝' },
 ]

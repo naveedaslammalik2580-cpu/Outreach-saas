@@ -31,7 +31,6 @@ export interface PerformanceFilters {
   brandIds?: string[]
   from?: Date | null
   to?: Date | null
-  campaignId?: string | null
   batchId?: string | null
 }
 
@@ -52,7 +51,6 @@ function emailWhere(
     sentById: userId,
     // Account mail is not outreach and must not appear in outreach metrics.
     source: { not: EmailSource.TRANSACTIONAL },
-    ...(filters.campaignId ? { campaignId: filters.campaignId } : {}),
     ...(filters.batchId ? { batchId: filters.batchId } : {}),
     ...(filters.from || filters.to
       ? {
@@ -89,7 +87,6 @@ export async function performanceForUser(
     clickedDelivered,
     pendingFollowUps,
     activeBatches,
-    activeCampaigns,
     manualReplyRecords,
     providerRows,
     mailboxRows,
@@ -128,12 +125,11 @@ export async function performanceForUser(
         state: { in: ['APPROVED', 'SCHEDULED', 'SENDING'] },
       },
     }),
-    prisma.campaign.count({ where: { ...brandScope, workspaceId, ownerId: user.id, status: 'ACTIVE' } }),
     prisma.leadReply.count({
       where: { ...brandScope, workspaceId, source: 'MANUAL', lead: { ownerId: user.id } },
     }),
     // Provider breakdown of accepted sends; Gmail rows count here exactly as
-    // Brevo/Resend rows do, which is what keeps the admin totals honest.
+    // Resend rows do, which is what keeps the admin totals honest.
     prisma.emailLog.groupBy({ by: ['provider'], where: acceptedWhere, _count: { _all: true } }),
     prisma.mailboxConnection.findMany({
       where: { workspaceId, ownerId: user.id },
@@ -180,9 +176,7 @@ export async function performanceForUser(
     failed,
     pendingFollowUps,
     activeBatches,
-    activeCampaigns,
     gmailSent: providerRows.find((r: { provider: string | null }) => r.provider === 'gmail')?._count._all ?? 0,
-    brevoSent: providerRows.find((r: { provider: string | null }) => r.provider === 'brevo')?._count._all ?? 0,
     resendSent: providerRows.find((r: { provider: string | null }) => r.provider === 'resend')?._count._all ?? 0,
     mailboxStatus: mailboxStatusOf(mailboxRows.map((r: { status: string }) => r.status)),
   }
@@ -248,7 +242,6 @@ async function performanceGrouped(
     clickedDeliveredGroups,
     pendingFollowUps,
     activeBatches,
-    activeCampaigns,
     manualReplies,
     providerRows,
     mailboxRows,
@@ -288,9 +281,6 @@ async function performanceGrouped(
       by: ['ownerId'],
       where: { ...brandScope, workspaceId, ownerId: { in: ids }, state: { in: ['APPROVED', 'SCHEDULED', 'SENDING'] } },
       _count: { _all: true },
-    }) as never, 'ownerId'),
-    countBy(() => prisma.campaign.groupBy({
-      by: ['ownerId'], where: { ...brandScope, workspaceId, ownerId: { in: ids }, status: 'ACTIVE' }, _count: { _all: true },
     }) as never, 'ownerId'),
     prisma.leadReply.findMany({
       where: { ...brandScope, workspaceId, source: 'MANUAL', lead: { ownerId: { in: ids } } },
@@ -375,9 +365,7 @@ async function performanceGrouped(
       failed: failed.get(user.id) ?? 0,
       pendingFollowUps: pendingFollowUps.get(user.id) ?? 0,
       activeBatches: activeBatches.get(user.id) ?? 0,
-      activeCampaigns: activeCampaigns.get(user.id) ?? 0,
       gmailSent: providerRows.find((r: { sentById: string; provider: string | null }) => r.sentById === user.id && r.provider === 'gmail')?._count._all ?? 0,
-      brevoSent: providerRows.find((r: { sentById: string; provider: string | null }) => r.sentById === user.id && r.provider === 'brevo')?._count._all ?? 0,
       resendSent: providerRows.find((r: { sentById: string; provider: string | null }) => r.sentById === user.id && r.provider === 'resend')?._count._all ?? 0,
       mailboxStatus: mailboxStatusOf(
         mailboxRows.filter((r: { ownerId: string }) => r.ownerId === user.id).map((r: { status: string }) => r.status),

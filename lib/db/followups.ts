@@ -55,10 +55,10 @@ export async function createFollowUp(data: CreateFollowUpInput, actor: Actor) {
     if (!lead || !await principalBrandAccessWithin(tx, actor.userId, actor.workspaceId, lead.brandId)) return null
     const principal = await tx.user.findFirst({ where: { id: actor.userId, workspaceId: actor.workspaceId } })
     if (!principal || (principal.role !== 'ADMIN' && lead.ownerId !== principal.id)) return null
-    if (data.sequenceId && !await tx.followUpSequence.findFirst({ where: {
-      id: data.sequenceId, campaign: { workspaceId: actor.workspaceId, brandId: lead.brandId, ownerId: lead.ownerId },
-    } })) return null
-    return tx.followUp.create({ data: { ...data, brandId: lead.brandId, userId: lead.ownerId } })
+    return tx.followUp.create({ data: {
+      leadId: lead.id, scheduledAt: data.scheduledAt, note: data.note,
+      brandId: lead.brandId, userId: lead.ownerId,
+    } })
   })
 }
 

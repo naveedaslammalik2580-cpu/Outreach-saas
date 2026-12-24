@@ -115,11 +115,11 @@ export function createHarness(): Harness {
           throw new Error('ETIMEDOUT: socket hang up')
         }
         if (provider.behaviour === 'reject') {
-          return { success: false, error: 'Invalid recipient', provider: 'resend' }
+          return { success: false, error: 'Invalid recipient', provider: 'gmail' }
         }
         return {
           success: true,
-          provider: 'resend',
+          provider: 'gmail',
           providerMessageId: provider.providerMessageId,
         }
       },
@@ -205,6 +205,7 @@ export async function seedBasics(prisma: FakePrisma, overrides: { timezone?: str
       name: 'Owner Sender',
       email: 'owner-sender@example.com',
       ownerId: 'owner1',
+      mailboxConnection: { ownerId: 'owner1', status: 'CONNECTED' },
       workspaceId: 'ws1',
       isActive: true,
       dailySent: 0,
@@ -218,6 +219,7 @@ export async function seedBasics(prisma: FakePrisma, overrides: { timezone?: str
       name: 'Admin Sender',
       email: 'admin-sender@example.com',
       ownerId: 'admin1',
+      mailboxConnection: { ownerId: 'admin1', status: 'CONNECTED' },
       workspaceId: 'ws1',
       isActive: true,
       dailySent: 0,

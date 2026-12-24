@@ -206,9 +206,18 @@ export async function resetDailySentCounts(workspaceId: string) {
   }
 }
 
-export async function deleteSenderAccount(id: string) {
+export async function deleteSenderAccount(id: string, workspaceId: string) {
   try {
-    return await prisma.senderAccount.delete({ where: { id } })
+    // A new grant may have arrived during revocation. Never cascade-delete it.
+    return await prisma.senderAccount.deleteMany({
+      where: {
+        id, workspaceId,
+        OR: [
+          { mailboxConnection: null },
+          { mailboxConnection: { is: { status: 'REVOKED', encryptedRefreshToken: '' } } },
+        ],
+      },
+    })
   } catch (error) {
     console.error('[senderAccounts:deleteSenderAccount]', error)
     return null

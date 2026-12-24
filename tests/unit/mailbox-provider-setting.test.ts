@@ -5,22 +5,14 @@ import test from 'node:test'
 
 const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
 
-test('mailbox provider is accepted without a schema migration', () => {
-  assert.match(read('prisma/schema.prisma'), /emailProvider\s+String/)
-  assert.match(read('lib/api/validation.ts'), /'mailbox', 'auto', 'brevo', 'resend'/)
-})
+import { updateWorkspaceSchema } from '@/lib/api/validation'
 
-test('mailbox mode fails closed instead of falling back to Brevo or Resend', () => {
-  const sendEmail = read('lib/email/sendEmail.ts')
-  const mailboxGuard = sendEmail.indexOf("forceProvider === 'mailbox'")
-  const candidates = sendEmail.indexOf('Candidates in order')
-  assert.ok(mailboxGuard > -1 && mailboxGuard < candidates)
-  assert.match(sendEmail, /gmail_not_connected/)
-})
-
-test('settings General tab has mailbox first and no plan or created rows', () => {
-  assert.match(read('app/settings/page.tsx'), /label: 'General'/)
-  const panel = read('components/settings/WorkspaceSettingsPanel.tsx')
-  assert.ok(panel.indexOf('My Gmail mailbox') < panel.indexOf("title: 'Auto'"))
-  assert.doesNotMatch(panel, />Plan<|>Created</)
+test('workspace settings accept timezone changes and reject retired provider choices', () => {
+  assert.ok(updateWorkspaceSchema.safeParse({ timezone: 'UTC' }).success)
+  for (const emailProvider of ['resend', 'auto', 'mailbox']) {
+    assert.equal(updateWorkspaceSchema.safeParse({ emailProvider }).success, false)
+  }
+  assert.doesNotMatch(read('components/settings/WorkspaceSettingsPanel.tsx'), /emailProvider|Resend/)
+  assert.doesNotMatch(read('lib/server/dispatch.ts'), /emailProvider|forceProvider/)
+  assert.doesNotMatch(read('lib/email/sendEmail.ts'), /sendViaResend|RESEND_API_KEY|emailUsage/)
 })

@@ -99,9 +99,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
 
-  // Eligibility follows the lead's owner. An admin composing for a member must
-  // use that member's senders — never their own.
-  //
+  // Only the lead owner can send through their own Gmail mailbox.
   // Scoped to the lead's brand on purpose: the send is dispatched with
   // `lead.brandId`, and the server refuses a sender from another brand. Listing
   // one here would offer a choice that cannot succeed.
@@ -197,23 +195,15 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
   // whether the list is still loading, failed, or is genuinely empty.
   const blockedReason = suppressed
     ? 'This lead has unsubscribed and cannot be emailed.'
-    : sendersError
-      ? `Sender accounts could not be loaded: ${sendersError}`
-      : !sendersLoading && senders.length === 0
-        ? `No verified sender account is available for this brand. ${
-            ownerName ?? 'This lead’s owner'
-          } has no sender assigned to it — an admin can add one in Sender Accounts.`
-        : !sendersLoading && eligible.length === 0
-          ? `No verified sender account is available for this brand. ${
-              ownerName ?? 'This lead’s owner'
-            } has ${
-              senders.length === 1 ? 'one sender' : `${senders.length} senders`
-            } for it, but ${
-              senders.length === 1 ? 'it is not activated' : 'none are activated'
-            }. An admin must activate ${
-              senders.length === 1 ? 'it' : 'one'
-            } in Sender Accounts.`
-          : null
+    : actingForSomeoneElse
+      ? `Only ${ownerName ?? 'the lead owner'} can send from their Gmail mailbox.`
+      : sendersError
+        ? `Sender accounts could not be loaded: ${sendersError}`
+        : !sendersLoading && senders.length === 0
+          ? 'Connect your Gmail mailbox for this brand in Sender Accounts before sending.'
+          : !sendersLoading && eligible.length === 0
+            ? 'Ask an admin to activate your connected sender in Sender Accounts.'
+            : null
 
   // Send stays unavailable until there is a sender the server will accept and a
   // message with real content. A template is genuinely optional here — the blank
@@ -230,14 +220,6 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
     >
       <div className="space-y-4">
         {showConversation && <LeadReplyPanel leadId={lead.id} />}
-        {actingForSomeoneElse && (
-          <p className="rounded-lg bg-[rgba(79,142,247,0.08)] border border-[rgba(79,142,247,0.25)] px-3 py-2 text-xs text-accent">
-            You are sending on behalf of <strong>{ownerName ?? 'the lead’s owner'}</strong>. It will
-            be attributed to them, sent from one of their senders, and counted against their daily
-            limit. Your name is recorded as the person who sent it.
-          </p>
-        )}
-
         {sendersLoading ? (
           <p role="status" aria-live="polite" className="rounded-lg border border-border bg-bg2 px-3 py-3 text-sm text-muted">
             Loading sender accounts…

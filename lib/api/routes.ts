@@ -19,16 +19,6 @@
  *   DELETE /api/leads/:id              — delete lead
  *   POST   /api/leads/:id/unsubscribe  — unsubscribe lead
  *
- * Campaigns
- *   GET    /api/campaigns              — list workspace campaigns
- *   POST   /api/campaigns              — create campaign
- *   GET    /api/campaigns/:id          — get campaign
- *   PATCH  /api/campaigns/:id          — update campaign
- *   DELETE /api/campaigns/:id          — delete campaign
- *   POST   /api/campaigns/:id/leads    — add lead to campaign { leadId }
- *   DELETE /api/campaigns/:id/leads/:leadId — remove lead from campaign
- *   PATCH  /api/campaigns/:id/status   — update status { status: CampaignStatus }
- *
  * Email Logs
  *   GET    /api/emails                 — list workspace emails (?limit=100)
  *   POST   /api/emails                 — 410, direct log creation removed (#50)
@@ -88,17 +78,6 @@ export const API_ROUTES = {
     update: (id: string) => `/api/leads/${id}`,
     delete: (id: string) => `/api/leads/${id}`,
     unsubscribe: (id: string) => `/api/leads/${id}/unsubscribe`,
-  },
-  campaigns: {
-    list: '/api/campaigns',
-    create: '/api/campaigns',
-    get: (id: string) => `/api/campaigns/${id}`,
-    update: (id: string) => `/api/campaigns/${id}`,
-    delete: (id: string) => `/api/campaigns/${id}`,
-    addLead: (id: string) => `/api/campaigns/${id}/leads`,
-    removeLead: (id: string, leadId: string) => `/api/campaigns/${id}/leads/${leadId}`,
-    status: (id: string) => `/api/campaigns/${id}/status`,
-    send: (id: string) => `/api/campaigns/${id}/send`,
   },
   emails: {
     list: '/api/emails',

@@ -130,7 +130,6 @@ export async function assertSameWorkspace(
     leadIds?: string[]
     senderAccountId?: string | null
     templateId?: string | null
-    campaignId?: string | null
   },
 ): Promise<NextResponse | null> {
   if (refs.leadIds?.length) {
@@ -152,13 +151,6 @@ export async function assertSameWorkspace(
       select: { id: true },
     })
     if (!found) return notFoundResponse('Template')
-  }
-  if (refs.campaignId) {
-    const found = await prisma.campaign.findFirst({
-      where: { id: refs.campaignId, workspaceId: actor.workspaceId },
-      select: { id: true },
-    })
-    if (!found) return notFoundResponse('Campaign')
   }
   return null
 }

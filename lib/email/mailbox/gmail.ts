@@ -8,7 +8,7 @@
  *
  * The feature fails closed: without GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET /
  * ENCRYPTION_KEY every entry point returns a clear "not configured" error and
- * sending falls back to the existing Brevo/Resend path.
+ * existing mailbox connections cannot fall back to another provider.
  */
 import crypto from 'crypto'
 import { prisma } from '@/lib/db/client'
@@ -28,8 +28,8 @@ export interface GmailConfig {
 export function gmailConfig(): GmailConfig | null {
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim()
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim()
-  const encryptionKey = process.env.ENCRYPTION_KEY?.trim()
-  if (!clientId || !clientSecret || !encryptionKey || encryptionKey.length !== 64) return null
+  const encryptionKey = process.env.ENCRYPTION_KEY
+  if (!clientId || !clientSecret || !encryptionKey || !/^[a-f\d]{64}$/i.test(encryptionKey)) return null
   const redirectUri =
     process.env.GOOGLE_REDIRECT_URI?.trim() || `${appBaseUrl()}${GMAIL_CALLBACK_PATH}`
   return { clientId, clientSecret, redirectUri }
@@ -292,7 +292,7 @@ export interface RevokeResult {
 /**
  * Revokes a Google OAuth grant (refresh token) at Google, so the permission
  * itself dies — not just our local copy of it. Best-effort with a short
- * timeout: callers still delete the local row on failure, but must report
+ * timeout: callers still clear the local token on failure, but must report
  * the failure honestly rather than claiming the grant is gone.
  *
  * A 400 `invalid_token` answer means the token is already invalid/revoked,
@@ -324,7 +324,7 @@ export async function revokeGoogleGrant(refreshToken: string): Promise<RevokeRes
 }
 
 export interface DisconnectResult {
-  /** A local connection row existed and was deleted. */
+  /** The credential was cleared and the sender remains bound to Gmail. */
   disconnected: boolean
   /** Google confirmed the grant is revoked (or already invalid). */
   googleGrantRevoked: boolean
@@ -332,19 +332,21 @@ export interface DisconnectResult {
   revokeError?: string
 }
 
-/**
- * Disconnects a sender's Gmail: revoke the grant at Google first, then delete
- * the local row either way. Deleting locally even when revocation fails is
- * deliberate — the user asked to disconnect and must not be trapped by a
- * Google outage — but the result says plainly that the grant may still be
- * live at Google so the UI can tell the user to revoke it manually.
- */
+/** Keep a token-free marker so queued sends cannot switch providers. */
 export async function disconnectGmail(senderAccountId: string): Promise<DisconnectResult> {
   const connection = await prisma.mailboxConnection.findFirst({
     where: { senderAccountId },
     select: { id: true, encryptedRefreshToken: true },
   })
-  if (!connection) return { disconnected: false, googleGrantRevoked: false }
+  if (!connection?.encryptedRefreshToken) return { disconnected: false, googleGrantRevoked: false }
+
+  // Remove local access before network I/O. A concurrent reconnect replaces
+  // the ciphertext, so a stale disconnect must never clear its new grant.
+  const changed = await prisma.mailboxConnection.updateMany({
+    where: { id: connection.id, encryptedRefreshToken: connection.encryptedRefreshToken },
+    data: { status: 'REVOKED', encryptedRefreshToken: '', scopes: '', lastError: null },
+  })
+  if (changed.count !== 1) throw new Error('Mailbox changed. Refresh and try again.')
 
   let revoke: RevokeResult
   try {
@@ -357,11 +359,10 @@ export async function disconnectGmail(senderAccountId: string): Promise<Disconne
   }
   if (!revoke.revoked) {
     console.warn(
-      `[mailbox:gmail:disconnect] local row deleted but Google grant may still be live for sender ${senderAccountId}: ${revoke.error}`,
+      `[mailbox:gmail:disconnect] local token cleared but Google grant may still be live for sender ${senderAccountId}: ${revoke.error}`,
     )
   }
 
-  await prisma.mailboxConnection.deleteMany({ where: { senderAccountId } })
   return {
     disconnected: true,
     googleGrantRevoked: revoke.revoked,

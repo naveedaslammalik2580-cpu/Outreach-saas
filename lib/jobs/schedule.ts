@@ -6,8 +6,7 @@
  * its bundle. `scheduler.ts` pairs each name with its job function.
  */
 export const JOB_SCHEDULE = [
-  // Legacy send-campaigns was removed when Campaigns retired (2026-12-20);
-  // the offset is kept so the existing pg_cron schedule needs no change.
+  // Keep the sequence worker offset aligned with external cron schedules.
   { name: 'sequence-worker', schedule: '2-59/5 * * * *' },
   { name: 'warmup-checker', schedule: '0 * * * *' },
   { name: 'reset-daily-limits', schedule: '5 * * * *' },

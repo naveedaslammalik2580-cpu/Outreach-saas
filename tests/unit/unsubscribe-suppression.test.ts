@@ -23,7 +23,6 @@ const env = process.env as Record<string, string | undefined>
 
 beforeEach(() => {
   env.EMAIL_DELIVERY_ENABLED = 'true'
-  env.BREVO_API_KEY = 'test-brevo-key'
   env.RESEND_API_KEY = 'test-resend-key'
 })
 
@@ -192,11 +191,9 @@ function sendRig() {
     const file = path.join(BUILD, rel)
     require.cache[file] = { id: file, filename: file, loaded: true, exports } as NodeJS.Module
   }
-  stub('lib/email/providers/brevo.js', {
-    sendViaBrevo: async () => { calls.push('brevo'); return { success: true, providerMessageId: 'b-1' } },
-  })
-  stub('lib/email/providers/resend.js', {
-    sendViaResend: async () => { calls.push('resend'); return { success: true, providerMessageId: 'r-1' } },
+  h.prisma.mailboxConnection.rows.push({ id: 'mc', workspaceId: 'ws1', senderAccountId: 's1', ownerId: 'u1', status: 'CONNECTED' })
+  stub('lib/email/providers/gmail.js', {
+    sendViaGmail: async () => { calls.push('gmail'); return { success: true, providerMessageId: 'g-1' } },
   })
   stub('lib/email/validateEmail.js', { validateEmail: async () => ({ valid: true }) })
   delete require.cache[path.join(BUILD, 'lib/email/sendEmail.js')]
@@ -205,7 +202,7 @@ function sendRig() {
 }
 
 const message = {
-  to: 'lead@example.invalid', from: 'Me <me@example.invalid>',
+  to: 'lead@example.invalid', from: 'Me <me@example.invalid>', senderAccountId: 's1', mailboxOwnerId: 'u1',
   subject: 's', html: '<p>h</p>', text: 't', workspaceId: 'ws1',
 }
 
@@ -247,5 +244,5 @@ test('an unsuppressed address with a workspace still sends', async () => {
   const r = sendRig()
   const out = await r.send(message)
   assert.equal(out.success, true)
-  assert.deepEqual(r.calls, ['brevo'])
+  assert.deepEqual(r.calls, ['gmail'])
 })

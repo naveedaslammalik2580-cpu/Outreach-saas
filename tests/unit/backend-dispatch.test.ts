@@ -284,7 +284,7 @@ test('the workspace day follows the workspace timezone, not UTC', async () => {
 
 // ── sender eligibility ──────────────────────────────────────────────────────
 
-test('any member of a brand may send from a sender someone else created on it', async () => {
+test('brand membership does not grant access to another mailbox', async () => {
   const h = createHarness()
   await seedBasics(h.prisma)
   const policy = h.load<typeof import('@/lib/server/senderPolicy')>('lib/server/senderPolicy.js')
@@ -297,10 +297,10 @@ test('any member of a brand may send from a sender someone else created on it', 
     brandId: 'brand1',
     timezone: 'UTC',
   })
-  assert.equal(check.ok, true)
+  assert.equal(check.reason, 'SENDER_NOT_ASSIGNED')
 
   const usable = await policy.listAssignedSenders('owner1', 'ws1', 'brand1')
-  assert.deepEqual(usable.map((s) => s.id).sort(), ['snd1', 'snd2'])
+  assert.deepEqual(usable.map((s) => s.id), ['snd1'])
 })
 
 test('a sender on a brand the owner is not assigned to is refused', async () => {
@@ -435,12 +435,12 @@ test('an unsubscribed lead is never sent to', async () => {
 
 // ── attribution ─────────────────────────────────────────────────────────────
 
-test('an admin sending for a member attributes the outreach to the member', async () => {
+test('an admin cannot send for a member', async () => {
   const h = createHarness()
   await seedBasics(h.prisma)
   const dispatch = h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js')
 
-  await dispatch.dispatchOutreach({ brandId: 'brand1',
+  const result = await dispatch.dispatchOutreach({ brandId: 'brand1',
     workspaceId: 'ws1',
     ownerId: 'owner1',
     actingUserId: 'admin1',
@@ -452,11 +452,9 @@ test('an admin sending for a member attributes the outreach to the member', asyn
     idempotencyKey: 'k1',
   })
 
-  const log = h.prisma.emailLog.rows[0]!
-  assert.equal(log['sentById'], 'owner1', 'the outreach belongs to the member')
-  assert.equal(log['ownerId'], 'owner1')
-  assert.equal(log['actingUserId'], 'admin1', 'the admin who pressed send is recorded separately')
-  assert.equal(log['source'], 'MANUAL')
+  assert.equal(result.reason, 'SENDER_NOT_ASSIGNED')
+  assert.equal(h.provider.calls.length, 0)
+  assert.equal(h.prisma.emailLog.rows.length, 0)
 })
 
 test('delivery disabled refuses before any provider contact', async () => {

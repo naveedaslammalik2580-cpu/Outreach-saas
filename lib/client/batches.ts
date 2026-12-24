@@ -4,6 +4,7 @@ import type { AutomationBatch, BatchRecipient } from '@/lib/workflow/types'
 /** A batch as returned by the API, with display fields resolved server-side. */
 export interface BatchView extends AutomationBatch {
   ownerName: string
+  needsReapproval?: boolean
   senderName: string | null
   senderEmail: string | null
   senderActive: boolean
@@ -45,6 +46,10 @@ export function listBatches(
   params: ListBatchesParams = {},
 ): Promise<ApiResponse<PaginatedResult<BatchView>>> {
   return apiRequest('GET', `/api/batches${query({ ...params })}`)
+}
+
+export function listBatchOptions(): Promise<ApiResponse<{ items: Array<{ id: string; name: string }> }>> {
+  return apiRequest('GET', '/api/batches?view=options')
 }
 
 export function getBatch(id: string): Promise<ApiResponse<BatchView>> {

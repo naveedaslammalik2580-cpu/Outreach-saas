@@ -6,7 +6,7 @@ import test, { beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 
-import { createHarness, type Harness } from './helpers/service-harness'
+import { createHarness, seedBasics, type Harness } from './helpers/service-harness'
 import { encrypt, decrypt } from '@/lib/security/encryption'
 
 const BUILD = path.resolve(__dirname, '..', '..')
@@ -15,7 +15,6 @@ const realFetch = globalThis.fetch
 
 beforeEach(() => {
   env.EMAIL_DELIVERY_ENABLED = 'true'
-  env.BREVO_API_KEY = 'test-brevo'
   env.RESEND_API_KEY = 'test-resend'
   env.GOOGLE_CLIENT_ID = 'test-client'
   env.GOOGLE_CLIENT_SECRET = 'test-secret'
@@ -204,8 +203,6 @@ function routingRig() {
   const h = createHarness()
   const calls: string[] = []
   const state = { gmail: { success: true, providerMessageId: 'g-1' } as Record<string, unknown> }
-  stub('lib/email/providers/brevo.js', { sendViaBrevo: async () => { calls.push('brevo'); return { success: true } } })
-  stub('lib/email/providers/resend.js', { sendViaResend: async () => { calls.push('resend'); return { success: true } } })
   stub('lib/email/providers/gmail.js', { sendViaGmail: async () => { calls.push('gmail'); return state.gmail } })
   stub('lib/email/validateEmail.js', { validateEmail: async () => ({ valid: true }) })
   delete require.cache[path.join(BUILD, 'lib/email/sendEmail.js')]
@@ -215,29 +212,118 @@ function routingRig() {
 
 const message = { to: 'lead@example.invalid', from: 'Ann <ann@example.invalid>', subject: 's', html: '<p>h</p>', text: 't' }
 
+test('only the owner may select a Gmail sender, even within the same brand', async () => {
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  // The fake projects nested selects from the supplied row.
+  h.prisma.senderAccount.rows[0]!['mailboxConnection'] = { ownerId: 'owner1', status: 'CONNECTED' }
+  const policy = h.load<typeof import('@/lib/server/senderPolicy')>('lib/server/senderPolicy.js')
+  const input = { senderAccountId: 'snd1', ownerId: 'owner1', workspaceId: 'ws1', brandId: 'brand1', timezone: 'UTC' }
+  assert.equal((await policy.checkSenderEligibility(input)).ok, true)
+  assert.equal((await policy.checkSenderEligibility({ ...input, actingUserId: 'admin1' })).ok, false)
+  assert.equal((await policy.checkSenderEligibility({ ...input, ownerId: 'admin1' })).ok, false)
+  const choices = await policy.listAssignedSenders('owner1', 'ws1', 'brand1', 'admin1')
+  assert.deepEqual(choices, [])
+  h.prisma.senderAccount.rows[0]!['mailboxConnection'] = null
+  assert.equal((await policy.checkSenderEligibility(input)).reason, 'GMAIL_DISCONNECTED')
+  assert.deepEqual(await policy.listAssignedSenders('owner1', 'ws1', 'brand1'), [])
+  h.prisma.senderAccount.rows[0]!['mailboxConnection'] = { ownerId: 'owner1', status: 'REVOKED' }
+  assert.equal((await policy.checkSenderEligibility(input)).reason, 'GMAIL_DISCONNECTED')
+})
+
+test('Gmail encodes only the display name for international senders', () => {
+  const provider = createHarness().load<GmailProvider>('lib/email/providers/gmail.js')
+  const mime = provider.buildGmailMime({ ...message, from: '"Renée" <ann@example.invalid>' })
+  assert.match(mime, /^From: =\?UTF-8\?B\?UmVuw6ll\?= <ann@example\.invalid>\r\n/)
+})
+
+test('Gmail refuses other members, missing identity, and disconnected senders without fallback', async () => {
+  const r = routingRig()
+  await seedSender(r.h)
+  const mailbox = r.h.load<Mailbox>('lib/email/mailbox/gmail.js')
+  const sender = (await mailbox.loadOwnedSender('s1', 'u1', 'ws1'))!
+  const connect = () => mailbox.storeGmailConnection({
+    sender, connectedEmail: sender.email, refreshToken: 'rt', scope: mailbox.GMAIL_SEND_SCOPE,
+  })
+  await connect()
+  const input = { ...message, senderAccountId: 's1', workspaceId: 'ws1' }
+  assert.equal((await r.send(input as Parameters<typeof r.send>[0])).success, false)
+  assert.equal((await r.send({ ...input, mailboxOwnerId: 'admin' })).success, false)
+  globalThis.fetch = async () => new Response(null, { status: 200 })
+  await mailbox.disconnectGmail(sender.id)
+  assert.equal((await r.send({ ...input, mailboxOwnerId: 'u1' })).error, 'gmail_not_connected')
+  assert.deepEqual(r.calls, [])
+  await connect()
+  assert.equal((await r.send({ ...input, mailboxOwnerId: 'u1' })).success, true)
+  assert.deepEqual(r.calls, ['gmail'])
+})
+
+test('a client configuration error leaves the Google grant intact', async () => {
+  const h = createHarness()
+  await seedSender(h)
+  const encryptedRefreshToken = encrypt('rt')
+  await h.prisma.mailboxConnection.create({ data: {
+    id: 'mc1', senderAccountId: 's1', workspaceId: 'ws1', ownerId: 'u1',
+    email: 'ann@example.invalid', encryptedRefreshToken,
+  } })
+  const provider = h.load<GmailProvider>('lib/email/providers/gmail.js')
+  globalThis.fetch = async () => Response.json({ error: 'invalid_client' }, { status: 401 })
+  const result = await provider.refreshGmailAccessToken('mc1', encryptedRefreshToken)
+  assert.ok('error' in result)
+  assert.equal(h.prisma.mailboxConnection.rows[0]!['status'], 'CONNECTED')
+})
+
+test('a stale refresh cannot expire a replacement grant or send after disconnection', async () => {
+  const h = createHarness()
+  await seedSender(h)
+  const mailbox = h.load<Mailbox>('lib/email/mailbox/gmail.js')
+  const sender = (await mailbox.loadOwnedSender('s1', 'u1', 'ws1'))!
+  const connect = (refreshToken: string) => mailbox.storeGmailConnection({
+    sender, connectedEmail: sender.email, refreshToken, scope: mailbox.GMAIL_SEND_SCOPE,
+  })
+  await connect('old')
+  const provider = h.load<GmailProvider>('lib/email/providers/gmail.js')
+  const input = { ...message, mailboxConnectionId: h.prisma.mailboxConnection.rows[0]!['id'] as string }
+  globalThis.fetch = async () => {
+    await connect('replacement')
+    return Response.json({ error: 'invalid_grant' }, { status: 400 })
+  }
+  assert.equal((await provider.sendViaGmail(input)).success, false)
+  assert.equal(h.prisma.mailboxConnection.rows[0]!['status'], 'CONNECTED')
+  let calls = 0
+  globalThis.fetch = async () => {
+    calls++
+    await h.prisma.mailboxConnection.updateMany({ where: { id: input.mailboxConnectionId },
+      data: { status: 'REVOKED', encryptedRefreshToken: '' } })
+    return Response.json({ access_token: 'old-access' })
+  }
+  assert.equal((await provider.sendViaGmail(input)).success, false)
+  assert.equal(calls, 1)
+})
+
 test('connected mailbox sends via Gmail only — failure never falls back', async () => {
   const r = routingRig()
   await seedSender(r.h)
   await r.h.prisma.mailboxConnection.create({
     data: { id: 'mc1', senderAccountId: 's1', ownerId: 'u1', workspaceId: 'ws1', email: 'ann@example.invalid', encryptedRefreshToken: 'x', scopes: 'openid' },
   })
-  const ok = await r.send({ ...message, senderAccountId: 's1', workspaceId: 'ws1' })
+  const ok = await r.send({ ...message, senderAccountId: 's1', workspaceId: 'ws1', mailboxOwnerId: 'u1' })
   assert.deepEqual(r.calls, ['gmail'])
   assert.equal(ok.provider, 'gmail')
 
   r.state.gmail = { success: false, error: 'Gmail rejected' }
-  const failed = await r.send({ ...message, senderAccountId: 's1', workspaceId: 'ws1' })
+  const failed = await r.send({ ...message, senderAccountId: 's1', workspaceId: 'ws1', mailboxOwnerId: 'u1' })
   assert.equal(failed.success, false)
   assert.equal(failed.provider, 'gmail')
-  assert.deepEqual(r.calls, ['gmail', 'gmail'], 'no Brevo/Resend resend after Gmail failure')
+  assert.deepEqual(r.calls, ['gmail', 'gmail'], 'no Resend resend after Gmail failure')
 })
 
-test('no connected mailbox keeps the Brevo to Resend path unchanged', async () => {
+test('a sender without a mailbox cannot send even with Resend configured', async () => {
   const r = routingRig()
   await seedSender(r.h)
-  const out = await r.send({ ...message, senderAccountId: 's1', workspaceId: 'ws1' })
-  assert.deepEqual(r.calls, ['brevo'])
-  assert.equal(out.provider, 'brevo')
+  const out = await r.send({ ...message, senderAccountId: 's1', workspaceId: 'ws1', mailboxOwnerId: 'u1' })
+  assert.deepEqual(r.calls, [])
+  assert.equal(out.error, 'gmail_not_connected')
 })
 
 test('admin performance counts Gmail sends per user with mailbox status', async () => {
@@ -253,11 +339,11 @@ test('admin performance counts Gmail sends per user with mailbox status', async 
       source: 'MANUAL', provider, campaignId: null, batchId: null, createdAt: new Date(),
     },
   })
-  await log('l1', 'gmail'); await log('l2', 'gmail'); await log('l3', 'brevo')
+  await log('l1', 'gmail'); await log('l2', 'gmail'); await log('l3', 'resend')
   const perf = h.load<typeof import('@/lib/server/performance')>('lib/server/performance.js')
   const row = await perf.performanceForUser('ws1', { id: 'u1', name: 'Ann', email: 'ann@example.invalid', role: 'USER' })
   assert.equal(row.emailsAccepted, 3)
   assert.equal(row.gmailSent, 2)
-  assert.equal(row.brevoSent, 1)
+  assert.equal(row.resendSent, 1)
   assert.equal(row.mailboxStatus, 'CONNECTED')
 })

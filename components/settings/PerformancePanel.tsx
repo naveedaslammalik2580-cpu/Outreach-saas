@@ -14,7 +14,8 @@ import { Button } from '@/components/ui/Button'
 import { getPerformance } from '@/lib/client/performance'
 import type { UserPerformance } from '@/lib/workflow/types'
 import { getMembers, MEMBERS_KEY } from '@/lib/client/workspace'
-import { listCampaigns } from '@/lib/client/campaigns'
+import { listBatchOptions } from '@/lib/client/batches'
+import { useBrands } from '@/lib/context/brand-context'
 import { useAuth } from '@/lib/context/auth-context'
 
 const FIELD_STYLE: React.CSSProperties = {
@@ -39,27 +40,28 @@ const COLUMNS: Array<{ key: keyof UserPerformance; label: string; accent?: strin
 
 export function PerformancePanel() {
   const { isAdmin } = useAuth()
+  const { selectedId, ready } = useBrands()
   const [userId, setUserId] = useState('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
-  const [campaignId, setCampaignId] = useState('')
+  const [selection, setSelection] = useState({ brand: selectedId, id: '' })
+  const batchId = selection.brand === selectedId ? selection.id : ''
+  const setBatchId = (id: string) => setSelection({ brand: selectedId, id })
   const [expandedId, setExpandedId] = useState<string | null>(null)
 
   const { data, isLoading } = useSWR(
-    ['performance', userId, from, to, campaignId],
+    ready ? ['performance', selectedId, userId, from, to, batchId] : null,
     () =>
       getPerformance({
         userId: userId || undefined,
         from: from || undefined,
         to: to || undefined,
-        campaignId: campaignId || undefined,
+        batchId: batchId || undefined,
       }),
   )
 
   const { data: membersRes } = useSWR(isAdmin ? MEMBERS_KEY : null, getMembers)
-  const { data: campaignsRes } = useSWR(isAdmin ? 'perf-campaigns' : null, () =>
-    listCampaigns(1, 100),
-  )
+  const { data: batchesRes } = useSWR(isAdmin && ready ? ['perf-batches', selectedId] : null, listBatchOptions)
 
   const rows = data?.data?.rows ?? []
   const error = data?.error ?? null
@@ -69,7 +71,7 @@ export function PerformancePanel() {
     setUserId('')
     setFrom('')
     setTo('')
-    setCampaignId('')
+    setBatchId('')
   }
 
   return (
@@ -98,10 +100,10 @@ export function PerformancePanel() {
           </div>
 
           <div>
-            <label htmlFor="perf-campaign" className="block text-xs text-muted mb-1">Campaign</label>
-            <select id="perf-campaign" value={campaignId} onChange={(e) => setCampaignId(e.target.value)} style={{ ...FIELD_STYLE, cursor: 'pointer' }}>
-              <option value="">All campaigns</option>
-              {(campaignsRes?.data?.items ?? []).map((c) => (
+            <label htmlFor="perf-batch" className="block text-xs text-muted mb-1">Batch</label>
+            <select id="perf-batch" value={batchId} onChange={(e) => setBatchId(e.target.value)} style={{ ...FIELD_STYLE, cursor: 'pointer' }}>
+              <option value="">{batchesRes?.error ? 'Could not load batches' : 'All batches'}</option>
+              {(batchesRes?.data?.items ?? []).map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </select>
@@ -174,7 +176,7 @@ export function PerformancePanel() {
                 {expandedId === row.userId && (
                   <tr>
                     <td colSpan={COLUMNS.length + 2} className="px-4 py-3 text-muted" style={{ borderTop: '1px dashed rgb(var(--color-border))' }}>
-                      Via Gmail {row.gmailSent} · Via Brevo {row.brevoSent} · Via Resend {row.resendSent} · Bounced {row.bounced} · Failed {row.failed} · Follow-ups {row.pendingFollowUps} · Batches {row.activeBatches} · Campaigns {row.activeCampaigns}
+                      Via Gmail {row.gmailSent} · Via Resend {row.resendSent} · Bounced {row.bounced} · Failed {row.failed} · Follow-ups {row.pendingFollowUps} · Batches {row.activeBatches}
                     </td>
                   </tr>
                 )}

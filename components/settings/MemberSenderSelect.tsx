@@ -3,10 +3,7 @@
 /**
  * Admin control for a member's default sender.
  *
- * A preference only: senders are shared by brand, so every member of a brand
- * can already use its senders. Only senders on the member's brands are
- * offered (admins hold every brand). Historical email attribution is never
- * rewritten — past emails keep the sender they were actually sent from.
+ * Defaults only apply to the member's own connected Gmail senders.
  */
 import { useState } from 'react'
 import toast from 'react-hot-toast'
@@ -71,7 +68,8 @@ export function MemberSenderSelect({
       style={{ ...SELECT_STYLE, opacity: saving ? 0.6 : 1 }}
     >
       <option value="">— No sender assigned —</option>
-      {senders.filter((s) => !brandIds || (s.brandId !== undefined && brandIds.includes(s.brandId))).map((s) => (
+      {senders.filter((s) => s.ownerId === memberId && s.mailboxConnection?.status === 'CONNECTED' &&
+        (!brandIds || (s.brandId !== undefined && brandIds.includes(s.brandId)))).map((s) => (
         <option key={s.id} value={s.id}>
           {senderLabel(s)}{s.isActive ? '' : ' — inactive'}
         </option>

@@ -36,7 +36,6 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         brandIds,
         from: parseDate(params.get('from')),
         to: parseDate(params.get('to')),
-        campaignId: params.get('campaignId'),
         batchId: params.get('batchId'),
       },
       actor.isAdmin ? (requested ?? undefined) : actor.userId,

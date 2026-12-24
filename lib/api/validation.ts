@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { Stage, CampaignStatus, WarmupStatus } from '@/lib/db/types'
+import { Stage, WarmupStatus } from '@/lib/db/types'
 import { sanitiseString, stripHtml } from '@/lib/security/sanitiser'
 import { splitLeadName } from '@/lib/names/leadName'
 import { templateNameFromSubject } from '@/lib/names/templateName'
@@ -95,69 +95,15 @@ export const updateLeadSchema = z
         }),
   }))
 
-export const createCampaignSchema = z.object({
-  /**
-   * Required. Every operational record belongs to exactly one brand, and there
-   * is no default: the API refuses rather than guessing a business identity.
-   * Access to the named brand is checked in the handler before anything is
-   * written — a valid id here is a request, not permission.
-   */
-  brandId: z.string().min(1, 'Select a brand.'),
-  name: sanitisedString(),
-  subject: sanitisedString(),
-  body: z
-    .string()
-    .min(1)
-    .transform((v) => sanitiseString(v)),
-  fromEmail: z.string().email(),
-  dailyLimit: z.number().int().positive().optional(),
-  followUpDays: z.number().int().positive().optional(),
-  senderAccountId: z.string().optional(),
-  templateId: z.string().optional(),
-})
-
-export const updateCampaignSchema = z.object({
-  brandId: z.never().optional(),
-  name: sanitisedString().optional(),
-  subject: sanitisedString().optional(),
-  body: z
-    .string()
-    .min(1)
-    .transform((v) => sanitiseString(v))
-    .optional(),
-  fromEmail: z.string().email().optional(),
-  dailyLimit: z.number().int().positive().optional(),
-  followUpDays: z.number().int().positive().optional(),
-  status: z.nativeEnum(CampaignStatus).optional(),
-  senderAccountId: z.string().optional(),
-  templateId: z.string().optional(),
-})
-
 export const createFollowUpSchema = z.object({
   scheduledAt: z.string().datetime(),
   note: sanitisedText(),
   leadId: z.string().min(1),
-  sequenceId: z.string().optional(),
 })
 
 export const updateFollowUpSchema = z.object({
   scheduledAt: z.string().datetime().optional(),
   note: sanitisedText(),
-})
-
-export const createSequenceSchema = z.object({
-  campaignId: z.string(),
-  stepNumber: z.number().int().positive(),
-  delayDays: z.number().int().positive(),
-  subject: sanitisedString(),
-  body: z.string().min(1).transform((v) => sanitiseString(v)),
-})
-
-export const updateSequenceSchema = z.object({
-  stepNumber: z.number().int().positive().optional(),
-  delayDays: z.number().int().positive().optional(),
-  subject: sanitisedString().optional(),
-  body: z.string().min(1).transform((v) => sanitiseString(v)).optional(),
 })
 
 /**
@@ -257,13 +203,8 @@ export const updateSenderAccountSchema = z.object({
   signatureId: z.string().uuid('Select a signature from this brand.').nullable().optional(),
 })
 
-export const emailProviderSchema = z.object({
-  emailProvider: z.enum(['mailbox', 'auto', 'brevo', 'resend']),
-})
-
 export const updateWorkspaceSchema = z.object({
   name: sanitisedString().optional(),
-  emailProvider: z.enum(['mailbox', 'auto', 'brevo', 'resend']).optional(),
   // IANA zone the workspace clock runs on (schedules, daily sender reset).
   timezone: z
     .string()
@@ -279,12 +220,8 @@ export const updateWorkspaceSchema = z.object({
       { message: 'Choose a valid timezone' },
     )
     .optional(),
-})
+}).strict()
 
 export const updatePlanSchema = z.object({
   plan: z.enum(['FREE', 'PRO', 'ENTERPRISE']),
-})
-
-export const campaignStatusSchema = z.object({
-  status: z.nativeEnum(CampaignStatus),
 })

@@ -41,6 +41,13 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         ? { state: stateFilter as BatchState }
         : {}),
     }
+    // Performance needs only labels, without recipient lists or per-batch quota queries.
+    if (params.get('view') === 'options') {
+      const items = await prisma.outreachBatch.findMany({
+        where, select: { id: true, name: true }, orderBy: { createdAt: 'desc' },
+      })
+      return successResponse({ items })
+    }
 
     const [rows, total] = await Promise.all([
       prisma.outreachBatch.findMany({

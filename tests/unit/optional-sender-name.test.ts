@@ -3,7 +3,7 @@
  *
  * With one, mail goes out as `"Amir Nazir" <amir@…>`; without one, as the bare
  * address. What must never reach a provider is the half-formed `"" <amir@…>`,
- * or — as Brevo's adapter used to produce for an unparseable From — a `name`
+ * or a name
  * field holding the whole header.
  */
 import test from 'node:test'
@@ -13,9 +13,7 @@ import { createHarness, seedBasics, type Harness } from './helpers/service-harne
 import { formatFromHeader, parseFromHeader } from '@/lib/email/fromAddress'
 import { senderLabel } from '@/lib/names/senderName'
 import { createSenderAccountSchema, updateSenderAccountSchema } from '@/lib/api/validation'
-import { sendViaBrevo } from '@/lib/email/providers/brevo'
 
-const env = process.env as Record<string, string | undefined>
 
 // ── the header ──────────────────────────────────────────────────────────────
 
@@ -86,33 +84,4 @@ test('a sender with no display name sends from the address alone', async () => {
   assert.equal(call.from, 'owner-sender@example.com')
   assert.doesNotMatch(call.from, /<|>|""/, 'no empty quoted name')
   assert.equal(call.subject, 'Hello owner-sender@example.com', '{{senderName}} falls back to the address')
-})
-
-// ── the Brevo adapter ───────────────────────────────────────────────────────
-
-/** Runs the real adapter with only `fetch` replaced, and returns the JSON sent. */
-async function brevoPayload(from: string): Promise<Record<string, unknown>> {
-  const realFetch = globalThis.fetch
-  let body: Record<string, unknown> = {}
-  globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
-    body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
-    return new Response(JSON.stringify({ messageId: '<brevo-1@smtp>' }), { status: 201, headers: { 'content-type': 'application/json' } })
-  }) as typeof fetch
-  env.EMAIL_DELIVERY_ENABLED = 'true'
-  env.BREVO_API_KEY = 'brevo-test-fake-key-not-real'
-  try {
-    const result = await sendViaBrevo({ to: 'lead@example.invalid', from, subject: 'Hi', html: '<p>Hi</p>', text: 'Hi' })
-    assert.equal(result.success, true)
-    return body
-  } finally {
-    globalThis.fetch = realFetch
-  }
-}
-
-test('Brevo is given a name only when there is one', async () => {
-  assert.deepEqual((await brevoPayload('"Amir Nazir" <amir@x.com>')).sender, { name: 'Amir Nazir', email: 'amir@x.com' })
-
-  const bare = (await brevoPayload('amir@x.com')).sender as Record<string, unknown>
-  assert.deepEqual(bare, { email: 'amir@x.com' }, 'no name field at all — not the whole header, not an empty string')
-  assert.equal('name' in bare, false)
 })
