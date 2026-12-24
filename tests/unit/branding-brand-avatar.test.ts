@@ -3,12 +3,12 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 
-const ROOT = path.join(__dirname, '..', '..')
+const ROOT = path.join(__dirname, '..', '..', '..')
 const read = (...parts: string[]) => fs.readFileSync(path.join(ROOT, ...parts), 'utf8')
 
 test('user-visible branding says Tetramagnet, not Outreach', () => {
   const sidebar = read('components', 'layout', 'Sidebar.tsx')
-  assert.match(sidebar, /tetra<span className="text-accent">magnet<\/span>/)
+  assert.match(sidebar, /Tetra<span className="text-accent">magnet<\/span>/)
   assert.doesNotMatch(sidebar, /out<span className="text-accent">reach<\/span>/)
   assert.match(read('app', 'layout.tsx'), /title: 'Tetramagnet'/)
   for (const page of ['login/LoginForm.tsx', 'register/page.tsx', 'forgot-password/page.tsx']) {

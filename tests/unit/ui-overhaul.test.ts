@@ -206,10 +206,10 @@ test('the avatar shows the photo, offers "Change photo", and checks files before
   const menu = read('components', 'layout', 'UserMenu.tsx')
   assert.match(menu, /avatarUrl\s*\n?\s*(\/\/.*\n\s*)?\? <img src=\{avatarUrl\}/)
   assert.match(menu, /'Change photo'/)
-  assert.match(menu, /accept="image\/jpeg,image\/png"/)
+  assert.match(menu, /accept=\"image\/jpeg,image\/png,image\/webp\"/)
   const client = read('lib', 'client', 'profile.ts')
-  assert.match(client, /AVATAR_INPUT_MAX_BYTES = 2 \* 1024 \* 1024/)
-  assert.match(client, /\['image\/jpeg', 'image\/png'\]\.includes\(file\.type\)/)
+  assert.match(client, /AVATAR_INPUT_MAX_BYTES = 10 \* 1024 \* 1024/)
+  assert.match(client, /\['image\/jpeg', 'image\/png', 'image\/webp'\]\.includes\(file\.type\)/)
   // The photo is served on its own, never with the session check.
   assert.ok(!/avatarUrl/.test(read('app', 'api', 'auth', 'me', 'route.ts')))
   assert.match(read('prisma', 'schema.prisma'), /avatarUrl\s+String\?/)

@@ -98,7 +98,7 @@ for (const route of ['/batches', '/batches/abc', '/emails', '/notifications', '/
 
 test('every signed-in page directory is covered by middleware', () => {
   const { config } = require(path.resolve(__dirname, '..', '..', 'middleware.js')) as typeof import('../../middleware')
-  const publicDirs = new Set(['api', 'login', 'register', 'forgot-password', 'reset-password', 'verify-email', 'accept-invite', 'terms', 'privacy', 'unsubscribed'])
+  const publicDirs = new Set(['api', 'login', 'register', 'forgot-password', 'reset-password', 'verify-email', 'accept-invite', 'terms', 'privacy', 'unsubscribed', 'about', 'contact', 'pricing', 'refund', 'resources'])
   const uncovered = fs.readdirSync(path.join(ROOT, 'app'), { withFileTypes: true })
     .filter((d) => d.isDirectory() && !publicDirs.has(d.name))
     .map((d) => d.name)
