@@ -129,8 +129,8 @@ deploy). Before any deploy:
    Testing mode (100 test users, 7-day refresh-token expiry). Publish/verify
    it, or expect weekly reconnects.
 3. **Password-reset mail** — Resend sandbox sender only delivers to the Resend
-   account owner. Planned fix (decided 2026-12-16, not built): free domain
-   mailbox + SMTP sending. No Resend domain verification.
+   account owner. Resend is the only account-email transport (Phase 1D);
+   a verified Resend domain is needed to reach real users.
 4. **Inbound replies** — configure Resend inbound (receiving domain, webhook,
    `RESEND_INBOUND_*`) or replies stay manual-only.
 5. **Concurrency** — prove quota/lease behaviour on multiple real connections.

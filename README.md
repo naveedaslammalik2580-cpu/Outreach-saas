@@ -203,9 +203,8 @@ anywhere, and never commit it.**
 Password-reset / verification mail currently goes through Resend. With no
 verified Resend domain it uses Resend's sandbox sender, which **only delivers
 to the Resend account owner** — so reset mail does not reach real users yet.
-Decision (2026-12-16): do **not** verify a Resend domain; the planned fix is a
-free mailbox on our own domain plus SMTP sending for reset mail. That is
-**planned, not built**.
+Resend is the only account-email transport (Phase 1D removed the reserved
+SMTP path). Reaching real users needs a verified Resend domain.
 
 Generate secrets:
 
@@ -313,9 +312,9 @@ tests/browser/         Playwright specs (4 files) — manual, no CI
 - **Gmail connections expire.** The Google app is in Testing mode (100 test
   users, 7-day refresh-token expiry). Publishing/verifying the app is the fix.
 - **Password reset and invite mail** only reaches the Resend account owner
-  (sandbox sender). Planned fix: free domain mailbox + SMTP — the transport
-  switch (`TRANSACTIONAL_EMAIL_TRANSPORT`) is in place, the SMTP sender is
-  not built. Until then invites are created and listed as pending, the admin
+  (sandbox sender). Resend is the only account-email transport; a verified
+  Resend domain is the fix. Until then invites are created and listed as
+  pending, the admin
   is warned the email could not be delivered, and Resend works once mail is
   configured.
 - **No billing.** `Plan` is a label; no Stripe, no enforced limits.

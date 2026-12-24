@@ -54,54 +54,21 @@ function getResend(): Resend {
 }
 
 /**
- * Which transport account email leaves through.
- *
- * `resend` is the only implemented transport today. `smtp` is reserved for
- * the planned free mailbox on the owner's own domain (reset and invite mail
- * from that mailbox instead of verifying a domain in Resend): selecting it
- * before that sender exists fails clearly in the log and to the caller,
- * rather than silently falling back to a path the owner did not choose.
- * Adding it later means implementing one branch in `sendAccountEmail` — callers
- * and templates do not change.
- */
-export type TransactionalTransport = 'resend' | 'smtp'
-
-export function transactionalTransport(): TransactionalTransport {
-  return process.env.TRANSACTIONAL_EMAIL_TRANSPORT?.trim().toLowerCase() === 'smtp'
-    ? 'smtp'
-    : 'resend'
-}
-
-/**
  * Whether account email can actually reach an arbitrary recipient right now.
  *
- * False when account email is switched off, the selected transport is not
- * implemented/configured, or Resend would send from its sandbox address
+ * False when account email is switched off, or Resend would send from its
+ * sandbox address
  * (which only delivers to the Resend account owner). Invite creation uses
  * this to warn the admin immediately instead of letting them believe an
  * invite is on its way when it cannot arrive.
  */
 export function isTransactionalEmailConfigured(): boolean {
   if (!isTransactionalEmailEnabled()) return false
-  if (transactionalTransport() === 'smtp') {
-    // Reserved, not yet implemented: until the domain-mailbox sender lands,
-    // selecting smtp means account email cannot be delivered, and saying so
-    // plainly beats pretending the SMTP_* values alone make it work.
-    return false
-  }
   const from = process.env.RESEND_FROM_EMAIL?.trim()
   return Boolean(process.env.RESEND_API_KEY?.trim() && from && from !== RESEND_SANDBOX_FROM)
 }
 
 async function sendAccountEmail(payload: Parameters<Resend['emails']['send']>[0]): Promise<boolean> {
-  if (transactionalTransport() === 'smtp') {
-    console.error(
-      '[transactional:send] TRANSACTIONAL_EMAIL_TRANSPORT=smtp is selected but the SMTP ' +
-        'domain-mailbox sender is not implemented yet; account email was NOT sent.',
-    )
-    return false
-  }
-
   let resend: Resend
   try {
     resend = getResend()
@@ -251,7 +218,7 @@ export async function sendWelcomeEmail({
         <td style="padding:12px 0;border-bottom:1px solid #eee;">
           <span style="display:inline-block;width:24px;height:24px;background:#4f8ef7;color:#fff;border-radius:50%;text-align:center;line-height:24px;font-size:13px;font-weight:700;margin-right:12px;">1</span>
           <span style="font-size:14px;color:#333;font-weight:600;">Connect your Gmail mailbox</span>
-          <span style="font-size:13px;color:#888;margin-left:8px;">Connect your SMTP email to start sending</span>
+          <span style="font-size:13px;color:#888;margin-left:8px;">Outreach sends from your own Gmail mailbox</span>
         </td>
       </tr>
       <tr>

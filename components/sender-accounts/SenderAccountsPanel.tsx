@@ -24,6 +24,7 @@ import { useBrands } from '@/lib/context/brand-context'
 import { BrandField } from '@/components/brands/BrandField'
 import { SignatureSelect } from '@/components/signatures/SignatureSelect'
 import toast from 'react-hot-toast'
+import { effectiveSenderDailyLimit } from '@/lib/workflow/constants'
 
 interface AccountForm {
   brandId: string
@@ -221,7 +222,12 @@ export function SenderAccountsPanel() {
                   <div className="font-semibold text-ink">{a.name?.trim() || a.email}</div>
                   <div className="text-sm text-muted">{a.email}</div>
                 </div>
-                <div className="text-sm text-muted"><span className="font-semibold text-ink">{a.dailySent}/{a.dailyLimit}</span> today</div>
+                <div className="text-sm text-muted">
+                  <span className="font-semibold text-ink">{a.dailySent}/{effectiveSenderDailyLimit(a)}</span> today
+                  {effectiveSenderDailyLimit(a) < a.dailyLimit && (
+                    <span className="block text-xs">Daily sending limit while this mailbox warms up (configured {a.dailyLimit})</span>
+                  )}
+                </div>
                 <span className={`rounded-full px-3 py-1 text-xs font-semibold ${connected ? 'bg-success/10 text-success' : a.mailboxConnection ? 'bg-warning/10 text-warning' : 'bg-bg3 text-muted'}`}>
                   {connected ? 'Gmail connected' : a.mailboxConnection?.status === 'REVOKED' ? 'Gmail disconnected' : a.mailboxConnection ? 'Reconnect needed' : 'Not connected'}
                 </span>

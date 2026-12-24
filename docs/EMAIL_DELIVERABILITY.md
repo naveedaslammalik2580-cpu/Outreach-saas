@@ -127,9 +127,8 @@ corporate mail scanners click links automatically, inflating clicks.
 Without a verified Resend domain it uses the sandbox sender
 (`onboarding@resend.dev`), which **only delivers to the Resend account
 owner** — password-reset mail therefore does not reach real users today.
-Decision (2026-12-16): no Resend domain verification; the planned fix is a
-free mailbox on our own domain with SMTP sending for reset mail. **Planned,
-not built.**
+Resend is the only account-email transport (Phase 1D); reaching real users
+needs a verified Resend domain.
 
 **Inbound replies** need Resend inbound configured (receiving domain + webhook
 to `/api/webhooks/inbound` + `RESEND_INBOUND_*` env). Until then, replies are
