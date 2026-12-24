@@ -129,7 +129,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
             aria-label="Tetramagnet home page"
             title="Go to the home page"
           >
-            tetra<span className="text-accent">magnet</span>
+            Tetra<span className="text-accent">magnet</span>
           </Link>
           <p className="mt-1.5 text-xs text-muted">Cold email outreach</p>
         </div>

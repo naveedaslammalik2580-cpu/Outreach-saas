@@ -16,7 +16,7 @@ export default function PrivacyPage() {
       <div className="max-w-3xl mx-auto px-6 py-12">
         <div className="mb-8">
           <Link href="/" className="text-2xl font-extrabold tracking-tight">
-            tetra<span className="text-accent">magnet</span>
+            Tetra<span className="text-accent">magnet</span>
           </Link>
         </div>
 

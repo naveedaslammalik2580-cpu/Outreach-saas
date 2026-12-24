@@ -67,7 +67,7 @@ export default function HomePage() {
       />
       <RevealRoot />
       <header className="sl-nav">
-        <Link href="/" className="sl-logo">tetra<span>magnet</span></Link>
+        <Link href="/" className="sl-logo">Tetra<span>magnet</span></Link>
         <nav className="sl-links" aria-label="Homepage">
           <Link href="#features">Features</Link>
           <Link href="#how-it-works">How it works</Link>

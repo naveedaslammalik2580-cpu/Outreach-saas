@@ -52,7 +52,7 @@ function VerifyEmailContent() {
       <div className="w-full max-w-sm">
         <div className="text-center mb-8">
           <h1 className="text-2xl font-semibold tracking-tight text-ink">
-            tetra<span className="text-accent">magnet</span>
+            Tetra<span className="text-accent">magnet</span>
           </h1>
         </div>
 
