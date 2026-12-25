@@ -417,7 +417,11 @@ test('#26 classification: 5xx/408 ambiguous, definite 4xx not', () => {
 test('#26 providerTimeoutSignal actually aborts', async () => {
   const signal = providerTimeoutSignal(10)
   assert.equal(signal.aborted, false)
-  await new Promise((resolve) => signal.addEventListener('abort', resolve))
+  // AbortSignal.timeout's timer is unref'd in Node 22, so awaiting the abort
+  // event alone lets the event loop empty and the test runner cancels this
+  // test (and the ones after it). A ref'd timer keeps the loop alive until
+  // the signal has had time to fire.
+  await new Promise((resolve) => setTimeout(resolve, 50))
   assert.equal(signal.aborted, true)
 })
 
