@@ -21,7 +21,9 @@ import {
 
 const env = process.env as Record<string, string | undefined>
 const APP_URL = 'https://app.tetramagnet.com'
-env.NEXT_PUBLIC_APP_URL ??= APP_URL
+// Set, not ??=: CI provides its own NEXT_PUBLIC_APP_URL dummy, and the
+// assertions below pin this exact configured base URL.
+env.NEXT_PUBLIC_APP_URL = APP_URL
 
 const TOKEN = '11111111-1111-4111-8111-111111111111'
 
