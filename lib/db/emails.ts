@@ -134,14 +134,26 @@ export async function getAllEmailLogs(
  * Returns true when this call recorded the first open.
  */
 export async function recordEmailOpen(
-  where: { id: string } | { providerMessageId: string } | { rfcMessageId: string },
+  where:
+    | { id: string }
+    | { providerMessageId: string; provider: string }
+    | { rfcMessageId: string },
   at: Date = new Date(),
 ): Promise<boolean> {
   const opened = await prisma.$transaction(async (tx) => {
-    const first = await tx.emailLog.updateMany({ where: { ...where, openedAt: null }, data: { openedAt: at } })
+    // ACCEPTED only: a FAILED/UNCERTAIN claim row was never (provably)
+    // delivered, so an open signal against it — a prefetch, a scanner, a
+    // misattributed provider event — must not mint engagement history.
+    const first = await tx.emailLog.updateMany({
+      where: { ...where, openedAt: null, outcome: 'ACCEPTED' },
+      data: { openedAt: at },
+    })
     if (first.count === 0) return null
 
-    await tx.emailLog.updateMany({ where: { ...where, status: 'SENT' }, data: { status: 'OPENED' } })
+    await tx.emailLog.updateMany({
+      where: { ...where, status: 'SENT', outcome: 'ACCEPTED' },
+      data: { status: 'OPENED' },
+    })
 
     const log = await tx.emailLog.findFirst({ where, select: {
       id: true, subject: true, campaignId: true, leadId: true,
@@ -238,23 +250,35 @@ export async function markEmailOpened(id: string) {
   }
 }
 
+/**
+ * Records a reply against a delivered log. Conditional throughout: only an
+ * ACCEPTED log in SENT/OPENED/CLICKED can move to REPLIED, so a BOUNCED or
+ * FAILED log, or an UNCERTAIN claim row, is never overwritten. First reply
+ * wins for `repliedAt`; a reply also implies an open. Kept for internal
+ * callers — the manual status API no longer exposes REPLIED.
+ */
 export async function markEmailReplied(id: string) {
   try {
-    const existing = await prisma.emailLog.findUnique({
-      where: { id },
-      select: { openedAt: true, repliedAt: true, status: true },
+    const now = new Date()
+    const eligible = {
+      id,
+      outcome: 'ACCEPTED' as const,
+      status: { in: ['SENT', 'OPENED', 'CLICKED'] as Array<'SENT' | 'OPENED' | 'CLICKED'> },
+    }
+    await prisma.emailLog.updateMany({
+      where: { ...eligible, repliedAt: null },
+      data: { repliedAt: now },
     })
-    if (!existing) return null
-
-    return await prisma.emailLog.update({
-      where: { id },
-      data: {
-        // A bounced log keeps its status; first reply wins for repliedAt.
-        ...(existing.status === 'BOUNCED' ? {} : { status: 'REPLIED' as const }),
-        ...(existing.repliedAt ? {} : { repliedAt: new Date() }),
-        openedAt: existing.openedAt ?? new Date(),
-      },
+    await prisma.emailLog.updateMany({
+      where: { ...eligible, openedAt: null },
+      data: { openedAt: now },
     })
+    const { count } = await prisma.emailLog.updateMany({
+      where: eligible,
+      data: { status: 'REPLIED' },
+    })
+    if (count === 0) return null
+    return await prisma.emailLog.findUnique({ where: { id } })
   } catch (error) {
     console.error('[emails:markEmailReplied]', error)
     return null
@@ -283,15 +307,23 @@ export async function recordEmailClick(
   at: Date = new Date(),
 ): Promise<boolean> {
   return prisma.$transaction(async (tx) => {
-    const first = await tx.emailLog.updateMany({ where: { ...where, clickedAt: null }, data: { clickedAt: at } })
+    // ACCEPTED only, as in recordEmailOpen: no engagement timestamps on
+    // FAILED/UNCERTAIN claim rows.
+    const first = await tx.emailLog.updateMany({
+      where: { ...where, clickedAt: null, outcome: 'ACCEPTED' },
+      data: { clickedAt: at },
+    })
     if (first.count === 0) return false
 
     await tx.emailLog.updateMany({
-      where: { ...where, status: { in: ['SENT', 'OPENED'] } },
+      where: { ...where, status: { in: ['SENT', 'OPENED'] }, outcome: 'ACCEPTED' },
       data: { status: 'CLICKED' },
     })
 
-    const opened = await tx.emailLog.updateMany({ where: { ...where, openedAt: null }, data: { openedAt: at } })
+    const opened = await tx.emailLog.updateMany({
+      where: { ...where, openedAt: null, outcome: 'ACCEPTED' },
+      data: { openedAt: at },
+    })
     if (opened.count > 0) {
       const log = await tx.emailLog.findFirst({ where, select: { campaignId: true } })
       if (log?.campaignId) {
@@ -311,24 +343,47 @@ export async function markEmailClicked(id: string) {
   }
 }
 
+/**
+ * Marks a log bounced, conditionally: only from SCHEDULED/SENT/OPENED and
+ * never over an UNCERTAIN outcome, so REPLIED/CLICKED engagement history
+ * and unresolved sends are never overwritten by a late bounce signal.
+ */
 export async function markEmailBounced(id: string) {
   try {
-    return await prisma.emailLog.update({
-      where: { id },
+    const { count } = await prisma.emailLog.updateMany({
+      where: {
+        id,
+        status: { in: ['SCHEDULED', 'SENT', 'OPENED'] },
+        outcome: { not: 'UNCERTAIN' },
+      },
       data: { status: 'BOUNCED', bouncedAt: new Date() },
     })
+    if (count === 0) return null
+    return await prisma.emailLog.findUnique({ where: { id } })
   } catch (error) {
     console.error('[emails:markEmailBounced]', error)
     return null
   }
 }
 
+/**
+ * Marks a log failed, conditionally: only from SCHEDULED/SENT/OPENED and
+ * never over an UNCERTAIN outcome — an unresolved send must be reconciled,
+ * not declared failed (which would make it retry-eligible). REPLIED/CLICKED
+ * history likewise stands.
+ */
 export async function markEmailFailed(id: string) {
   try {
-    return await prisma.emailLog.update({
-      where: { id },
+    const { count } = await prisma.emailLog.updateMany({
+      where: {
+        id,
+        status: { in: ['SCHEDULED', 'SENT', 'OPENED'] },
+        outcome: { not: 'UNCERTAIN' },
+      },
       data: { status: 'FAILED' },
     })
+    if (count === 0) return null
+    return await prisma.emailLog.findUnique({ where: { id } })
   } catch (error) {
     console.error('[emails:markEmailFailed]', error)
     return null
@@ -342,7 +397,10 @@ export async function markEmailOpenedByProviderMessageId(providerMessageId: stri
   try {
     // C-09: one transaction, so concurrent deliveries of the same event cannot
     // increment the campaign counter twice. See `recordEmailOpen`.
-    await recordEmailOpen({ providerMessageId: normalized })
+    // Provider-scoped: this is the Resend webhook's entry point, and a
+    // provider message id is only meaningful with its provider — a Gmail
+    // log that happens to carry the same string must never match.
+    await recordEmailOpen({ providerMessageId: normalized, provider: 'resend' })
   } catch (error) {
     console.error('[emails:markEmailOpenedByProviderMessageId]', error)
   }

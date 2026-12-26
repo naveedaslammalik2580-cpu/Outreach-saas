@@ -32,6 +32,63 @@ export function workspaceDay(at: Date, timeZone: string): string {
   }
 }
 
+/**
+ * The next workspace-local midnight after `at`, as a UTC instant.
+ *
+ * Daily-limit deferrals run until this moment — the start of the next
+ * workspace-local day, when a fresh SenderAccountDayUsage counter applies —
+ * rather than a fixed offset that could wake inside the same local day or
+ * overshoot into the next one. DST is handled by resolving the zone offset
+ * at the candidate instant and iterating once, so a 23- or 25-hour local day
+ * still ends at its own midnight.
+ */
+export function nextWorkspaceMidnight(at: Date, timeZone: string): Date {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(at)
+    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value)
+    // Local midnight at the start of the *next* local day, first read as UTC.
+    let candidate = Date.UTC(get('year'), get('month') - 1, get('day') + 1)
+    for (let i = 0; i < 2; i++) {
+      const local = new Intl.DateTimeFormat('en-CA', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23',
+      }).formatToParts(new Date(candidate))
+      const lget = (type: string) => Number(local.find((p) => p.type === type)?.value)
+      const localAsUtc = Date.UTC(
+        lget('year'),
+        lget('month') - 1,
+        lget('day'),
+        lget('hour') % 24,
+        lget('minute'),
+        lget('second'),
+      )
+      const targetLocalAsUtc = Date.UTC(get('year'), get('month') - 1, get('day') + 1)
+      const shift = targetLocalAsUtc - localAsUtc
+      if (shift === 0) break
+      candidate += shift
+    }
+    const result = new Date(candidate)
+    // A zone whose midnight does not exist (spring-forward at 00:00) resolves
+    // to the first valid instant of the day; never return a past instant.
+    return result.getTime() > at.getTime() ? result : new Date(at.getTime() + 60 * 60 * 1000)
+  } catch {
+    const next = new Date(at)
+    next.setUTCHours(24, 0, 0, 0)
+    return next
+  }
+}
+
 export interface SenderQuotaKey {
   workspaceId: string
   senderAccountId: string

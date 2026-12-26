@@ -10,7 +10,7 @@
  * Sending never happens here. This module decides *what* should be sent and
  * enqueues durable work items; `lib/server/worker.ts` performs the sends.
  */
-import { BatchState, EmailSource, RecipientStepState, WorkItemState } from '@prisma/client'
+import { BatchState, EmailSource, RecipientStepState, SendOutcome, WorkItemState } from '@prisma/client'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
 import { MAX_SEQUENCE_STEPS, dueAfter, sequenceSnapshot } from '@/lib/workflow/sequence'
@@ -33,6 +33,29 @@ const EDITABLE: BatchState[] = [
   BatchState.PAUSED_SENDER_CHANGE_REQUIRED,
 ]
 const TERMINAL: BatchState[] = [BatchState.COMPLETED, BatchState.CANCELLED]
+const PAUSED: BatchState[] = [BatchState.PAUSED_BY_USER, BatchState.PAUSED_SENDER_CHANGE_REQUIRED]
+/** States settleBatchCompletion may move to COMPLETED (never DRAFT/CANCELLED). */
+const COMPLETABLE: BatchState[] = [
+  BatchState.SCHEDULED,
+  BatchState.SENDING,
+  BatchState.APPROVED,
+  BatchState.PAUSED_BY_USER,
+  BatchState.PAUSED_SENDER_CHANGE_REQUIRED,
+]
+
+const normalizeEmail = (email: string | null | undefined): string => (email ?? '').trim().toLowerCase()
+
+/** First normalized email appearing more than once, or null. */
+function duplicateEmail(emails: Iterable<string | null | undefined>): string | null {
+  const seen = new Set<string>()
+  for (const email of emails) {
+    const normalized = normalizeEmail(email)
+    if (!normalized) continue
+    if (seen.has(normalized)) return normalized
+    seen.add(normalized)
+  }
+  return null
+}
 
 export interface StepInput {
   id?: string
@@ -150,6 +173,11 @@ export async function createBatch(input: {
     return fail(400, `Every selected lead must belong to ${brand.name} and to the target user.`)
   }
 
+  const duplicate = duplicateEmail(leads.map((lead) => lead.email))
+  if (duplicate) {
+    return fail(409, `${duplicate} is selected more than once. A recipient can only appear once in a batch, so they do not receive duplicate outreach.`)
+  }
+
   const senderId = await resolveDefaultSender(input.ownerId, input.workspaceId, input.brandId)
 
   const batch = await prisma.outreachBatch.create({
@@ -231,26 +259,54 @@ export async function addRecipients(
   const already = new Set(batch.recipients.map((r) => r.leadId))
   const fresh = leads.filter((l) => !already.has(l.id))
 
-  if (fresh.length > 0) {
-    await prisma.$transaction(
-      fresh.map((lead) =>
-        prisma.batchRecipient.create({
-          data: {
-            batchId: batch.id,
-            brandId: batch.brandId,
-            leadId: lead.id,
-            leadEmail: lead.email,
-            leadName: `${lead.firstName} ${lead.lastName}`.trim(),
-            leadCompany: lead.company,
-            steps: {
-              create: batch.steps.map((s) => ({
-                stepNumber: s.stepNumber,
-                state: RecipientStepState.PENDING,
-              })),
-            },
+  // A different lead row for an address already in the batch (or selected
+  // twice) would send that person the sequence twice. Re-adding a lead that
+  // is already enrolled stays a no-op above; only fresh rows are checked.
+  const duplicate = duplicateEmail([
+    ...batch.recipients.map((r) => r.leadEmail),
+    ...fresh.map((l) => l.email),
+  ])
+  if (duplicate) {
+    return fail(409, `${duplicate} is already in this batch. A recipient can only appear once in a batch, so they do not receive duplicate outreach.`)
+  }
+
+  // Re-check the pre-approval state atomically at write time: the batch may
+  // have been approved since it was loaded, and appending then would enrol
+  // recipients nobody reviewed. The conditional touch serializes against
+  // approveBatch's own conditional update on the same row.
+  let stateChanged = false
+  await prisma.$transaction(async (tx) => {
+    const touch = await tx.outreachBatch.updateMany({
+      where: { id: batch.id, state: { in: [BatchState.DRAFT, BatchState.READY_FOR_REVIEW] } },
+      data: { updatedAt: new Date() },
+    })
+    if (touch.count === 0) {
+      stateChanged = true
+      return
+    }
+    for (const lead of fresh) {
+      await tx.batchRecipient.create({
+        data: {
+          batchId: batch.id,
+          brandId: batch.brandId,
+          leadId: lead.id,
+          leadEmail: lead.email,
+          leadName: `${lead.firstName} ${lead.lastName}`.trim(),
+          leadCompany: lead.company,
+          steps: {
+            create: batch.steps.map((s) => ({
+              stepNumber: s.stepNumber,
+              state: RecipientStepState.PENDING,
+            })),
           },
-        }),
-      ),
+        },
+      })
+    }
+  })
+  if (stateChanged) {
+    return fail(
+      409,
+      'This batch has already been approved. Create a new batch for additional leads.',
     )
   }
 
@@ -297,7 +353,17 @@ export async function replaceSteps(
     id: { in: templateIds }, workspaceId: batch.workspaceId, brandId: batch.brandId, ownerId: batch.ownerId,
   } }) !== templateIds.length) return fail(404, 'Template not found')
 
+  let stateChanged = false
   await prisma.$transaction(async (tx) => {
+    // Re-check editability atomically at write time (see addRecipients).
+    const touch = await tx.outreachBatch.updateMany({
+      where: { id: batch.id, state: { in: EDITABLE } },
+      data: { updatedAt: new Date() },
+    })
+    if (touch.count === 0) {
+      stateChanged = true
+      return
+    }
     await tx.batchStep.deleteMany({ where: { batchId: batch.id } })
     await tx.batchStep.createMany({
       data: normalised.map((s) => ({ ...s, batchId: batch.id })),
@@ -326,8 +392,41 @@ export async function replaceSteps(
         ),
         skipDuplicates: true,
       })
+
+      // A follow-up added after its predecessor was already sent would sit
+      // PENDING with dueAt null forever — enqueueDueWork only queues timed
+      // steps, and recordStepSent already ran for the predecessor. Backfill
+      // from the predecessor's accepted send (grouped by resulting dueAt).
+      const backfill = new Map<string, { stepNumber: number; dueAt: Date; recipientIds: string[] }>()
+      for (const recipient of batch.recipients) {
+        for (const step of normalised) {
+          if (step.stepNumber === 1) continue
+          const previous = recipient.steps.find((rs) => rs.stepNumber === step.stepNumber - 1)
+          if (!previous || previous.state !== RecipientStepState.SENT || !previous.sentAt) continue
+          const dueAt = new Date(dueAfter(previous.sentAt, step.delayDays))
+          const key = `${step.stepNumber}:${dueAt.toISOString()}`
+          const group = backfill.get(key)
+          if (group) group.recipientIds.push(recipient.id)
+          else backfill.set(key, { stepNumber: step.stepNumber, dueAt, recipientIds: [recipient.id] })
+        }
+      }
+      for (const group of backfill.values()) {
+        await tx.batchRecipientStep.updateMany({
+          where: {
+            recipientId: { in: group.recipientIds },
+            stepNumber: group.stepNumber,
+            state: RecipientStepState.PENDING,
+            dueAt: null,
+          },
+          data: { dueAt: group.dueAt },
+        })
+      }
     }
   })
+
+  if (stateChanged) {
+    return fail(409, 'This batch can no longer have its sequence changed.')
+  }
 
   const reloaded = (await loadBatch(batch.id, batch.workspaceId)) as BatchWithRelations
 
@@ -344,6 +443,52 @@ export async function replaceSteps(
 }
 
 // ── approval ────────────────────────────────────────────────────────────────
+
+/**
+ * Cross-batch overlap blocker, or null: the same person must not be in two
+ * active sequences for this brand at once — that is duplicate outreach from
+ * two batches. Checked by lead id and by email address, so a second lead row
+ * for the same person is caught too. Runs on the caller's client so
+ * approveBatch can re-check inside its transaction.
+ */
+async function crossBatchOverlapBlocker(
+  client: Prisma.TransactionClient | typeof prisma,
+  batch: { id: string; workspaceId: string; brandId: string },
+  recipients: Array<{ leadId: string; leadEmail: string | null }>,
+): Promise<string | null> {
+  if (recipients.length === 0) return null
+  const overlap = await client.batchRecipient.findFirst({
+    where: {
+      brandId: batch.brandId,
+      batchId: { not: batch.id },
+      batch: {
+        workspaceId: batch.workspaceId,
+        state: {
+          in: [
+            BatchState.APPROVED,
+            BatchState.SCHEDULED,
+            BatchState.SENDING,
+            BatchState.PAUSED_BY_USER,
+            BatchState.PAUSED_SENDER_CHANGE_REQUIRED,
+          ],
+        },
+      },
+      OR: [
+        { leadId: { in: recipients.map((r) => r.leadId) } },
+        {
+          leadEmail: {
+            in: recipients.map((r) => normalizeEmail(r.leadEmail)).filter(Boolean),
+            mode: 'insensitive',
+          },
+        },
+      ],
+      steps: { some: { state: RecipientStepState.PENDING } },
+    },
+    select: { leadEmail: true, batch: { select: { name: true } } },
+  })
+  if (!overlap) return null
+  return `${overlap.leadEmail} is already in the active batch “${overlap.batch.name}”. Finish or cancel that batch before approving this one, so they do not receive duplicate outreach.`
+}
 
 /** Why the batch cannot be approved, or null when it is ready. */
 export async function approvalBlocker(
@@ -363,42 +508,15 @@ export async function approvalBlocker(
   if (!batch.scheduledAt) return 'Choose a sending date and time before approving.'
   if (batch.recipients.length === 0) return 'This batch has no recipients.'
 
-  // Cross-batch overlap: the same person must not be in two active sequences
-  // for this brand at once — that is duplicate outreach from two batches.
-  // Checked at approval (the gate before sending), by lead id and by email
-  // address, so a second lead row for the same person is caught too.
-  const overlap = await prisma.batchRecipient.findFirst({
-    where: {
-      brandId: batch.brandId,
-      batchId: { not: batch.id },
-      batch: {
-        workspaceId: batch.workspaceId,
-        state: {
-          in: [
-            BatchState.APPROVED,
-            BatchState.SCHEDULED,
-            BatchState.SENDING,
-            BatchState.PAUSED_BY_USER,
-            BatchState.PAUSED_SENDER_CHANGE_REQUIRED,
-          ],
-        },
-      },
-      OR: [
-        { leadId: { in: batch.recipients.map((r) => r.leadId) } },
-        {
-          leadEmail: {
-            in: batch.recipients.map((r) => (r.leadEmail ?? '').trim().toLowerCase()).filter(Boolean),
-            mode: 'insensitive',
-          },
-        },
-      ],
-      steps: { some: { state: RecipientStepState.PENDING } },
-    },
-    select: { leadEmail: true, batch: { select: { name: true } } },
-  })
-  if (overlap) {
-    return `${overlap.leadEmail} is already in the active batch “${overlap.batch.name}”. Finish or cancel that batch before approving this one, so they do not receive duplicate outreach.`
+  // Duplicate recipient addresses inside one batch (two lead rows for the
+  // same person) would each receive the whole sequence.
+  const duplicate = duplicateEmail(batch.recipients.map((r) => r.leadEmail))
+  if (duplicate) {
+    return `${duplicate} appears more than once in this batch. Remove the duplicate recipient before approving, so they do not receive duplicate outreach.`
   }
+
+  const overlapBlocker = await crossBatchOverlapBlocker(prisma, batch, batch.recipients)
+  if (overlapBlocker) return overlapBlocker
 
   const senderId = batch.senderAccountId ?? batch.owner.defaultSenderAccountId
   if (!senderId) {
@@ -446,10 +564,11 @@ export async function approveBatch(
 
   const senderId = batch.senderAccountId ?? batch.owner.defaultSenderAccountId
   if (senderId && senderId !== batch.senderAccountId) {
-    await prisma.outreachBatch.update({
-      where: { id: batch.id },
+    const stamped = await prisma.outreachBatch.updateMany({
+      where: { id: batch.id, state: { notIn: TERMINAL } },
       data: { senderAccountId: senderId, senderBrandId: batch.brandId },
     })
+    if (stamped.count === 0) return fail(409, 'This batch has already finished.')
     batch = (await loadBatch(batch.id, batch.workspaceId)) as BatchWithRelations
   }
 
@@ -459,46 +578,93 @@ export async function approveBatch(
   const snapshot = currentSnapshot(batch)
   const version = batch.approvalVersion + 1
 
-  await prisma.$transaction(async (tx) => {
-    if (!await principalBrandAccessWithin(tx, approvedById, batch.workspaceId, batch.brandId) ||
-        !await principalBrandAccessWithin(tx, batch.ownerId, batch.workspaceId, batch.brandId)) throw new Error('Brand unavailable')
-    await tx.outreachBatch.update({
-      where: { id: batch.id },
-      data: {
-        state: BatchState.SCHEDULED,
-        approvedAt: new Date(),
-        approvedById,
-        approvedSnapshot: snapshot,
-        approvalVersion: version,
-        pausedReason: null,
-      },
+  let conflict = false
+  let overlapBlocker: string | null = null
+  try {
+    await prisma.$transaction(async (tx) => {
+      if (!await principalBrandAccessWithin(tx, approvedById, batch.workspaceId, batch.brandId) ||
+          !await principalBrandAccessWithin(tx, batch.ownerId, batch.workspaceId, batch.brandId)) throw new Error('Brand unavailable')
+      // Recipients as they are now, not as loaded: step-1 timing below must
+      // cover everyone currently in the batch.
+      const recipients = await tx.batchRecipient.findMany({
+        where: { batchId: batch.id },
+        select: { id: true, leadId: true, leadEmail: true },
+      })
+      // Re-check cross-batch overlap inside the transaction, before any
+      // write: another batch for the same person may have been approved
+      // after approvalBlocker ran above (sequential double-approve).
+      overlapBlocker = await crossBatchOverlapBlocker(tx, batch, recipients)
+      if (overlapBlocker) return
+      // Conditional on the approval version we read and a non-terminal state:
+      // a concurrent approval (or a cancel/complete) since the load must not
+      // be overwritten, and must not fall through to the BatchApproval
+      // unique key.
+      const claimed = await tx.outreachBatch.updateMany({
+        where: { id: batch.id, approvalVersion: batch.approvalVersion, state: { notIn: TERMINAL } },
+        data: {
+          state: BatchState.SCHEDULED,
+          approvedAt: new Date(),
+          approvedById,
+          approvedSnapshot: snapshot,
+          approvalVersion: version,
+          pausedReason: null,
+        },
+      })
+      if (claimed.count === 0) {
+        conflict = true
+        return
+      }
+      // An immutable record of exactly what was signed off.
+      await tx.batchApproval.create({
+        data: {
+          batchId: batch.id,
+          version,
+          snapshot,
+          approvedById,
+          sequenceJson: batch.steps.map((s) => ({
+            stepNumber: s.stepNumber,
+            delayDays: s.delayDays,
+            subject: stripC0Controls(s.subject),
+            body: stripC0Controls(s.body),
+          })) as unknown as Prisma.InputJsonValue,
+        },
+      })
+      // Step 1 becomes due at the scheduled time; later steps wait for it.
+      // One statement for every current recipient, rather than one each.
+      await tx.batchRecipientStep.updateMany({
+        where: {
+          recipientId: { in: recipients.map((r) => r.id) },
+          stepNumber: 1,
+          state: RecipientStepState.PENDING,
+        },
+        data: { dueAt: batch.scheduledAt },
+      })
     })
-    // An immutable record of exactly what was signed off.
-    await tx.batchApproval.create({
-      data: {
-        batchId: batch.id,
-        version,
-        snapshot,
-        approvedById,
-        sequenceJson: batch.steps.map((s) => ({
-          stepNumber: s.stepNumber,
-          delayDays: s.delayDays,
-          subject: stripC0Controls(s.subject),
-          body: stripC0Controls(s.body),
-        })) as unknown as Prisma.InputJsonValue,
-      },
-    })
-    // Step 1 becomes due at the scheduled time; later steps wait for it.
-    // One statement for every recipient, rather than one per recipient.
-    await tx.batchRecipientStep.updateMany({
-      where: {
-        recipientId: { in: batch.recipients.map((r) => r.id) },
-        stepNumber: 1,
-        state: RecipientStepState.PENDING,
-      },
-      data: { dueAt: batch.scheduledAt },
-    })
-  })
+  } catch (error) {
+    // A BatchApproval row for this version already exists (a concurrent
+    // approval won the race in a way the conditional update did not see).
+    // That is a conflict to report, not a 500.
+    if ((error as { code?: string })?.code !== 'P2002') throw error
+    conflict = true
+  }
+
+  if (overlapBlocker) return fail(422, overlapBlocker)
+
+  if (conflict) {
+    const current = await loadBatch(batch.id, batch.workspaceId)
+    // Double-approve of the same snapshot is idempotent: the approval the
+    // caller asked for is already in force.
+    if (
+      current &&
+      current.approvedSnapshot === snapshot &&
+      current.approvalVersion === version &&
+      !TERMINAL.includes(current.state)
+    ) {
+      await enqueueDueWork(current)
+      return { ok: true, value: current }
+    }
+    return fail(409, 'This batch changed while it was being approved. Reload it and try again.')
+  }
 
   const approved = (await loadBatch(batch.id, batch.workspaceId)) as BatchWithRelations
   await enqueueDueWork(approved)
@@ -524,17 +690,32 @@ export async function pauseBatch(batch: BatchWithRelations): Promise<ServiceResu
   if (!PAUSABLE.includes(batch.state)) {
     return fail(409, 'This batch cannot be paused from its current state.')
   }
-  await prisma.$transaction([
-    prisma.outreachBatch.update({
-      where: { id: batch.id },
+  let stateChanged = false
+  await prisma.$transaction(async (tx) => {
+    const claimed = await tx.outreachBatch.updateMany({
+      where: { id: batch.id, state: { in: PAUSABLE } },
       data: { state: BatchState.PAUSED_BY_USER, pausedReason: 'BATCH_PAUSED_BY_USER' },
-    }),
-    // Queued work stops with the batch.
-    prisma.sendWorkItem.updateMany({
-      where: { batchId: batch.id, state: WorkItemState.PENDING },
-      data: { state: WorkItemState.CANCELLED, lastError: 'Batch paused by user' },
-    }),
-  ])
+    })
+    if (claimed.count === 0) {
+      stateChanged = true
+      return
+    }
+    // Queued work stops with the batch — CLAIMED included, so a step claimed
+    // but not yet dispatched cannot send after the pause. Resume reactivates
+    // these rows via enqueueDueWork; the steps themselves stay PENDING.
+    await tx.sendWorkItem.updateMany({
+      where: { batchId: batch.id, state: { in: [WorkItemState.PENDING, WorkItemState.CLAIMED] } },
+      data: {
+        state: WorkItemState.CANCELLED,
+        lastError: 'Batch paused by user',
+        claimedBy: null,
+        leaseExpiresAt: null,
+      },
+    })
+  })
+  if (stateChanged) {
+    return fail(409, 'This batch cannot be paused from its current state.')
+  }
   return { ok: true, value: (await loadBatch(batch.id, batch.workspaceId)) as BatchWithRelations }
 }
 
@@ -574,10 +755,11 @@ export async function resumeBatch(batch: BatchWithRelations): Promise<ServiceRes
   const blocker = await approvalBlocker(batch)
   if (blocker) return fail(422, blocker)
 
-  await prisma.outreachBatch.update({
-    where: { id: batch.id },
+  const claimed = await prisma.outreachBatch.updateMany({
+    where: { id: batch.id, state: { in: PAUSED } },
     data: { state: BatchState.SCHEDULED, pausedReason: null },
   })
+  if (claimed.count === 0) return fail(409, 'This batch is not paused.')
   const resumed = (await loadBatch(batch.id, batch.workspaceId)) as BatchWithRelations
   await enqueueDueWork(resumed)
   return { ok: true, value: resumed }
@@ -585,20 +767,26 @@ export async function resumeBatch(batch: BatchWithRelations): Promise<ServiceRes
 
 export async function cancelBatch(batch: BatchWithRelations): Promise<ServiceResult<BatchWithRelations>> {
   if (TERMINAL.includes(batch.state)) return fail(409, 'This batch has already finished.')
-  await prisma.$transaction([
-    prisma.outreachBatch.update({
-      where: { id: batch.id },
+  let stateChanged = false
+  await prisma.$transaction(async (tx) => {
+    const claimed = await tx.outreachBatch.updateMany({
+      where: { id: batch.id, state: { notIn: TERMINAL } },
       data: { state: BatchState.CANCELLED, pausedReason: null },
-    }),
-    prisma.sendWorkItem.updateMany({
+    })
+    if (claimed.count === 0) {
+      stateChanged = true
+      return
+    }
+    await tx.sendWorkItem.updateMany({
       where: { batchId: batch.id, state: { in: [WorkItemState.PENDING, WorkItemState.CLAIMED] } },
       data: { state: WorkItemState.CANCELLED, lastError: 'Batch cancelled' },
-    }),
-    prisma.batchRecipientStep.updateMany({
+    })
+    await tx.batchRecipientStep.updateMany({
       where: { recipient: { batchId: batch.id }, state: RecipientStepState.PENDING },
       data: { state: RecipientStepState.SKIPPED, stopReason: 'BATCH_CANCELLED' },
-    }),
-  ])
+    })
+  })
+  if (stateChanged) return fail(409, 'This batch has already finished.')
   return { ok: true, value: (await loadBatch(batch.id, batch.workspaceId)) as BatchWithRelations }
 }
 
@@ -613,6 +801,9 @@ export async function changeSender(
   senderAccountId: string,
   actingUserId?: string,
 ): Promise<ServiceResult<BatchWithRelations>> {
+  if (TERMINAL.includes(batch.state)) {
+    return fail(409, 'This batch has already finished.')
+  }
   const workspace = await prisma.workspace.findUnique({
     where: { id: batch.workspaceId },
     select: { timezone: true },
@@ -630,8 +821,9 @@ export async function changeSender(
     return fail(status, check.message ?? 'That sender cannot be used.')
   }
 
-  await prisma.outreachBatch.update({
-    where: { id: batch.id },
+  const parkedForReapproval = Boolean(batch.approvedSnapshot && batch.senderAccountId !== senderAccountId)
+  const claimed = await prisma.outreachBatch.updateMany({
+    where: { id: batch.id, state: { notIn: TERMINAL } },
     data: {
       senderAccountId,
       // Keep the mirror in step with the pointer, or the composite key would
@@ -653,14 +845,29 @@ export async function changeSender(
           : {}),
     },
   })
+  if (claimed.count === 0) return fail(409, 'This batch has already finished.')
 
   const updated = (await loadBatch(batch.id, batch.workspaceId)) as BatchWithRelations
 
-  // Queued work carries the sender, so re-point anything not yet sent.
-  await prisma.sendWorkItem.updateMany({
-    where: { batchId: batch.id, state: WorkItemState.PENDING },
-    data: { senderAccountId },
-  })
+  if (parkedForReapproval) {
+    // Nothing queued under the old approval may go out; re-approval queues
+    // fresh work under the new version (reactivating where keys still match).
+    await prisma.sendWorkItem.updateMany({
+      where: { batchId: batch.id, state: { in: [WorkItemState.PENDING, WorkItemState.CLAIMED] } },
+      data: {
+        state: WorkItemState.CANCELLED,
+        lastError: 'Sender changed; re-approval required',
+        claimedBy: null,
+        leaseExpiresAt: null,
+      },
+    })
+  } else {
+    // Queued work carries the sender, so re-point anything not yet sent.
+    await prisma.sendWorkItem.updateMany({
+      where: { batchId: batch.id, state: WorkItemState.PENDING },
+      data: { senderAccountId },
+    })
+  }
 
   await notifyUser({
     brandId: batch.brandId,
@@ -694,7 +901,8 @@ export async function enqueueDueWork(batch: BatchWithRelations, at = new Date())
   if (!batch.senderAccountId) return 0
 
   const stepContent = new Map(batch.steps.map((s) => [s.stepNumber, s]))
-  const due: Prisma.SendWorkItemCreateManyInput[] = []
+  let due: Prisma.SendWorkItemCreateManyInput[] = []
+  const dueRecipientIds: string[] = []
 
   for (const recipient of batch.recipients) {
     const ordered = [...recipient.steps].sort((a, b) => a.stepNumber - b.stepNumber)
@@ -745,18 +953,142 @@ export async function enqueueDueWork(batch: BatchWithRelations, at = new Date())
         runAfter: step.dueAt,
         idempotencyKey: key,
       })
+      dueRecipientIds.push(recipient.id)
       break // one step per recipient per pass
     }
   }
 
   if (due.length === 0) return 0
 
+  // Edit/re-approve in-flight duplicate guard: a step still PENDING may
+  // already have been sent under an earlier approval version (dispatched
+  // before the edit, completion not yet recorded). The new version's
+  // idempotency key differs, so key dedupe alone would send it again. Any
+  // ACCEPTED/UNCERTAIN log for this batch+lead+step — any approval version —
+  // settles the step instead of queueing it.
+  const priorLogs = await prisma.emailLog.findMany({
+    where: {
+      batchId: batch.id,
+      leadId: { in: [...new Set(due.map((item) => item.leadId))] },
+      batchStepNumber: { in: [...new Set(due.map((item) => item.batchStepNumber as number))] },
+      outcome: { in: [SendOutcome.ACCEPTED, SendOutcome.UNCERTAIN] },
+    },
+    select: { id: true, leadId: true, batchStepNumber: true, outcome: true, createdAt: true },
+    orderBy: { createdAt: 'asc' },
+  })
+  if (priorLogs.length > 0) {
+    const priorByStep = new Map<string, (typeof priorLogs)[number]>()
+    for (const log of priorLogs) {
+      const key = `${log.leadId}:${log.batchStepNumber}`
+      const existing = priorByStep.get(key)
+      // An accepted send is conclusive; it wins over an uncertain attempt.
+      if (!existing || (existing.outcome !== SendOutcome.ACCEPTED && log.outcome === SendOutcome.ACCEPTED)) {
+        priorByStep.set(key, log)
+      }
+    }
+    const remaining: Prisma.SendWorkItemCreateManyInput[] = []
+    for (let i = 0; i < due.length; i++) {
+      const item = due[i] as Prisma.SendWorkItemCreateManyInput
+      const recipientId = dueRecipientIds[i] as string
+      const prior = priorByStep.get(`${item.leadId}:${item.batchStepNumber}`)
+      if (!prior) {
+        remaining.push(item)
+        continue
+      }
+      // Nothing queued for this step may go out either.
+      await prisma.sendWorkItem.updateMany({
+        where: {
+          batchId: batch.id,
+          leadId: item.leadId,
+          batchStepNumber: item.batchStepNumber,
+          state: { in: [WorkItemState.PENDING, WorkItemState.CLAIMED] },
+        },
+        data: {
+          state: WorkItemState.CANCELLED,
+          lastError: 'Step already sent under an earlier approval',
+          claimedBy: null,
+          leaseExpiresAt: null,
+        },
+      })
+      if (prior.outcome === SendOutcome.ACCEPTED) {
+        // Conditional PENDING → SENT, schedules the next step, settles.
+        await recordStepSent({
+          recipientId,
+          stepNumber: item.batchStepNumber as number,
+          emailLogId: prior.id,
+          acceptedAt: prior.createdAt,
+        })
+      } else {
+        const claimed = await prisma.batchRecipientStep.updateMany({
+          where: {
+            recipientId,
+            stepNumber: item.batchStepNumber as number,
+            state: RecipientStepState.PENDING,
+          },
+          data: {
+            state: RecipientStepState.FAILED,
+            stopReason: 'UNCERTAIN: send outcome unknown under an earlier approval; not resent',
+          },
+        })
+        if (claimed.count > 0) {
+          await prisma.batchRecipientStep.updateMany({
+            where: {
+              recipientId,
+              stepNumber: { gt: item.batchStepNumber as number },
+              state: RecipientStepState.PENDING,
+            },
+            data: { state: RecipientStepState.SKIPPED, stopReason: 'PREVIOUS_STEP_FAILED' },
+          })
+        }
+        await settleBatchCompletion(batch.id)
+      }
+    }
+    due = remaining
+    if (due.length === 0) return 0
+  }
+
+  // Reactivate work cancelled while its step stayed PENDING and due — a
+  // pause cancels PENDING/CLAIMED items, and an uncertain-not-sent requeue
+  // does the same; without this, resume could never re-queue because the deterministic
+  // idempotency key already exists and createMany would skip it forever.
+  // Only rows in this due list (still PENDING/due, approval still matching —
+  // the key encodes the approval version) are touched. `attempts` increments
+  // so the dispatch attempt-scoped key is fresh and cannot replay a send the
+  // provider may already have accepted under the old attempt number.
+  // Grouped by the fields that differ per item so this stays a few statements.
+  let reactivated = 0
+  const groups = new Map<string, { keys: string[]; item: (typeof due)[number] }>()
+  for (const item of due) {
+    const groupKey = [item.runAfter instanceof Date ? item.runAfter.toISOString() : String(item.runAfter), item.senderAccountId, item.subject, item.body].join('\u0000')
+    const group = groups.get(groupKey)
+    if (group) group.keys.push(item.idempotencyKey)
+    else groups.set(groupKey, { keys: [item.idempotencyKey], item })
+  }
+  for (const { keys, item } of groups.values()) {
+    const { count } = await prisma.sendWorkItem.updateMany({
+      where: { idempotencyKey: { in: keys }, state: WorkItemState.CANCELLED },
+      data: {
+        state: WorkItemState.PENDING,
+        runAfter: item.runAfter,
+        senderAccountId: item.senderAccountId,
+        subject: item.subject,
+        body: item.body,
+        claimedBy: null,
+        claimedAt: null,
+        leaseExpiresAt: null,
+        lastError: null,
+        attempts: { increment: 1 },
+      },
+    })
+    reactivated += count
+  }
+
   // One insert for the whole pass. `skipDuplicates` turns a clash on the unique
   // idempotency key into "already queued" — the same protection the per-item
   // create relied on, without a round trip per recipient.
   try {
     const { count } = await prisma.sendWorkItem.createMany({ data: due, skipDuplicates: true })
-    return count
+    return reactivated + count
   } catch (error) {
     // Anything other than a duplicate. Fall back to the original per-item
     // behaviour, so one bad row cannot stop the rest of the batch being queued.
@@ -771,7 +1103,7 @@ export async function enqueueDueWork(batch: BatchWithRelations, at = new Date())
         // concurrent pollers, and precisely the protection we want.
       }
     }
-    return queued
+    return reactivated + queued
   }
 }
 
@@ -793,8 +1125,15 @@ export async function recordStepSent(input: {
   })
   if (!recipient) return
 
-  await prisma.batchRecipientStep.updateMany({
-    where: { recipientId: input.recipientId, stepNumber: input.stepNumber },
+  // Only a PENDING step becomes SENT: a step already SKIPPED/FAILED (reply,
+  // unsubscribe, cancel) or already SENT must never be resurrected or
+  // re-stamped by a late/duplicate completion callback.
+  const claimed = await prisma.batchRecipientStep.updateMany({
+    where: {
+      recipientId: input.recipientId,
+      stepNumber: input.stepNumber,
+      state: RecipientStepState.PENDING,
+    },
     data: {
       state: RecipientStepState.SENT,
       emailLogId: input.emailLogId,
@@ -802,11 +1141,18 @@ export async function recordStepSent(input: {
       stopReason: null,
     },
   })
+  if (claimed.count === 0) return
 
   const next = recipient.batch.steps.find((s) => s.stepNumber === input.stepNumber + 1)
   if (next) {
+    // Only schedule a next step that is still PENDING and not already timed.
     await prisma.batchRecipientStep.updateMany({
-      where: { recipientId: input.recipientId, stepNumber: next.stepNumber },
+      where: {
+        recipientId: input.recipientId,
+        stepNumber: next.stepNumber,
+        state: RecipientStepState.PENDING,
+        dueAt: null,
+      },
       data: { dueAt: new Date(dueAfter(input.acceptedAt, next.delayDays)) },
     })
   }
@@ -906,12 +1252,13 @@ export async function settleBatchCompletion(batchId: string): Promise<void> {
     where: { id: batchId },
     select: { id: true, name: true, state: true, workspaceId: true, ownerId: true, brandId: true },
   })
-  if (!batch || TERMINAL.includes(batch.state)) return
+  if (!batch || !COMPLETABLE.includes(batch.state)) return
 
-  await prisma.outreachBatch.update({
-    where: { id: batchId },
+  const claimed = await prisma.outreachBatch.updateMany({
+    where: { id: batchId, state: { in: COMPLETABLE } },
     data: { state: BatchState.COMPLETED, pausedReason: null },
   })
+  if (claimed.count === 0) return
 
   await notifyOwnerAndAdmins({
     brandId: batch.brandId,

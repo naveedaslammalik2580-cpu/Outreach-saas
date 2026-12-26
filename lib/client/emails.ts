@@ -13,6 +13,8 @@ export interface EmailLog {
    */
   body?: string
   status: string
+  /** ACCEPTED | FAILED | UNCERTAIN — uncertain may have been delivered. */
+  outcome?: string
   leadId: string
   campaignId?: string
   /** Automation batch that produced this email, when it came from one. */
@@ -63,6 +65,7 @@ export interface UncertainSend {
   attemptedAt: string
   provider: string | null
   providerMessageId: string | null
+  rfcMessageId: string | null
   idempotencyKey: string | null
   batchId: string | null
   batchStepNumber: number | null
@@ -77,14 +80,21 @@ export interface UncertainSend {
 }
 
 /**
- * Admin-only list of sends awaiting reconciliation.
- *
- * Read-only by design: there is no safe automated action on an attempt whose
- * acceptance is unknown.
+ * Admin-only list of sends awaiting reconciliation. Resolution requires
+ * provider evidence and an audit note; there is no blind retry.
  */
 export function listUncertainSends(
   page = 1,
   limit = 20,
 ): Promise<ApiResponse<{ items: UncertainSend[]; pagination: Pagination }>> {
   return apiRequest('GET', `/api/emails/uncertain?page=${page}&limit=${limit}`)
+}
+
+/** Audited manual resolution of an uncertain send (admin only). */
+export function resolveUncertainSend(
+  id: string,
+  resolution: 'ACCEPTED' | 'NOT_SENT',
+  note: string,
+): Promise<ApiResponse<{ id: string; resolution: string }>> {
+  return apiRequest('POST', `/api/emails/uncertain/${id}`, { resolution, note })
 }

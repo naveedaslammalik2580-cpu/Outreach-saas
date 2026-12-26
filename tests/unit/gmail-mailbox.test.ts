@@ -251,7 +251,7 @@ test('Gmail refuses other members, missing identity, and disconnected senders wi
   assert.equal((await r.send({ ...input, mailboxOwnerId: 'admin' })).success, false)
   globalThis.fetch = async () => new Response(null, { status: 200 })
   await mailbox.disconnectGmail(sender.id)
-  assert.equal((await r.send({ ...input, mailboxOwnerId: 'u1' })).error, 'gmail_not_connected')
+  assert.equal((await r.send({ ...input, mailboxOwnerId: 'u1' })).reason, 'GMAIL_DISCONNECTED')
   assert.deepEqual(r.calls, [])
   await connect()
   assert.equal((await r.send({ ...input, mailboxOwnerId: 'u1' })).success, true)
@@ -323,7 +323,7 @@ test('a sender without a mailbox cannot send even with Resend configured', async
   await seedSender(r.h)
   const out = await r.send({ ...message, senderAccountId: 's1', workspaceId: 'ws1', mailboxOwnerId: 'u1' })
   assert.deepEqual(r.calls, [])
-  assert.equal(out.error, 'gmail_not_connected')
+  assert.equal(out.reason, 'GMAIL_DISCONNECTED')
 })
 
 test('admin performance counts Gmail sends per user with mailbox status', async () => {

@@ -14,19 +14,19 @@
 type Row = Record<string, any>
 
 /** Matches Prisma's `where` for the subset of operators the services use. */
-function matches(row: Row, where: Row | undefined): boolean {
+function matches(row: Row, where: Row | undefined, model?: string): boolean {
   if (!where) return true
   for (const [key, condition] of Object.entries(where)) {
     if (key === 'AND') {
-      if (!(condition as Row[]).every((c) => matches(row, c))) return false
+      if (!(condition as Row[]).every((c) => matches(row, c, model))) return false
       continue
     }
     if (key === 'OR') {
-      if (!(condition as Row[]).some((c) => matches(row, c))) return false
+      if (!(condition as Row[]).some((c) => matches(row, c, model))) return false
       continue
     }
     if (key === 'NOT') {
-      if (matches(row, condition as Row)) return false
+      if (matches(row, condition as Row, model)) return false
       continue
     }
 
@@ -47,6 +47,15 @@ function matches(row: Row, where: Row | undefined): boolean {
       // member sees one brand" would pass while the query actually returned
       // every brand in the workspace. That is the exact failure mode this guard
       // exists to prevent, and it was found by hitting it.
+      if ('is' in c || 'isNot' in c) {
+        const relation = model ? RELATIONS[model]?.[key] : undefined
+        if (!relation) throw new Error(`[fake-prisma] where.${key}.is needs a RELATIONS entry`)
+        const target = registry[relation.model]
+        const exists = !!target?.rows.some((r) => r[relation.foreign] === row[relation.local])
+        if ('is' in c && c['is'] === null && exists) return false
+        if ('isNot' in c && c['isNot'] === null && !exists) return false
+        continue
+      }
       for (const relationKey of ['some', 'every', 'none']) {
         if (relationKey in c) {
           throw new Error(
@@ -107,6 +116,10 @@ const RELATIONS: Record<string, Record<string, { model: string; kind: 'one' | 'm
   campaign: {
     senderAccount: { model: 'senderAccount', kind: 'one', local: 'senderAccountId', foreign: 'id' },
   },
+  emailLog: {
+    retries: { model: 'emailRetry', kind: 'many', local: 'id', foreign: 'emailLogId' },
+    deadLetter: { model: 'emailDeadLetter', kind: 'one', local: 'id', foreign: 'emailLogId' },
+  },
   campaignLead: {
     lead: { model: 'lead', kind: 'one', local: 'leadId', foreign: 'id' },
   },
@@ -124,6 +137,25 @@ function sortRows(rows: Row[], orderBy: unknown): Row[] {
 
 function shape(model: string, row: Row, args: Row): Row {
   const include = args['include'] as Row | undefined
+  const select = args['select'] as Row | undefined
+  if (!include && select && Object.values(select).some((v) => v && typeof v === 'object')) {
+    const out: Row = {}
+    for (const [field, spec] of Object.entries(select)) {
+      if (!spec) continue
+      const relation = RELATIONS[model]?.[field]
+      if (relation && typeof spec === 'object') {
+        const target = registry[relation.model]
+        if (!target) throw new Error(`[fake-prisma] no model ${relation.model}`)
+        const related = target.rows.filter((r) => r[relation.foreign] === row[relation.local])
+        out[field] = relation.kind === 'one'
+          ? (related[0] ? shape(relation.model, related[0], spec as Row) : null)
+          : sortRows(related, (spec as Row)['orderBy']).map((r) => shape(relation.model, r, spec as Row))
+      } else {
+        out[field] = row[field]
+      }
+    }
+    return out
+  }
   if (!include) return project(row, args['select'])
   const out: Row = { ...row }
   for (const [field, spec] of Object.entries(include)) {
@@ -205,18 +237,18 @@ class FakeModel {
   }
 
   async findFirst(args: Row = {}): Promise<Row | null> {
-    const found = this.rows.find((r) => matches(r, args['where']))
+    const found = this.rows.find((r) => matches(r, args['where'], this.name))
     return found ? shape(this.name, found, args) : null
   }
 
   async findUnique(args: Row): Promise<Row | null> {
     const where = this.resolveWhere(args['where'] ?? {})
-    const found = this.rows.find((r) => matches(r, where))
+    const found = this.rows.find((r) => matches(r, where, this.name))
     return found ? shape(this.name, found, args) : null
   }
 
   async findMany(args: Row = {}): Promise<Row[]> {
-    let out = this.rows.filter((r) => matches(r, args['where']))
+    let out = this.rows.filter((r) => matches(r, args['where'], this.name))
     if (args['distinct']) {
       const seen = new Set<string>()
       out = out.filter((r) => {
@@ -231,7 +263,7 @@ class FakeModel {
   }
 
   async count(args: Row = {}): Promise<number> {
-    return this.rows.filter((r) => matches(r, args['where'])).length
+    return this.rows.filter((r) => matches(r, args['where'], this.name)).length
   }
 
   /**
@@ -251,7 +283,7 @@ class FakeModel {
     const by = (args['by'] as string[] | undefined) ?? []
     if (by.length === 0) throw new Error('[fake-prisma] groupBy requires at least one `by` field')
 
-    const matching = this.rows.filter((r) => matches(r, args['where']))
+    const matching = this.rows.filter((r) => matches(r, args['where'], this.name))
     const countFields = Object.keys((args['_count'] as Row | undefined) ?? {}).filter((f) => f !== '_all')
     const groups = new Map<string, { key: Row; count: number; fields: Record<string, number> }>()
 
@@ -277,7 +309,7 @@ class FakeModel {
 
   /** `_count` aggregate: `_all` plus non-null counts per named field. */
   async aggregate(args: Row = {}): Promise<Row> {
-    const matching = this.rows.filter((r) => matches(r, args['where']))
+    const matching = this.rows.filter((r) => matches(r, args['where'], this.name))
     const countFields = Object.keys((args['_count'] as Row | undefined) ?? {}).filter((f) => f !== '_all')
     const counts: Record<string, number> = { _all: matching.length }
     for (const field of countFields) {
@@ -310,7 +342,7 @@ class FakeModel {
 
   async update(args: Row): Promise<Row> {
     const where = this.resolveWhere(args['where'] ?? {})
-    const row = this.rows.find((r) => matches(r, where))
+    const row = this.rows.find((r) => matches(r, where, this.name))
     if (!row) throw new Error(`${this.name}.update: no row matched`)
     applyData(row, args['data'])
     this.assertUnique(row, row['id'])
@@ -318,14 +350,14 @@ class FakeModel {
   }
 
   async updateMany(args: Row): Promise<{ count: number }> {
-    const targets = this.rows.filter((r) => matches(r, args['where']))
+    const targets = this.rows.filter((r) => matches(r, args['where'], this.name))
     for (const row of targets) applyData(row, args['data'])
     return { count: targets.length }
   }
 
   async upsert(args: Row): Promise<Row> {
     const where = this.resolveWhere(args['where'] ?? {})
-    const existing = this.rows.find((r) => matches(r, where))
+    const existing = this.rows.find((r) => matches(r, where, this.name))
     if (existing) {
       applyData(existing, args['update'])
       return project(existing, args['select'])
@@ -335,7 +367,7 @@ class FakeModel {
 
   async delete(args: Row): Promise<Row> {
     const where = this.resolveWhere(args['where'] ?? {})
-    const index = this.rows.findIndex((r) => matches(r, where))
+    const index = this.rows.findIndex((r) => matches(r, where, this.name))
     if (index === -1) throw new Error(`${this.name}.delete: no row matched`)
     const [row] = this.rows.splice(index, 1)
     return project(row as Row, args['select'])
@@ -343,7 +375,7 @@ class FakeModel {
 
   async deleteMany(args: Row = {}): Promise<{ count: number }> {
     const before = this.rows.length
-    this.rows = this.rows.filter((r) => !matches(r, args['where']))
+    this.rows = this.rows.filter((r) => !matches(r, args['where'], this.name))
     return { count: before - this.rows.length }
   }
 }
@@ -407,6 +439,8 @@ export interface FakePrisma {
   activityLog: FakeModel
   workspaceInvite: FakeModel
   webhookLog: FakeModel
+  emailRetry: FakeModel
+  emailDeadLetter: FakeModel
   $transaction: (arg: unknown) => Promise<unknown>
   $queryRaw: (query: TemplateStringsArray, ...values: unknown[]) => Promise<unknown>
 }
@@ -508,6 +542,8 @@ export function createFakePrisma(): FakePrisma {
       unique: [['tokenHash']],
       defaults: { role: 'USER', brandIds: [], acceptedAt: null, revokedAt: null },
     }),
+    emailRetry: new FakeModel('emailRetry', { defaults: { triedAt: null, success: false } }),
+    emailDeadLetter: new FakeModel('emailDeadLetter', { unique: [['emailLogId']] }),
     webhookLog: new FakeModel('webhookLog', {
       unique: [['provider', 'eventType', 'emailId']],
       defaults: { emailId: null, processed: false, processorMs: null, error: null, processedAt: null },

@@ -213,7 +213,7 @@ test('a suppressed address is not sent to', async () => {
   })
   const out = await r.send(message)
   assert.equal(out.success, false)
-  assert.equal(out.error, 'suppressed')
+  assert.equal(out.reason, 'SUPPRESSED')
   assert.deepEqual(r.calls, [])
 })
 
@@ -223,7 +223,7 @@ test('a database error checking suppression refuses the send', async () => {
   model.findUnique = async () => { throw new Error('database unavailable') }
   const out = await r.send(message)
   assert.equal(out.success, false)
-  assert.equal(out.error, 'suppression_check_failed')
+  assert.equal(out.reason, 'GMAIL_TEMPORARY')
   assert.deepEqual(r.calls, [], 'no provider may be called when suppression cannot be verified')
 })
 
@@ -231,12 +231,12 @@ test('an outreach send without a workspace is refused', async () => {
   const r = sendRig()
   const out = await r.send({ ...message, workspaceId: undefined as unknown as string })
   assert.equal(out.success, false)
-  assert.equal(out.error, 'missing_workspace_context')
+  assert.equal(out.reason, 'MISSING_WORKSPACE_CONTEXT')
   assert.deepEqual(r.calls, [])
 
   const blank = await r.send({ ...message, workspaceId: '  ' })
   assert.equal(blank.success, false)
-  assert.equal(blank.error, 'missing_workspace_context')
+  assert.equal(blank.reason, 'MISSING_WORKSPACE_CONTEXT')
   assert.deepEqual(r.calls, [])
 })
 

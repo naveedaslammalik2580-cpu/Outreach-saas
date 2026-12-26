@@ -167,7 +167,7 @@ async function seedSent(h: Harness, overrides: Record<string, unknown> = {}) {
   await h.prisma.campaign.create({ data: { id: 'camp1', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'owner1', opened: 0 } })
   return h.prisma.emailLog.create({ data: {
     id: 'log1', workspaceId: 'ws1', brandId: 'brand1', leadId: 'lead1', ownerId: 'owner1', campaignId: 'camp1',
-    status: 'SENT', openedAt: null, rfcMessageId: MID, providerMessageId: 'prov-1', ...overrides,
+    status: 'SENT', outcome: 'ACCEPTED', provider: 'resend', openedAt: null, rfcMessageId: MID, providerMessageId: 'prov-1', ...overrides,
   } })
 }
 

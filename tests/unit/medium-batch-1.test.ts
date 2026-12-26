@@ -14,8 +14,8 @@ test('hashAuthToken is deterministic sha256 hex, never the token', () => {
 
 test('#16 non-connected Gmail fails closed, lookup error too', () => {
   const s = read('lib/email/sendEmail.ts')
-  assert.match(s, /gmail_not_connected/)
-  assert.match(s, /gmail_connection_check_failed/)
+  assert.match(s, /GMAIL_DISCONNECTED/)
+  assert.match(s, /GMAIL_TEMPORARY/)
   assert.doesNotMatch(s, /mailboxConnection\.findFirst\([\s\S]{0,200}\.catch\(\(\) => null\)/)
 })
 

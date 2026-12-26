@@ -26,9 +26,15 @@ export interface SendEmailOutput {
   success: boolean
   provider?: Provider
   providerMessageId?: string
+  /** Human-readable failure detail. Never classify on this prose. */
   error?: string
-  /** Human-readable detail for a refusal. */
+  /**
+   * Machine-readable failure code (see `ProviderSendResult.reason` for the
+   * known codes). Callers classify on this, not on `error`.
+   */
   reason?: string
+  /** Provider-supplied minimum wait before retrying, when it gave one. */
+  retryAfterMs?: number
   /**
    * The provider call ended without a definite answer, so the message may have
    * been delivered. An uncertain result requires reconciliation.
@@ -38,7 +44,7 @@ export interface SendEmailOutput {
 
 export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput> {
   if (!isEmailDeliveryEnabled()) {
-    return { success: false, error: EMAIL_DELIVERY_DISABLED_MESSAGE }
+    return { success: false, error: EMAIL_DELIVERY_DISABLED_MESSAGE, reason: 'DELIVERY_DISABLED' }
   }
 
   const { workspaceId, senderAccountId, mailboxOwnerId, ...opts } = input
@@ -47,7 +53,11 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
   const validation = await validateEmail(opts.to)
   if (!validation.valid) {
     console.warn('[sendEmail] invalid recipient:', validation.reason)
-    return { success: false, error: 'invalid_recipient', reason: validation.reason }
+    return {
+      success: false,
+      error: validation.reason ?? 'Invalid recipient address.',
+      reason: 'INVALID_RECIPIENT',
+    }
   }
 
   // ── 2. Suppression check (does not count against usage) ──────────────────
@@ -59,8 +69,8 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
     captureServerMessage('Outreach send without workspaceId refused', { area: 'sendEmail:missingWorkspace' })
     return {
       success: false,
-      error: 'missing_workspace_context',
-      reason: 'Outreach sends require a workspace so suppression can be checked; the message was not sent.',
+      error: 'Outreach sends require a workspace so suppression can be checked; the message was not sent.',
+      reason: 'MISSING_WORKSPACE_CONTEXT',
     }
   }
   const recipientNormalised = opts.to.trim().toLowerCase()
@@ -73,16 +83,18 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
       console.info('[sendEmail] suppressed recipient:', suppressed.reason)
       return {
         success: false,
-        error: 'suppressed',
-        reason: `Address is suppressed (${suppressed.reason})`,
+        error: `Address is suppressed (${suppressed.reason})`,
+        reason: 'SUPPRESSED',
       }
     }
   } catch (err) {
+    // Nothing was sent and the check itself failed, so this is a definite,
+    // retryable transient rather than a permanent refusal.
     captureServerError(err, { area: 'sendEmail:suppressionCheck', workspaceId })
     return {
       success: false,
-      error: 'suppression_check_failed',
-      reason: 'Suppression could not be verified, so the message was not sent.',
+      error: 'Suppression could not be verified, so the message was not sent.',
+      reason: 'GMAIL_TEMPORARY',
     }
   }
 
@@ -94,17 +106,25 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
       select: { id: true, status: true, ownerId: true },
     })
   } catch (err) {
+    // As with the suppression check: pre-dispatch, definite, retryable.
     captureServerError(err, { area: 'sendEmail:mailboxLookup', workspaceId, provider: 'gmail' })
     return {
       success: false,
       provider: 'gmail',
-      error: 'gmail_connection_check_failed',
-      reason: 'Gmail connection could not be verified, so the message was not sent.',
+      error: 'Gmail connection could not be verified, so the message was not sent.',
+      reason: 'GMAIL_TEMPORARY',
     }
   }
-  if (!connection || connection.status !== 'CONNECTED') return disconnected()
+  if (!connection || connection.status !== 'CONNECTED') {
+    return disconnected(connection?.status === 'EXPIRED')
+  }
   if (connection.ownerId !== mailboxOwnerId) {
-    return { success: false, provider: 'gmail', error: 'Only the Gmail owner can use this mailbox.' }
+    return {
+      success: false,
+      provider: 'gmail',
+      error: 'Only the Gmail owner can use this mailbox.',
+      reason: 'PROVIDER_REJECTED',
+    }
   }
   const result = await sendViaGmail({ ...opts, mailboxConnectionId: connection.id })
   if (result.success) {
@@ -114,15 +134,17 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
     success: false,
     provider: 'gmail',
     error: result.error ?? 'Gmail send failed',
+    reason: result.reason ?? (result.ambiguous ? 'PROVIDER_UNCERTAIN' : 'PROVIDER_REJECTED'),
+    ...(result.retryAfterMs !== undefined ? { retryAfterMs: result.retryAfterMs } : {}),
     ...(result.ambiguous ? { ambiguous: true } : {}),
   }
 }
 
-function disconnected(): SendEmailOutput {
+function disconnected(expired = false): SendEmailOutput {
   return {
     success: false,
     provider: 'gmail',
-    error: 'gmail_not_connected',
-    reason: 'Connect or reconnect your Gmail mailbox before sending.',
+    error: 'Connect or reconnect your Gmail mailbox before sending.',
+    reason: expired ? 'GMAIL_AUTH_EXPIRED' : 'GMAIL_DISCONNECTED',
   }
 }

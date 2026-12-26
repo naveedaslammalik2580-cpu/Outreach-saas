@@ -2,9 +2,10 @@ import { MAX_RETRY_ATTEMPTS, RETRY_BACKOFF_MINUTES } from './constants'
 
 export function getNextRetryDate(attemptNumber: number): Date {
   const delayMinutes = RETRY_BACKOFF_MINUTES[attemptNumber] ?? RETRY_BACKOFF_MINUTES[MAX_RETRY_ATTEMPTS]!
-  const date = new Date()
-  date.setMinutes(date.getMinutes() + delayMinutes)
-  return date
+  // ±25% jitter so a batch of failures from one incident does not all come
+  // due in the same tick and stampede the mailbox limit together.
+  const jitteredMs = delayMinutes * 60_000 * (0.75 + Math.random() * 0.5)
+  return new Date(Date.now() + jitteredMs)
 }
 
 export function shouldRetry(attemptNumber: number): boolean {

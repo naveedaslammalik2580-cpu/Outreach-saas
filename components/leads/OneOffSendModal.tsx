@@ -9,7 +9,7 @@
  * assignment and daily-threshold rules as an automated sequence step.
  */
 import { LeadReplyPanel } from './LeadReplyPanel'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import useSWR, { unstable_serialize, useSWRConfig } from 'swr'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
@@ -88,6 +88,12 @@ export function usePreloadSendOptions(leads: ReadonlyArray<Pick<Lead, 'ownerId' 
 const FIELD =
   'w-full rounded-lg bg-bg2 border border-border text-ink px-3 py-2 text-sm outline-none focus:border-accent'
 
+/** One nonce per compose session; see `idempotencyNonce` in the modal. */
+function newIdempotencyNonce(): string {
+  return globalThis.crypto?.randomUUID?.()
+    ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`
+}
+
 export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, showConversation = false }: Props) {
   const { user } = useAuth()
   const [step, setStep] = useState<Step>('compose')
@@ -98,6 +104,16 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
   const [pauseSequence, setPauseSequence] = useState(false)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
+  // Stable for one compose session, so a double-click or a retried submit
+  // replays the same logical send server-side instead of delivering twice.
+  // Regenerated on reopen, and when the message is edited after an error
+  // (an edited message is a new logical send, not a replay of the failed
+  // one — replaying the old nonce would return the old outcome).
+  const [idempotencyNonce, setIdempotencyNonce] = useState(newIdempotencyNonce)
+  const erroredRef = useRef(false)
+  // Synchronous re-entry guard: `sending` state alone cannot stop a second
+  // click in the same tick, before React re-renders the disabled button.
+  const sendingRef = useRef(false)
 
   // Only the lead owner can send through their own Gmail mailbox.
   // Scoped to the lead's brand on purpose: the send is dispatched with
@@ -137,7 +153,18 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
     setBody('')
     setError('')
     setPauseSequence(false)
+    setIdempotencyNonce(newIdempotencyNonce())
+    erroredRef.current = false
   }, [isOpen])
+
+  // Editing subject/body/sender after a failed attempt starts a new logical
+  // send, so the nonce rotates on the first such edit. Edits before any
+  // error keep the session nonce.
+  function noteEditAfterError() {
+    if (!erroredRef.current) return
+    erroredRef.current = false
+    setIdempotencyNonce(newIdempotencyNonce())
+  }
 
   useEffect(() => {
     if (eligible.length > 0 && !eligible.some((s) => s.id === senderAccountId)) {
@@ -151,6 +178,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
     const template = templates.find((t) => t.id === id)
     if (!template) return
     const rendered = renderEmailTemplate(template, lead)
+    noteEditAfterError()
     setSubject(rendered.subject)
     setBody(rendered.body)
   }
@@ -164,27 +192,48 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
   }
 
   async function confirmSend() {
+    if (sendingRef.current) return
+    sendingRef.current = true
     setError('')
     setSending(true)
-    const { data, error: err } = await sendOneOffEmail(lead.id, {
-      senderAccountId,
-      subject,
-      body,
-      pauseSequence,
-    })
-    setSending(false)
+    try {
+      const { data, error: err } = await sendOneOffEmail(lead.id, {
+        senderAccountId,
+        subject,
+        body,
+        pauseSequence,
+        idempotencyNonce,
+      })
 
-    if (err) {
-      // A running sequence needs an explicit decision rather than a silent send.
-      if (/pause that sequence/i.test(err)) setPauseSequence(false)
-      setError(err)
-      setStep('compose')
-      return
+      if (err) {
+        erroredRef.current = true
+        // A running sequence needs an explicit decision rather than a silent send.
+        if (/pause that sequence/i.test(err)) setPauseSequence(false)
+        setError(err)
+        setStep('compose')
+        return
+      }
+      // 202 uncertain: the provider may already have accepted the message.
+      // That is not a success to celebrate and never a reason to resend —
+      // warn, close so the same compose cannot be submitted again, and let
+      // reconciliation settle it.
+      if (data?.outcome === 'UNCERTAIN') {
+        toast('Delivery uncertain — do not resend. The email may already have been delivered.', {
+          icon: '⚠️',
+          duration: 8000,
+        })
+        onSuccess?.()
+        onClose()
+        return
+      }
+      toast.success(`Email sent to ${leadDisplayName(lead)}`)
+      if (data?.sequencePaused) toast('Its automated sequence was paused.', { icon: '⏸' })
+      onSuccess?.()
+      onClose()
+    } finally {
+      sendingRef.current = false
+      setSending(false)
     }
-    toast.success(`Email sent to ${leadDisplayName(lead)}`)
-    if (data?.sequencePaused) toast('Its automated sequence was paused.', { icon: '⏸' })
-    onSuccess?.()
-    onClose()
   }
 
   const sender = eligible.find((s) => s.id === senderAccountId)
@@ -248,7 +297,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
                 id="oneoff-sender"
                 className={FIELD}
                 value={senderAccountId}
-                onChange={(e) => setSenderAccountId(e.target.value)}
+                onChange={(e) => { noteEditAfterError(); setSenderAccountId(e.target.value) }}
               >
                 {eligible.map((s) => (
                   <option key={s.id} value={s.id}>{senderLabel(s)}</option>
@@ -291,7 +340,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
                 id="oneoff-subject"
                 className={FIELD}
                 value={subject}
-                onChange={(e) => setSubject(e.target.value)}
+                onChange={(e) => { noteEditAfterError(); setSubject(e.target.value) }}
               />
             </div>
 
@@ -302,7 +351,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
                 className={FIELD}
                 rows={8}
                 value={body}
-                onChange={(e) => setBody(e.target.value)}
+                onChange={(e) => { noteEditAfterError(); setBody(e.target.value) }}
               />
             </div>
 

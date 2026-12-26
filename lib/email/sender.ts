@@ -38,6 +38,8 @@ export type SendEmailResult = {
   provider?: Provider
   /** Machine-readable refusal, so callers can react rather than guess. */
   reason?: string
+  /** Provider-supplied minimum wait before retrying, when it gave one. */
+  retryAfterMs?: number
   /** True when the provider outcome is unknown and must not be retried. */
   uncertain?: boolean
 }
@@ -75,6 +77,7 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
     provider: result.provider,
     error: result.error,
     reason: result.reason,
+    retryAfterMs: result.retryAfterMs,
     uncertain: result.outcome === 'UNCERTAIN',
   }
 }

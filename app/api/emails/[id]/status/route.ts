@@ -3,12 +3,16 @@ import { requireBrandRecordAccess } from '@/lib/server/brandAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/lib/auth/withAuth'
 import type { AuthContext } from '@/lib/auth/withAuth'
-import { prisma, markEmailOpened, markEmailReplied, markEmailClicked, markEmailBounced, markEmailFailed } from '@/lib/db'
+import { prisma, markEmailOpened, markEmailClicked } from '@/lib/db'
 import { successResponse, errorResponse, notFoundResponse } from '@/lib/api/response'
 import { z } from 'zod'
 
+// Manual status assignment is limited to engagement signals a person can
+// legitimately assert. REPLIED/BOUNCED/FAILED are delivery facts owned by
+// the reply pipeline, provider webhooks and dispatch — letting a caller
+// stamp them by hand falsified history and could resurrect or bury sends.
 const statusSchema = z.object({
-  status: z.enum(['OPENED', 'REPLIED', 'CLICKED', 'BOUNCED', 'FAILED']),
+  status: z.enum(['OPENED', 'CLICKED']),
 })
 
 export async function PATCH(
@@ -34,10 +38,7 @@ export async function PATCH(
 
       switch (parsed.data.status) {
         case 'OPENED': await markEmailOpened(params.id); break
-        case 'REPLIED': await markEmailReplied(params.id); break
         case 'CLICKED': await markEmailClicked(params.id); break
-        case 'BOUNCED': await markEmailBounced(params.id); break
-        case 'FAILED': await markEmailFailed(params.id); break
       }
 
       return successResponse({ ok: true })

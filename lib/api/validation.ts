@@ -178,7 +178,7 @@ export const createSenderAccountSchema = z.object({
    * From header entirely.
    */
   name: optionalText(120),
-  dailyLimit: z.number().int().positive().optional(),
+  dailyLimit: z.number().int().positive().max(1000).optional(),
   /**
    * The signature this sender overrides the brand default with. Null — the
    * default — means it follows the brand. The id is checked against the
@@ -196,7 +196,7 @@ export const updateSenderAccountSchema = z.object({
    * alone; `optionalText` would turn an untouched field into ''.
    */
   name: z.string().max(120).optional().transform((v) => (v === undefined ? undefined : sanitiseString(v).trim())),
-  dailyLimit: z.number().int().positive().optional(),
+  dailyLimit: z.number().int().positive().max(1000).optional(),
   isActive: z.boolean().optional(),
   warmupStatus: z.nativeEnum(WarmupStatus).optional(),
   /** Null clears the override; absent leaves the current selection alone. */

@@ -191,6 +191,9 @@ export interface SendLeadEmailResult {
   emailLogId?: string
   messageId?: string
   provider?: string
+  /** Present on a 202 uncertain outcome: delivery is unknown, do not resend. */
+  outcome?: string
+  message?: string
 }
 
 export function markReplied(id: string): Promise<ApiResponse<Lead>> {
@@ -274,6 +277,11 @@ export function recordExternalReply(
 export interface OneOffSendData extends SendLeadEmailData {
   /** Explicit confirmation to pause a running sequence for this lead. */
   pauseSequence?: boolean
+  /**
+   * Stable per compose session: a double-click or retried submit replays the
+   * same logical send instead of delivering a second copy.
+   */
+  idempotencyNonce?: string
 }
 
 export function sendOneOffEmail(

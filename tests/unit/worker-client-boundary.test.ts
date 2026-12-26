@@ -220,6 +220,8 @@ test('the boundary tests are reading the real source tree', () => {
 const JOB_TRIGGER_ALLOWLIST = new Set([
   path.join('app', 'api', 'jobs', 'run', 'route.ts'),
   path.join('app', 'api', 'cron', 'run', 'route.ts'),
+  // Admin manual retry trigger: goes through the job lock like cron.
+  path.join('app', 'api', 'retries', 'run', 'route.ts'),
 ])
 
 function sourceFilesUnder(dir: string): string[] {

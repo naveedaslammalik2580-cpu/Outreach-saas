@@ -220,8 +220,9 @@ test('a reclaim during dispatch cannot be overwritten by the stale worker finish
 
   // The reclaim lands while dispatch is in flight (modelled at the email
   // log write). The message goes out, but the stale worker's SUCCEEDED
-  // write must not land on the reclaimed item, and it must not mark the
-  // step sent — the new owner reconciles through the idempotency key.
+  // write must not land on the reclaimed item. The step IS recorded sent
+  // (Phase 3): Gmail accepted it, and leaving it PENDING let a later
+  // re-approval send the same step again under a new key.
   const emailLog = h.prisma.emailLog as unknown as Record<string, unknown>
   const originalCreate = h.prisma.emailLog.create.bind(h.prisma.emailLog)
   let flipped = false
@@ -242,7 +243,7 @@ test('a reclaim during dispatch cannot be overwritten by the stale worker finish
   const item = h.prisma.sendWorkItem.rows[0]!
   assert.equal(item['state'], 'CLAIMED', 'stale finish did not overwrite the reclaimed item')
   assert.equal(item['claimedBy'], 'other-worker')
-  assert.equal(step(h, 'rs1')['state'], 'PENDING', 'step is not double-marked by the stale worker')
+  assert.equal(step(h, 'rs1')['state'], 'SENT', 'accepted step is recorded so it cannot be resent')
 
   process.env['BACKGROUND_JOBS_ENABLED'] = 'false'
 })

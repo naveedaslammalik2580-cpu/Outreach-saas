@@ -8,6 +8,13 @@ import { loadOwnedSender } from '@/lib/email/mailbox/gmail'
 import { prisma } from '@/lib/db/client'
 import { sendViaGmail } from '@/lib/email/providers/gmail'
 import { formatFromHeader } from '@/lib/email/fromAddress'
+import {
+  effectiveSenderDailyLimit,
+  releaseDispatchCapacity,
+  reserveDispatchCapacity,
+  workspaceDay,
+  type DispatchQuota,
+} from '@/lib/server/quota'
 
 /** Sends one test email from the connected Gmail to the owner's own address. */
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -30,19 +37,73 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (!connection || connection.ownerId !== sender.ownerId || connection.status !== 'CONNECTED') {
       return errorResponse('Gmail is not connected for this sender', 409)
     }
-    const account = await prisma.senderAccount.findUnique({
-      where: { id: sender.id },
-      select: { name: true },
-    })
-    const result = await sendViaGmail({
-      to: sender.email,
-      from: formatFromHeader(account?.name ?? '', sender.email),
-      subject: 'Gmail mailbox test',
-      html: '<p>Your Gmail mailbox is connected and sending works.</p>',
-      text: 'Your Gmail mailbox is connected and sending works.',
-      mailboxConnectionId: connection.id,
-    })
-    if (!result.success) return errorResponse(result.error ?? 'Gmail test send failed', 502)
+    const [account, workspace] = await Promise.all([
+      prisma.senderAccount.findUnique({
+        where: { id: sender.id },
+        select: { name: true, dailyLimit: true, warmupStatus: true },
+      }),
+      prisma.workspace.findUnique({
+        where: { id: sender.workspaceId },
+        select: { timezone: true },
+      }),
+    ])
+    if (!account) return notFoundResponse('Sender account')
+
+    // A test send is a real send from this mailbox, so it reserves against
+    // the same daily quota as outreach — workspace-local day, warmup cap
+    // included — before the provider is touched. Without this, repeated
+    // test sends walked straight past the daily limit.
+    const quota: DispatchQuota = {
+      sender: {
+        workspaceId: sender.workspaceId,
+        senderAccountId: sender.id,
+        day: workspaceDay(new Date(), workspace?.timezone ?? 'UTC'),
+        limit: effectiveSenderDailyLimit(account),
+      },
+    }
+    let reservation
+    try {
+      reservation = await reserveDispatchCapacity(quota)
+    } catch (error) {
+      // Fail closed: no reservation, no send.
+      console.error('[api:gmail-test] quota reservation failed', error)
+      return errorResponse('Could not reserve sending capacity for the test email', 503)
+    }
+    if (!reservation.ok) {
+      return errorResponse(
+        `Daily sending limit of ${reservation.limit} reached for this mailbox today. ` +
+          'Wait for the daily reset before sending a test email.',
+        429,
+      )
+    }
+
+    let result
+    try {
+      result = await sendViaGmail({
+        to: sender.email,
+        from: formatFromHeader(account.name ?? '', sender.email),
+        subject: 'Gmail mailbox test',
+        html: '<p>Your Gmail mailbox is connected and sending works.</p>',
+        text: 'Your Gmail mailbox is connected and sending works.',
+        mailboxConnectionId: connection.id,
+      })
+    } catch (error) {
+      // A throw mid-send is ambiguous — the message may have been accepted
+      // — so the reservation stays taken, as for an ambiguous result.
+      console.error('[api:gmail-test] send threw; keeping quota reservation', error)
+      return errorResponse('Gmail test send failed', 502)
+    }
+    if (!result.success) {
+      // Definite failure releases the reservation; an ambiguous outcome
+      // keeps it — the message may have been accepted, and refunding it
+      // would let the mailbox overshoot its daily limit.
+      if (!result.ambiguous) {
+        await releaseDispatchCapacity(quota).catch((error) =>
+          console.error('[api:gmail-test] quota release failed', error),
+        )
+      }
+      return errorResponse(result.error ?? 'Gmail test send failed', 502)
+    }
     // A test send is still a send from this mailbox: count it in the daily
     // usage display. It intentionally creates no EmailLog — that table is
     // outreach history keyed to a lead, and a mailbox test has no lead.

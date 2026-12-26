@@ -13,9 +13,9 @@ export const dynamic = 'force-dynamic'
  *
  * These are attempts where the provider call did not complete cleanly and the
  * message may or may not have been accepted. They are listed so somebody can
- * reconcile them against the provider's own records — deliberately with no
- * retry, no "mark failed" and no "release quota" action, because none of those
- * are safe without evidence of what actually happened.
+ * reconcile them against the provider's own records. Resolution is a
+ * separate audited admin action (POST /api/emails/uncertain/[id]) that
+ * requires an evidence note; there is deliberately no blind retry.
  *
  * ADMIN-only and scoped to the caller's own workspace.
  */
@@ -43,6 +43,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
           uncertainAt: true,
           provider: true,
           providerMessageId: true,
+          rfcMessageId: true,
           idempotencyKey: true,
           batchId: true,
           batchStepNumber: true,
@@ -65,6 +66,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       attemptedAt: (row.uncertainAt ?? row.createdAt).toISOString(),
       provider: row.provider,
       providerMessageId: row.providerMessageId,
+      rfcMessageId: row.rfcMessageId,
       idempotencyKey: row.idempotencyKey,
       batchId: row.batchId,
       batchStepNumber: row.batchStepNumber,

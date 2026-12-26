@@ -124,24 +124,82 @@ export async function getRetriesByEmailLog(
   }
 }
 
+/**
+ * Atomically claims a pending retry for execution.
+ *
+ * The conditional update is the claim: exactly one caller can move a row
+ * from untried (`triedAt: null`, `success: false`) to claimed, so two
+ * overlapping engine runs (cron tick + manual run, or two instances) can
+ * never both dispatch the same attempt. Only the claimer proceeds; everyone
+ * else sees `false` and skips the row. A database error also returns
+ * `false` — not sending is the safe failure here.
+ */
+export async function claimRetry(id: string): Promise<boolean> {
+  try {
+    const { count } = await prisma.emailRetry.updateMany({
+      where: { id, triedAt: null, success: false },
+      data: { triedAt: new Date() },
+    })
+    return count === 1
+  } catch (error) {
+    console.error('[retries:claimRetry]', error)
+    return false
+  }
+}
+
+/**
+ * Releases a claimed retry back to pending, rescheduled — for deferrals
+ * that must not consume the attempt (mailbox disconnected, daily limit,
+ * delivery disabled). Conditional on the row still being claimed and not
+ * succeeded, so a row another path already settled is never resurrected.
+ */
+export async function deferClaimedRetry(
+  id: string,
+  scheduledAt: Date,
+  errorMessage: string,
+): Promise<boolean> {
+  try {
+    const { count } = await prisma.emailRetry.updateMany({
+      where: { id, triedAt: { not: null }, success: false },
+      data: { triedAt: null, scheduledAt, error: errorMessage },
+    })
+    return count === 1
+  } catch (error) {
+    console.error('[retries:deferClaimedRetry]', error)
+    return false
+  }
+}
+
+/**
+ * Marks a claimed retry succeeded. Conditional on `triedAt` being set (the
+ * claim), so an unclaimed row can never be flipped to success by a caller
+ * that did not execute it. Returns null when the condition did not hold —
+ * callers that just sent must treat that as "sent but unrecorded" and rely
+ * on the scheduler's accepted-retry-log check, never on resending.
+ */
 export async function markRetrySuccess(id: string): Promise<EmailRetry | null> {
   try {
-    return await prisma.emailRetry.update({
-      where: { id },
-      data: { success: true, triedAt: new Date() },
+    const { count } = await prisma.emailRetry.updateMany({
+      where: { id, triedAt: { not: null }, success: false },
+      data: { success: true },
     })
+    if (count !== 1) return null
+    return await prisma.emailRetry.findUnique({ where: { id } })
   } catch (error) {
     console.error('[retries:markRetrySuccess]', error)
     return null
   }
 }
 
+/** Marks a claimed retry failed; conditional on the claim, as above. */
 export async function markRetryFailed(id: string, errorMessage: string): Promise<EmailRetry | null> {
   try {
-    return await prisma.emailRetry.update({
-      where: { id },
-      data: { triedAt: new Date(), error: errorMessage },
+    const { count } = await prisma.emailRetry.updateMany({
+      where: { id, triedAt: { not: null }, success: false },
+      data: { error: errorMessage },
     })
+    if (count !== 1) return null
+    return await prisma.emailRetry.findUnique({ where: { id } })
   } catch (error) {
     console.error('[retries:markRetryFailed]', error)
     return null

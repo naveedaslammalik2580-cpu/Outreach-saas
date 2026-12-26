@@ -80,6 +80,46 @@ export function buildGmailMime(opts: ProviderSendOptions): string {
   ].join('\r\n')
 }
 
+/**
+ * Parses a `Retry-After` header (delta-seconds or HTTP-date) into a wait in
+ * milliseconds. Returns undefined when the header is absent or unparseable,
+ * so callers fall back to their own backoff rather than retrying at once.
+ */
+function parseRetryAfterMs(header: string | null): number | undefined {
+  if (!header) return undefined
+  const trimmed = header.trim()
+  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000
+  const at = Date.parse(trimmed)
+  if (Number.isNaN(at)) return undefined
+  return Math.max(0, at - Date.now())
+}
+
+/**
+ * Classifies a definite Gmail HTTP rejection into a structured reason code.
+ *
+ * Classification reads Gmail's own error `reason` fields (for example
+ * `rateLimitExceeded`), never the human-readable message prose. Ambiguous
+ * statuses (5xx/408) are handled by the caller before this is reached.
+ */
+function classifyGmailHttpError(
+  status: number,
+  errorReasons: string[],
+  retryAfterMs: number | undefined,
+): { reason: string; retryAfterMs?: number } {
+  if (errorReasons.includes('dailyLimitExceeded')) {
+    return { reason: 'GMAIL_DAILY_LIMIT', retryAfterMs }
+  }
+  if (
+    status === 429 ||
+    errorReasons.includes('rateLimitExceeded') ||
+    errorReasons.includes('userRateLimitExceeded')
+  ) {
+    return { reason: 'GMAIL_RATE_LIMITED', retryAfterMs }
+  }
+  if (status === 401) return { reason: 'GMAIL_AUTH_EXPIRED' }
+  return { reason: 'PROVIDER_REJECTED' }
+}
+
 async function markExpired(connectionId: string, encryptedRefreshToken: string, error: string): Promise<void> {
   try {
     await prisma.mailboxConnection.updateMany({
@@ -94,14 +134,20 @@ async function markExpired(connectionId: string, encryptedRefreshToken: string, 
 export async function refreshGmailAccessToken(
   connectionId: string,
   encryptedRefreshToken: string,
-): Promise<{ accessToken: string } | { error: string }> {
+): Promise<
+  | { accessToken: string }
+  | { error: string; reason: string; retryAfterMs?: number }
+> {
   const config = gmailConfig()
-  if (!config) return { error: 'Gmail connect is not configured' }
+  if (!config) return { error: 'Gmail connect is not configured', reason: 'PROVIDER_REJECTED' }
   let refreshToken: string
   try {
     refreshToken = decrypt(encryptedRefreshToken)
   } catch {
-    return { error: 'Could not decrypt the Gmail credential. Check the server encryption key.' }
+    return {
+      error: 'Could not decrypt the Gmail credential. Check the server encryption key.',
+      reason: 'PROVIDER_REJECTED',
+    }
   }
   let response: Response
   try {
@@ -118,10 +164,15 @@ export async function refreshGmailAccessToken(
     })
   } catch (err) {
     // The send call was never made, so this is a definite failure — the
-    // message definitely did not go out, whatever the network did.
+    // message definitely did not go out, whatever the network did. It is a
+    // pre-dispatch transient: the grant is not marked expired, because a
+    // network failure says nothing about whether the grant is still valid.
     const message = err instanceof Error ? err.message : 'Gmail token refresh failed'
     captureServerError(err, { area: 'gmail:refreshAccessToken', provider: 'gmail' })
-    return { error: `Gmail connection could not be refreshed. (${message})` }
+    return {
+      error: `Gmail connection could not be refreshed. (${message})`,
+      reason: 'GMAIL_TEMPORARY',
+    }
   }
   const data = (await response.json().catch(() => ({}))) as {
     access_token?: string
@@ -133,42 +184,118 @@ export async function refreshGmailAccessToken(
     // Client configuration and access-token errors do not invalidate a grant.
     if (data.error === 'invalid_grant') {
       await markExpired(connectionId, encryptedRefreshToken, message)
-      return { error: `Gmail connection expired — reconnect Gmail. (${message})` }
+      return {
+        error: `Gmail connection expired — reconnect Gmail. (${message})`,
+        reason: 'GMAIL_AUTH_EXPIRED',
+      }
     }
-    // Transient (5xx etc.): the grant may be fine and nothing was sent.
-    return { error: `Gmail connection could not be refreshed. (${message})` }
+    if (response.status === 429) {
+      return {
+        error: `Gmail connection could not be refreshed. (${message})`,
+        reason: 'GMAIL_RATE_LIMITED',
+        retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after')),
+      }
+    }
+    // Transient (5xx/408 etc.): the grant may be fine and nothing was sent,
+    // so it must not be marked expired.
+    if (isAmbiguousProviderStatus(response.status)) {
+      return {
+        error: `Gmail connection could not be refreshed. (${message})`,
+        reason: 'GMAIL_TEMPORARY',
+      }
+    }
+    // Any other definite refusal (for example invalid_client) is a
+    // configuration problem a retry cannot fix, and does not expire the grant.
+    return {
+      error: `Gmail connection could not be refreshed. (${message})`,
+      reason: 'PROVIDER_REJECTED',
+    }
   }
   return { accessToken: data.access_token }
 }
 
 export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSendResult> {
   if (!isEmailDeliveryEnabled()) {
-    return { success: false, error: EMAIL_DELIVERY_DISABLED_MESSAGE }
+    return { success: false, error: EMAIL_DELIVERY_DISABLED_MESSAGE, reason: 'DELIVERY_DISABLED' }
   }
   if (!opts.mailboxConnectionId) {
-    return { success: false, error: 'No Gmail mailbox is connected for this sender' }
+    return {
+      success: false,
+      error: 'No Gmail mailbox is connected for this sender',
+      reason: 'GMAIL_DISCONNECTED',
+    }
   }
+  // Pre-dispatch lookups: a database failure here means nothing was sent, so
+  // it is a definite, retryable transient — never ambiguous, and never a
+  // reason to mark the grant expired.
+  let connection: {
+    id: string
+    email: string
+    status: string
+    encryptedRefreshToken: string
+    workspaceId: string
+  } | null
   try {
-    const connection = await prisma.mailboxConnection.findUnique({
+    connection = await prisma.mailboxConnection.findUnique({
       where: { id: opts.mailboxConnectionId },
       select: { id: true, email: true, status: true, encryptedRefreshToken: true, workspaceId: true },
     })
-    if (!connection || connection.status !== 'CONNECTED') {
-      return { success: false, error: 'Gmail connection expired — reconnect Gmail.' }
+  } catch (err) {
+    captureServerError(err, { area: 'gmail:mailboxLookup', provider: 'gmail' })
+    return {
+      success: false,
+      error: 'Gmail connection could not be verified, so the message was not sent.',
+      reason: 'GMAIL_TEMPORARY',
     }
-    if (!emailMatchesSender(connection.email, parseFromHeader(opts.from).email)) {
-      return { success: false, error: 'Gmail address does not match the sender.' }
+  }
+  if (!connection || connection.status !== 'CONNECTED') {
+    return {
+      success: false,
+      error: 'Gmail connection expired — reconnect Gmail.',
+      reason: connection?.status === 'EXPIRED' ? 'GMAIL_AUTH_EXPIRED' : 'GMAIL_DISCONNECTED',
     }
-    const refreshed = await refreshGmailAccessToken(connection.id, connection.encryptedRefreshToken)
-    if ('error' in refreshed) return { success: false, error: refreshed.error }
+  }
+  if (!emailMatchesSender(connection.email, parseFromHeader(opts.from).email)) {
+    return {
+      success: false,
+      error: 'Gmail address does not match the sender.',
+      reason: 'PROVIDER_REJECTED',
+    }
+  }
+  const refreshed = await refreshGmailAccessToken(connection.id, connection.encryptedRefreshToken)
+  if ('error' in refreshed) {
+    return {
+      success: false,
+      error: refreshed.error,
+      reason: refreshed.reason,
+      ...(refreshed.retryAfterMs !== undefined ? { retryAfterMs: refreshed.retryAfterMs } : {}),
+    }
+  }
 
-    // Refresh may take seconds. Check that the same grant is still active.
-    const active = await prisma.mailboxConnection.findFirst({
+  // Refresh may take seconds. Check that the same grant is still active.
+  let active: { id: string } | null
+  try {
+    active = await prisma.mailboxConnection.findFirst({
       where: { id: connection.id, status: 'CONNECTED', encryptedRefreshToken: connection.encryptedRefreshToken },
       select: { id: true },
     })
-    if (!active) return { success: false, error: 'Gmail connection changed during refresh.' }
+  } catch (err) {
+    captureServerError(err, { area: 'gmail:mailboxRecheck', provider: 'gmail' })
+    return {
+      success: false,
+      error: 'Gmail connection could not be verified, so the message was not sent.',
+      reason: 'GMAIL_TEMPORARY',
+    }
+  }
+  if (!active) {
+    return {
+      success: false,
+      error: 'Gmail connection changed during refresh.',
+      reason: 'GMAIL_DISCONNECTED',
+    }
+  }
 
+  try {
     const response = await fetch(
       'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',
       {
@@ -185,17 +312,35 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
     )
     const data = (await response.json().catch(() => null)) as {
       id?: string
-      error?: { message?: string; status?: string }
+      error?: {
+        message?: string
+        status?: string
+        errors?: Array<{ reason?: string }>
+      }
     } | null
     if (!response.ok) {
       const message = data?.error?.message ?? `Gmail error ${response.status}`
       captureServerMessage(message, { area: 'gmail:send', workspaceId: connection.workspaceId, provider: 'gmail', status: response.status })
       // 5xx/408 do not prove Gmail rejected the message. Uncertain; and
       // Gmail sends never fail over to another provider regardless.
+      if (isAmbiguousProviderStatus(response.status)) {
+        return { success: false, error: message, reason: 'PROVIDER_UNCERTAIN', ambiguous: true }
+      }
+      const errorReasons = (data?.error?.errors ?? [])
+        .map((entry) => entry.reason)
+        .filter((reason): reason is string => typeof reason === 'string')
+      const classified = classifyGmailHttpError(
+        response.status,
+        errorReasons,
+        parseRetryAfterMs(response.headers.get('retry-after')),
+      )
       return {
         success: false,
         error: message,
-        ...(isAmbiguousProviderStatus(response.status) ? { ambiguous: true } : {}),
+        reason: classified.reason,
+        ...(classified.retryAfterMs !== undefined
+          ? { retryAfterMs: classified.retryAfterMs }
+          : {}),
       }
     }
     if (!data?.id) {
@@ -205,6 +350,7 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
       return {
         success: false,
         error: 'Gmail returned a success response that could not be verified',
+        reason: 'PROVIDER_UNCERTAIN',
         ambiguous: true,
       }
     }
@@ -212,6 +358,12 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Gmail send failed'
     captureServerError(err, { area: 'gmail:send', provider: 'gmail' })
-    return { success: false, error: message, ambiguous: isAmbiguousProviderError(err) }
+    const ambiguous = isAmbiguousProviderError(err)
+    return {
+      success: false,
+      error: message,
+      reason: ambiguous ? 'PROVIDER_UNCERTAIN' : 'PROVIDER_REJECTED',
+      ambiguous,
+    }
   }
 }

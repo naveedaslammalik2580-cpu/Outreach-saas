@@ -20,16 +20,16 @@ export async function suppressAddress(
 ): Promise<SuppressResult> {
   const normalised = normalizeLeadEmail(email)
 
-  // Upsert suppression — @@unique([workspaceId, email]) makes this idempotent
-  const existing = await prisma.emailSuppression.findUnique({
-    where: { workspaceId_email: { workspaceId, email: normalised } },
+  // Atomic insert-or-ignore against @@unique([workspaceId, email]): two
+  // concurrent duplicate events (provider redelivery racing itself) both
+  // land here, and the loser must not throw a unique violation — the
+  // suppression exists either way. `count` also reports exactly which
+  // caller created it, which a find-then-create race could not.
+  const created = await prisma.emailSuppression.createMany({
+    data: [{ email: normalised, reason, workspaceId }],
+    skipDuplicates: true,
   })
-
-  if (!existing) {
-    await prisma.emailSuppression.create({
-      data: { email: normalised, reason, workspaceId },
-    })
-  }
+  const alreadyExisted = created.count === 0
 
   // Flag every lead with this address in the workspace. The same address can be
   // a lead of several owners or brands (the unique key is per owner and brand),
@@ -42,7 +42,7 @@ export async function suppressAddress(
     data: { emailStatus: leadStatus },
   })
 
-  return { suppressed: true, leadUpdated: flagged.count > 0, alreadyExisted: Boolean(existing) }
+  return { suppressed: true, leadUpdated: flagged.count > 0, alreadyExisted }
 }
 
 /**

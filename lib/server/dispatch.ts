@@ -9,13 +9,14 @@
  * Ordering matters and is deliberate:
  *
  *   1. eligibility + suppression   (cheap refusals, no side effects)
- *   2. reserve capacity            (atomic counters, before any provider call)
- *   3. claim the send              (EmailLog row, unique idempotency key)
- *   4. call the provider           (no transaction held open)
- *   5. finalise the claim          (ACCEPTED / FAILED / UNCERTAIN) and settle
+ *   2. render subject/body         (a render failure must not leak capacity)
+ *   3. reserve capacity            (atomic counters, before any provider call)
+ *   4. claim the send              (EmailLog row, unique idempotency key)
+ *   5. call the provider           (no transaction held open)
+ *   6. finalise the claim          (ACCEPTED / FAILED / UNCERTAIN) and settle
  *                                   the capacity reservation
  *
- * The claim in step 3 is what makes the idempotency key mean something under
+ * The claim in step 4 is what makes the idempotency key mean something under
  * concurrency. The row is created *before* the provider is touched, in the
  * claimed state (`status: SCHEDULED`, `outcome: UNCERTAIN`), so of two
  * concurrent calls with the same key exactly one creates it and sends; the
@@ -103,6 +104,9 @@ export interface DispatchResult {
   provider?: Provider
   /** Machine-readable refusal, for callers that must react (e.g. pause a batch). */
   reason?: string
+  /** Provider-supplied minimum wait before retrying, when it gave one. */
+  retryAfterMs?: number
+  /** Human-readable detail. Classify on `reason`, never on this prose. */
   error?: string
 }
 
@@ -279,30 +283,10 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     signature = null
   }
 
-  // ── 2. reserve capacity before the provider is touched ──────────────────
-  // Manual sends and batch steps share the mailbox limit and warmup ramp.
-  const day = workspaceDay(new Date(), workspace.timezone)
-  const quota: DispatchQuota = {
-    sender: {
-      workspaceId: input.workspaceId,
-      senderAccountId: sender.id,
-      day,
-      limit: effectiveSenderDailyLimit(sender),
-    },
-  }
-  const reservation = await reserveDispatchCapacity(quota)
-  if (!reservation.ok) {
-    return {
-      ok: false,
-      outcome: SendOutcome.FAILED,
-      reason: 'SENDER_THRESHOLD_REACHED',
-      error:
-        `“${sender.name}” has reached its daily limit of ${reservation.limit} sends today. ` +
-        'Choose another sender assigned to this user, or wait for the daily reset.',
-    }
-  }
-
-  // ── 3. render, claim, and hand to the provider, no transaction open ────────
+  // ── 2. render before reserving, so a render throw leaks no capacity ─────
+  // Everything that can throw while building the message happens here,
+  // before any capacity is taken: a template or signature rendering failure
+  // then costs nothing and needs no compensating release.
   const variables = {
     ...buildLeadVariables(lead),
     // `{{senderName}}` falls back to the address, so a template that signs off
@@ -348,7 +332,30 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     openPixelHtml(appUrl, rfcMessageId) +
     rewriteLinksForClickTracking(signatureHtml, appUrl, rfcMessageId)
 
-  // ── 3. claim the send atomically, before the provider is touched ────────
+  // ── 3. reserve capacity before the provider is touched ──────────────────
+  // Manual sends and batch steps share the mailbox limit and warmup ramp.
+  const day = workspaceDay(new Date(), workspace.timezone)
+  const quota: DispatchQuota = {
+    sender: {
+      workspaceId: input.workspaceId,
+      senderAccountId: sender.id,
+      day,
+      limit: effectiveSenderDailyLimit(sender),
+    },
+  }
+  const reservation = await reserveDispatchCapacity(quota)
+  if (!reservation.ok) {
+    return {
+      ok: false,
+      outcome: SendOutcome.FAILED,
+      reason: 'SENDER_THRESHOLD_REACHED',
+      error:
+        `“${sender.name}” has reached its daily limit of ${reservation.limit} sends today. ` +
+        'Choose another sender assigned to this user, or wait for the daily reset.',
+    }
+  }
+
+  // ── 4. claim the send atomically, before the provider is touched ────────
   // Creating the EmailLog row is the claim: `idempotencyKey` is unique, so
   // exactly one concurrent caller creates it. The loser releases the capacity
   // it reserved and returns the winner's row as UNCERTAIN (it may still be
@@ -422,6 +429,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     providerResult = {
       success: false,
       error: error instanceof Error ? error.message : 'Provider call failed',
+      reason: ambiguous ? 'PROVIDER_UNCERTAIN' : 'PROVIDER_REJECTED',
     } as Awaited<ReturnType<typeof dispatchToProvider>>
   }
 
@@ -430,34 +438,58 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   // the message may have gone out, and it must not be treated as failed.
   if (!ambiguous && providerResult.ambiguous) ambiguous = true
 
-  // ── 5. finalise the claim and settle the reservation ────────────────────
+  // ── 6. finalise the claim and settle the reservation ────────────────────
+  // From here on, nothing may throw back to the caller in a way that invites
+  // a blind retry: once the provider has answered, a throw would leave the
+  // caller unable to tell whether the message went out, and retrying is
+  // exactly how duplicates happen. A finalise/settlement failure after
+  // provider success or an ambiguous outcome therefore returns UNCERTAIN
+  // (the claim row is still SCHEDULED + UNCERTAIN, so a replay of this key
+  // returns UNCERTAIN too and reconciliation decides). After a definite
+  // rejection the provider has proved non-acceptance, so a finalise failure
+  // still returns FAILED with the structured reason: a later new attempt is
+  // the first delivery, not a duplicate.
+  const finalFields = (
+    status: LogFields['status'],
+    outcome: SendOutcome,
+    providerMessageId: string | null,
+  ): LogFields => ({
+    to: lead.email,
+    subject: renderedSubject,
+    body: renderedBody,
+    status,
+    outcome,
+    senderAccountId: sender.id,
+    from: fromHeader,
+    // Kept in every outcome: the headers carried this token, and if any copy
+    // of the message was delivered anyway (provider said no but sent, a
+    // forwarded original) its List-Unsubscribe link must still resolve.
+    unsubscribeToken,
+    providerMessageId,
+    // Recorded even on a failed or uncertain attempt: the message may still
+    // have gone out, and if a reply arrives we must be able to recognise it.
+    rfcMessageId,
+    replyToken,
+    // Which provider to check when reconciling, when it is known.
+    provider: providerResult.provider ?? null,
+    resolvedSignatureId,
+    resolvedSignatureVersion,
+  })
+
   if (ambiguous) {
-    const log = await finalizeLog(claim.id, {
-      to: lead.email,
-      subject: renderedSubject,
-      body: renderedBody,
-      status: 'FAILED',
-      outcome: SendOutcome.UNCERTAIN,
-      senderAccountId: sender.id,
-      from: fromHeader,
-      // Kept, unlike a definite failure: the message may have delivered, and
-      // its List-Unsubscribe link must still resolve.
-      unsubscribeToken,
-      providerMessageId: null,
-      // Recorded even though the outcome is uncertain: if the message did go
-      // out, a reply to it must still be recognisable.
-      rfcMessageId,
-      replyToken,
-      // Which provider to check when reconciling, when it is known.
-      provider: providerResult.provider ?? null,
-      resolvedSignatureId,
-      resolvedSignatureVersion,
-    })
+    try {
+      await finalizeLog(claim.id, finalFields('FAILED', SendOutcome.UNCERTAIN, null))
+    } catch (error) {
+      // The claim row stays SCHEDULED + UNCERTAIN, which a replay already
+      // treats as uncertain. Never throw: the message may have gone out.
+      captureServerError(error, { area: 'dispatch:finalizeUncertain', workspaceId: input.workspaceId })
+    }
     // Reservation deliberately kept: the message may have gone out.
     return {
       ok: false,
       outcome: SendOutcome.UNCERTAIN,
-      emailLogId: log.id,
+      emailLogId: claim.id,
+      provider: providerResult.provider,
       reason: 'PROVIDER_UNCERTAIN',
       error:
         'The provider did not confirm this message. It is recorded as uncertain and will be ' +
@@ -466,91 +498,96 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   }
 
   if (!providerResult.success) {
-    const log = await finalizeLog(claim.id, {
-      to: lead.email,
-      subject: renderedSubject,
-      body: renderedBody,
-      status: 'FAILED',
-      outcome: SendOutcome.FAILED,
-      senderAccountId: sender.id,
-      from: fromHeader,
-      // Kept even on a definite failure: the headers carried this token, and
-      // if any copy of the message was delivered anyway (provider said no
-      // but sent, a forwarded original) its
-      // List-Unsubscribe link must still resolve to this log.
-      unsubscribeToken,
-      providerMessageId: null,
-      // Recorded even on a failed or uncertain attempt: the message may still
-      // have gone out, and if a reply arrives we must be able to recognise it.
-      rfcMessageId,
-      replyToken,
-      provider: providerResult.provider ?? null,
-      resolvedSignatureId,
-      resolvedSignatureVersion,
+    try {
+      await finalizeLog(claim.id, finalFields('FAILED', SendOutcome.FAILED, null))
+    } catch (error) {
+      // The provider definitively rejected the message, so this is still a
+      // definite failure even though the claim row could not be finalised
+      // out of SCHEDULED + UNCERTAIN. A later attempt under a new key is the
+      // first delivery. (A replay of *this* key returns UNCERTAIN from the
+      // unfinalised claim, which is safe: it never resends.)
+      captureServerError(error, { area: 'dispatch:finalizeFailed', workspaceId: input.workspaceId })
+    }
+    // A quota release failure must not throw or mask the provider's answer.
+    await releaseDispatchCapacity(quota).catch((error) => {
+      captureServerError(error, { area: 'dispatch:releaseCapacity', workspaceId: input.workspaceId })
     })
-    await releaseDispatchCapacity(quota)
     // A rejected send is rare and actionable, so it is always reported —
     // whatever path produced it. Keyed on the EmailLog so a retry of the same
     // attempt cannot notify twice.
     await announceSendOutcome(input, {
       failed: true,
-      emailLogId: log.id,
+      emailLogId: claim.id,
       leadName: leadDisplayName(lead),
       error: providerResult.error ?? 'Send failed',
     })
     return {
       ok: false,
       outcome: SendOutcome.FAILED,
-      emailLogId: log.id,
-      reason: 'PROVIDER_REJECTED',
-      error: providerResult.reason ?? providerResult.error ?? 'Send failed',
+      emailLogId: claim.id,
+      provider: providerResult.provider,
+      reason: providerResult.reason ?? 'PROVIDER_REJECTED',
+      retryAfterMs: providerResult.retryAfterMs,
+      error: providerResult.error ?? 'Send failed',
     }
   }
 
-  const log = await finalizeLog(claim.id, {
-    to: lead.email,
-    subject: renderedSubject,
-    body: renderedBody,
-    status: 'SENT',
-    outcome: SendOutcome.ACCEPTED,
-    senderAccountId: sender.id,
-    from: fromHeader,
-    unsubscribeToken,
-    providerMessageId: normalizeProviderMessageId(providerResult.providerMessageId),
-    rfcMessageId,
-    replyToken,
-    provider: providerResult.provider ?? null,
-    resolvedSignatureId,
-    resolvedSignatureVersion,
-  })
+  try {
+    const log = await finalizeLog(
+      claim.id,
+      finalFields(
+        'SENT',
+        SendOutcome.ACCEPTED,
+        normalizeProviderMessageId(providerResult.providerMessageId),
+      ),
+    )
 
-  await commitDispatchCapacity(quota)
+    await commitDispatchCapacity(quota)
 
-  // dailySent is the sender panel's display counter; the enforced limit is
-  // the SenderAccountDayUsage reservation above.
-  await prisma.senderAccount
-    .update({ where: { id: sender.id }, data: { dailySent: { increment: 1 } } })
-    .catch(() => undefined)
+    // dailySent is the sender panel's display counter; the enforced limit is
+    // the SenderAccountDayUsage reservation above.
+    await prisma.senderAccount
+      .update({ where: { id: sender.id }, data: { dailySent: { increment: 1 } } })
+      .catch(() => undefined)
 
-  await prisma.lead
-    .update({
-      where: { id: lead.id },
-      data: { lastContact: new Date(), stage: lead.stage === 'NEW' ? 'CONTACTED' : lead.stage },
+    await prisma.lead
+      .update({
+        where: { id: lead.id },
+        data: { lastContact: new Date(), stage: lead.stage === 'NEW' ? 'CONTACTED' : lead.stage },
+      })
+      .catch(() => undefined)
+
+    await announceSendOutcome(input, {
+      failed: false,
+      emailLogId: log.id,
+      leadName: leadDisplayName(lead),
     })
-    .catch(() => undefined)
 
-  await announceSendOutcome(input, {
-    failed: false,
-    emailLogId: log.id,
-    leadName: leadDisplayName(lead),
-  })
-
-  return {
-    ok: true,
-    outcome: SendOutcome.ACCEPTED,
-    emailLogId: log.id,
-    providerMessageId: providerResult.providerMessageId,
-    provider: providerResult.provider,
+    return {
+      ok: true,
+      outcome: SendOutcome.ACCEPTED,
+      emailLogId: log.id,
+      providerMessageId: providerResult.providerMessageId,
+      provider: providerResult.provider,
+    }
+  } catch (error) {
+    // The provider accepted the message but finalising/settling it failed.
+    // Throwing here would invite a retry and a duplicate, so this is
+    // UNCERTAIN: the claim row stays SCHEDULED + UNCERTAIN (when finalisation
+    // itself failed) and a replay of this key returns UNCERTAIN rather than
+    // resending. The reservation is kept — the message did go out.
+    captureServerError(error, { area: 'dispatch:finalizeAccepted', workspaceId: input.workspaceId })
+    return {
+      ok: false,
+      outcome: SendOutcome.UNCERTAIN,
+      emailLogId: claim.id,
+      providerMessageId: providerResult.providerMessageId,
+      provider: providerResult.provider,
+      reason: 'PROVIDER_UNCERTAIN',
+      error:
+        'The provider accepted this message, but recording the result failed. It is treated ' +
+        'as uncertain and will be reconciled before any resend.',
+    }
   }
 }
 
@@ -753,6 +790,21 @@ function existingResult(existing: {
             'It is recorded as uncertain and will be reconciled before any resend.'
           : 'The provider did not confirm this message. It is recorded as uncertain and will be ' +
             'reconciled before any resend.',
+    }
+  }
+  if (existing.outcome === SendOutcome.FAILED) {
+    // The original failure reason was not stored on the log, so it cannot be
+    // replayed. PREVIOUS_ATTEMPT_FAILED says exactly that: the provider
+    // definitively rejected the previous attempt (so a new attempt under a
+    // new key cannot duplicate it), but why it failed is unknown here.
+    return {
+      ok: false,
+      outcome: SendOutcome.FAILED,
+      emailLogId: existing.id,
+      reason: 'PREVIOUS_ATTEMPT_FAILED',
+      error:
+        'A previous attempt to send this message failed, and the original failure reason ' +
+        'was not stored. This replay did not send the message again.',
     }
   }
   return {

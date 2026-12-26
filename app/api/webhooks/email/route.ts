@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { suppressAddress, resolveWorkspacesForEmail } from '@/lib/email/suppression'
+import { suppressAddress } from '@/lib/email/suppression'
+import { normalizeLeadEmail } from '@/lib/server/leadEmail'
+import { stopSequencesForLead } from '@/lib/server/batches'
 import { verifyResendWebhook } from '@/lib/email/inbound/verifyResend'
 import { markEmailOpenedByProviderMessageId } from '@/lib/db/emails'
 import { prisma } from '@/lib/db/client'
@@ -83,8 +85,13 @@ async function handleOpenEvent(provider: string | null, payload: unknown): Promi
   const data = p.data && typeof p.data === 'object' ? (p.data as Record<string, unknown>) : {}
   const providerMessageId = typeof data.email_id === 'string' ? data.email_id : null
 
-  if (providerMessageId) {
+  if (providerMessageId && provider === 'resend') {
+    // Resend-scoped inside markEmailOpenedByProviderMessageId as well: a
+    // provider message id must never match a Gmail log carrying the same
+    // string.
     await markEmailOpenedByProviderMessageId(providerMessageId)
+  } else if (providerMessageId) {
+    console.warn('[webhook/email] open event from unexpected provider ignored', provider)
   } else {
     console.warn('[webhook/email] open event with no provider message id', provider)
   }
@@ -111,7 +118,14 @@ async function findLogByProviderMessageId(
   if (!providerMessageId) return null
   const bare = providerMessageId.replace(/^<|>$/g, '')
   const rows = await prisma.emailLog.findMany({
-    where: { providerMessageId: { in: [providerMessageId, bare, `<${bare}>`] } },
+    // Provider-scoped: this webhook is Resend's, and a message id is only
+    // meaningful with its provider. Without the filter, a Gmail log whose
+    // providerMessageId collides with a Resend id would absorb Resend
+    // delivery/bounce state it never had.
+    where: {
+      provider: 'resend',
+      providerMessageId: { in: [providerMessageId, bare, `<${bare}>`] },
+    },
     select: { id: true, leadId: true, workspaceId: true, bouncedAt: true },
     take: 2,
   })
@@ -272,18 +286,39 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ ok: true, soft: true, suppressed })
     }
 
-    // Hard bounce / complaint: suppress in every workspace holding the
-    // address (the same email can belong to multiple workspaces).
-    const workspaceIds = await resolveWorkspacesForEmail(email)
-    if (workspaceIds.length === 0) {
-      console.warn(`[webhook/email] ${provider} ${rawEventType}: no workspace for this address — cannot suppress`)
+    // Hard bounce / complaint: suppress ONLY in the matched log's
+    // workspace. The event proves this workspace's send bounced; the same
+    // address being a lead in other workspaces is not evidence about
+    // those relationships, and suppressing there let one workspace's
+    // bounce silently block another's outreach. With no matched log (or
+    // no workspace on it) there is nothing trustworthy to suppress
+    // against — retain the event on the log above and log only.
+    if (!log?.workspaceId) {
+      console.warn(
+        `[webhook/email] ${provider} ${rawEventType}: no matched log workspace — not suppressing anywhere`,
+        { matched: Boolean(log) },
+      )
       return NextResponse.json({ ok: true, noWorkspace: true })
     }
-    for (const workspaceId of workspaceIds) {
-      const result = await suppressAddress(email, reason, workspaceId)
-      console.info(
-        `[webhook/email] ${provider} ${rawEventType} → address suppressed`,
-        { workspaceId, leadUpdated: result.leadUpdated, alreadyExisted: result.alreadyExisted },
+    const workspaceId = log.workspaceId
+    const result = await suppressAddress(email, reason, workspaceId)
+    console.info(
+      `[webhook/email] ${provider} ${rawEventType} → address suppressed`,
+      { workspaceId, leadUpdated: result.leadUpdated, alreadyExisted: result.alreadyExisted },
+    )
+
+    // Suppression blocks future dispatch, but sequences already scheduled
+    // for matching leads in this workspace must stop now, not fail one
+    // step at a time against the suppression.
+    const leads = await prisma.lead.findMany({
+      where: { workspaceId, normalizedEmail: normalizeLeadEmail(email) },
+      select: { id: true },
+    })
+    for (const lead of leads) {
+      await stopSequencesForLead(
+        lead.id,
+        workspaceId,
+        reason === 'complaint' ? 'LEAD_COMPLAINED' : 'LEAD_BOUNCED',
       )
     }
   } catch (err) {

@@ -66,6 +66,9 @@ export function SenderAccountsPanel() {
   // created we go straight into the Gmail consent flow.
   const [connectAfterCreate, setConnectAfterCreate] = useState(false)
   const [menuId, setMenuId] = useState<string | null>(null)
+  // Per-account in-flight test sends: a double-click must not send two test
+  // emails (each now also reserves daily quota server-side).
+  const [testingIds, setTestingIds] = useState<ReadonlySet<string>>(new Set())
 
   // Keyed by the selected brand and gated on brand readiness: without the
   // brand in the key, an empty list fetched before the brand context settled
@@ -173,9 +176,20 @@ export function SenderAccountsPanel() {
   }
 
   const handleGmailTest = async (id: string) => {
-    const { data: result, error: err } = await testGmail(id)
-    if (err) { toast.error(err); return }
-    toast.success(result?.message ?? 'Test email sent')
+    if (testingIds.has(id)) return
+    setTestingIds((prev) => new Set(prev).add(id))
+    try {
+      const { data: result, error: err } = await testGmail(id)
+      if (err) { toast.error(err); return }
+      toast.success(result?.message ?? 'Test email sent')
+      void mutate()
+    } finally {
+      setTestingIds((prev) => {
+        const next = new Set(prev)
+        next.delete(id)
+        return next
+      })
+    }
   }
 
   const handleConfirmDelete = async () => {
@@ -236,7 +250,7 @@ export function SenderAccountsPanel() {
                 {canManage && (
                   <div className="ml-auto flex items-center gap-2">
                     {a.ownerId === user?.id && (connected ? (
-                      <Button variant="secondary" size="sm" onClick={() => void handleGmailTest(a.id)}>Send test</Button>
+                      <Button variant="secondary" size="sm" loading={testingIds.has(a.id)} disabled={testingIds.has(a.id)} onClick={() => void handleGmailTest(a.id)}>Send test</Button>
                     ) : (
                       <Button variant="secondary" size="sm" onClick={() => { window.location.href = gmailConnectUrl(a.id) }}>
                         {a.mailboxConnection ? 'Reconnect Gmail' : 'Connect Gmail'}

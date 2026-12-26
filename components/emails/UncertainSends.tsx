@@ -3,21 +3,43 @@
 /**
  * Sends whose provider outcome was never resolved.
  *
- * Deliberately read-only. There is no "Retry", "Mark failed" or "Release quota"
- * button, because none of those is safe without evidence of what the provider
- * actually did — the message may already have been delivered, and acting on a
- * guess risks a duplicate to a real person.
+ * No blind retry: the message may already have been delivered. An admin may
+ * resolve an attempt only with provider evidence and an audit note
+ * (accepted / proven not sent); anything else stays held here.
  */
 import useSWR from 'swr'
 import { format } from 'date-fns'
 import { Pagination } from '@/components/ui/Pagination'
 import { Spinner } from '@/components/ui/Spinner'
-import { listUncertainSends } from '@/lib/client/emails'
+import { listUncertainSends, resolveUncertainSend } from '@/lib/client/emails'
+import toast from 'react-hot-toast'
 import { useState } from 'react'
 
 export function UncertainSends() {
   const [page, setPage] = useState(1)
-  const { data, isLoading, error } = useSWR(['uncertain-sends', page], () =>
+  const [resolving, setResolving] = useState<string | null>(null)
+
+  async function resolve(id: string, resolution: 'ACCEPTED' | 'NOT_SENT') {
+    const note = window.prompt(
+      resolution === 'ACCEPTED'
+        ? 'Evidence that Gmail accepted this message (required, recorded in the audit log):'
+        : 'Evidence that Gmail did NOT accept this message (required, recorded in the audit log). Absence from search alone is not proof:',
+    )
+    if (!note || note.trim().length < 10) {
+      if (note !== null) toast.error('An evidence note of at least 10 characters is required.')
+      return
+    }
+    setResolving(id)
+    const { error: err } = await resolveUncertainSend(id, resolution, note.trim())
+    setResolving(null)
+    if (err) {
+      toast.error(err)
+      return
+    }
+    toast.success(resolution === 'ACCEPTED' ? 'Marked as accepted.' : 'Marked as not sent; the step can be queued again.')
+    void mutate()
+  }
+  const { data, isLoading, error, mutate } = useSWR(['uncertain-sends', page], () =>
     listUncertainSends(page, 20),
   )
 
@@ -84,9 +106,10 @@ export function UncertainSends() {
             cannot be exceeded by a message that may already have gone out.
           </li>
           <li>
-            There is no automated reconciliation in this release. Resolving an
-            attempt is a deliberate operator action, and a resend is only safe
-            where the provider guarantees replay for the same idempotency key.
+            Resolve only with that evidence, using the buttons on the row and
+            recording what you found. &ldquo;Proven not sent&rdquo; releases the
+            held capacity and lets the sequence queue the step again;
+            &ldquo;Accepted&rdquo; records the send and continues follow-ups.
           </li>
         </ol>
       </div>
@@ -146,6 +169,7 @@ export function UncertainSends() {
                     ) : (
                       <span className="block italic">no provider message id</span>
                     )}
+                    {row.rfcMessageId && <span className="block">message-id: &lt;{row.rfcMessageId}&gt;</span>}
                     {row.idempotencyKey && <span className="block">key: {row.idempotencyKey}</span>}
                   </td>
                   <td className="px-3 py-2.5">
@@ -163,6 +187,24 @@ export function UncertainSends() {
                         Batch step {row.batchStepNumber ?? '—'}
                       </a>
                     )}
+                    <span className="mt-2 flex flex-col gap-1">
+                      <button
+                        type="button"
+                        disabled={resolving === row.id}
+                        onClick={() => void resolve(row.id, 'ACCEPTED')}
+                        className="text-left text-accent hover:underline disabled:opacity-50"
+                      >
+                        Evidence: accepted
+                      </button>
+                      <button
+                        type="button"
+                        disabled={resolving === row.id}
+                        onClick={() => void resolve(row.id, 'NOT_SENT')}
+                        className="text-left text-accent hover:underline disabled:opacity-50"
+                      >
+                        Evidence: not sent
+                      </button>
+                    </span>
                   </td>
                 </tr>
               ))}

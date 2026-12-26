@@ -57,6 +57,18 @@ export async function PATCH(
         return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid input')
       }
 
+      // Warmup promotion and raising the daily limit are admin decisions:
+      // an owner must not self-promote COLD→WARM or lift their own cap
+      // through the general edit endpoint (the warmup endpoint is admin-only).
+      if (!resolved.actor.isAdmin) {
+        if (parsed.data.warmupStatus !== undefined && parsed.data.warmupStatus !== existing.warmupStatus) {
+          return errorResponse('Only an admin can change warmup status.', 403)
+        }
+        if (parsed.data.dailyLimit != null && parsed.data.dailyLimit > existing.dailyLimit) {
+          return errorResponse('Only an admin can raise the daily sending limit.', 403)
+        }
+      }
+
       const account = await updateSenderAccount(params.id, parsed.data)
       if (!account) return notFoundResponse('Sender account')
       return successResponse(account)

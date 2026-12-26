@@ -6,7 +6,7 @@ import { requireBrandRecordAccess } from '@/lib/server/brandAccess'
 import { loadBatch, enqueueDueWork } from '@/lib/server/batches'
 import { serializeBatch } from '@/lib/server/batchSerializer'
 import { prisma } from '@/lib/db/client'
-import { BatchState } from '@prisma/client'
+import { BatchState, WorkItemState } from '@prisma/client'
 
 export async function GET(
   request: NextRequest,
@@ -39,6 +39,10 @@ export async function PATCH(
     const scheduledAt = str(body, 'scheduledAt')
     const senderAccountId = str(body, 'senderAccountId')
 
+    if (name !== undefined && !name.trim()) {
+      return serviceError({ status: 400, error: 'A batch name is required.' })
+    }
+
     if (senderAccountId) {
       const choices = await listAssignedSenders(batch.ownerId, batch.workspaceId, batch.brandId, actor.userId)
       if (!choices.some(s => s.id === senderAccountId)) {
@@ -55,14 +59,52 @@ export async function PATCH(
       scheduled = parsed
     }
 
-    await prisma.outreachBatch.update({
-      where: { id: batch.id },
+    // Schedule and sender are part of the approved snapshot. Changing either
+    // on an approved batch parks it for re-approval instead of letting the
+    // edit silently ride on the old approval (enqueue/worker would refuse on
+    // snapshot mismatch and the batch would dead-end). Re-approval queues
+    // fresh work under the new version, reactivating cancelled rows whose
+    // keys still match.
+    const scheduleChanged =
+      scheduled != null && scheduled.getTime() !== batch.scheduledAt?.getTime()
+    const senderChanged = senderAccountId !== undefined && senderAccountId !== batch.senderAccountId
+    const reapprovalReason =
+      batch.approvedSnapshot && senderChanged
+        ? 'SENDER_CHANGED_REAPPROVAL_REQUIRED'
+        : batch.approvedSnapshot && scheduleChanged
+          ? 'SCHEDULE_CHANGED_REAPPROVAL_REQUIRED'
+          : null
+
+    const claimed = await prisma.outreachBatch.updateMany({
+      where: { id: batch.id, state: { notIn: [BatchState.COMPLETED, BatchState.CANCELLED] } },
       data: {
         ...(name !== undefined ? { name: name.trim() } : {}),
         ...(scheduled !== undefined ? { scheduledAt: scheduled } : {}),
         ...(senderAccountId !== undefined ? { senderAccountId, senderBrandId: senderAccountId ? batch.brandId : null } : {}),
+        ...(reapprovalReason
+          ? { state: BatchState.PAUSED_SENDER_CHANGE_REQUIRED, pausedReason: reapprovalReason }
+          : {}),
       },
     })
+    if (claimed.count === 0) {
+      return serviceError({ status: 409, error: 'This batch has already finished.' })
+    }
+
+    if (reapprovalReason) {
+      // Nothing queued under the old approval may go out.
+      await prisma.sendWorkItem.updateMany({
+        where: { batchId: batch.id, state: { in: [WorkItemState.PENDING, WorkItemState.CLAIMED] } },
+        data: {
+          state: WorkItemState.CANCELLED,
+          lastError:
+            reapprovalReason === 'SENDER_CHANGED_REAPPROVAL_REQUIRED'
+              ? 'Sender changed; re-approval required'
+              : 'Schedule changed; re-approval required',
+          claimedBy: null,
+          leaseExpiresAt: null,
+        },
+      })
+    }
 
     const updated = await loadBatch(batch.id, actor.workspaceId)
     if (!updated) return notFoundResponse('Batch')

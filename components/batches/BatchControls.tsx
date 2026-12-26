@@ -252,8 +252,8 @@ export function BatchControls({
       </div>
 
       <p className="text-[10px] text-muted">
-        Due steps are sent when you press the button — nothing sends in the
-        background. Every send re-checks the sender, brand, suppression, replies
+        Approved batches send automatically on schedule; this button sends due
+        steps now. Every send re-checks the sender, brand, suppression, replies
         and today&apos;s limit.
       </p>
 

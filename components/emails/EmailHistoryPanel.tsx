@@ -11,7 +11,7 @@ import { getMembers, MEMBERS_KEY } from '@/lib/client/workspace'
 import { leadDisplayName } from '@/lib/names/leadName'
 import { STATUS_POLLING } from '@/lib/client/polling'
 
-type Bucket = 'sent' | 'opened' | 'clicked' | 'replied' | 'failed'
+type Bucket = 'sent' | 'opened' | 'clicked' | 'replied' | 'failed' | 'uncertain'
 
 const FILTERS: { value: Bucket | 'all'; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -20,6 +20,7 @@ const FILTERS: { value: Bucket | 'all'; label: string }[] = [
   { value: 'clicked', label: 'Clicked' },
   { value: 'replied', label: 'Replied' },
   { value: 'failed', label: 'Failed' },
+  { value: 'uncertain', label: 'Unconfirmed' },
 ]
 
 /**
@@ -29,6 +30,9 @@ const FILTERS: { value: Bucket | 'all'; label: string }[] = [
  * it was also opened, and a bounce is a failure.
  */
 function bucketOf(e: EmailLog): Bucket {
+  // Outcome first: an uncertain attempt may have been delivered and must
+  // never be counted as a definite failure (or as sent).
+  if (e.outcome === 'UNCERTAIN') return 'uncertain'
   if (e.status === 'FAILED' || e.status === 'BOUNCED' || e.bouncedAt) return 'failed'
   if (e.status === 'REPLIED' || e.repliedAt) return 'replied'
   if (e.status === 'CLICKED' || e.clickedAt) return 'clicked'
@@ -48,7 +52,10 @@ const BADGE: Record<string, { variant: 'info' | 'warning' | 'success' | 'danger'
   PENDING: { variant: 'neutral', label: 'Pending' },
 }
 
-const emailStatusBadge = (status: string) => {
+const emailStatusBadge = (status: string, outcome?: string) => {
+  if (outcome === 'UNCERTAIN') {
+    return <Badge variant="warning" label="Unconfirmed — may have been delivered" />
+  }
   const badge = BADGE[status] ?? { variant: 'neutral' as const, label: status }
   return <Badge variant={badge.variant} label={badge.label} />
 }
@@ -79,7 +86,7 @@ export function EmailHistoryPanel() {
   const emails = data?.data?.items ?? []
 
   // Counts over the loaded emails (newest 200 for the chosen user filter).
-  const stats: Record<Bucket, number> = { sent: 0, opened: 0, clicked: 0, replied: 0, failed: 0 }
+  const stats: Record<Bucket, number> = { sent: 0, opened: 0, clicked: 0, replied: 0, failed: 0, uncertain: 0 }
   for (const e of emails) stats[bucketOf(e)] += 1
 
   const query = search.trim().toLowerCase()
@@ -178,7 +185,7 @@ export function EmailHistoryPanel() {
                   <span className="font-semibold text-ink truncate">
                     {leadName}{e.subject ? ` — ${e.subject}` : ''}
                   </span>
-                  <span className="ml-auto">{emailStatusBadge(e.status)}</span>
+                  <span className="ml-auto">{emailStatusBadge(e.status, e.outcome)}</span>
                 </div>
                 <p className="text-xs text-muted mt-1 truncate">
                   <span className="font-mono">{e.to}</span>

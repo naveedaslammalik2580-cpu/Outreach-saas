@@ -5,6 +5,7 @@ import { withAuth } from '@/lib/auth/withAuth'
 import type { AuthContext } from '@/lib/auth/withAuth'
 import { getLeadById, getUserById, markLeadReplied } from '@/lib/db'
 import { Role } from '@/lib/db/types'
+import { stopSequencesForLead } from '@/lib/server/batches'
 import {
   successResponse,
   errorResponse,
@@ -30,6 +31,9 @@ export async function POST(
 
       const updated = await markLeadReplied(params.id)
       if (!updated) return errorResponse('Failed to mark lead as replied', 500)
+      // A reply stops outreach exactly like a provider-detected reply:
+      // pending steps/work/follow-ups must not chase someone who answered.
+      await stopSequencesForLead(params.id, resolved.actor.workspaceId, 'LEAD_REPLIED')
 
       return successResponse(updated)
     } catch {
