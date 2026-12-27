@@ -20,6 +20,9 @@ export interface SendEmailInput extends ProviderSendOptions {
   workspaceId: string
   senderAccountId: string
   mailboxOwnerId: string
+  /** Brand the message is sent as; part of the mailbox binding. */
+  brandId: string
+  beforeSend?: () => Promise<boolean>
 }
 
 export interface SendEmailOutput {
@@ -47,7 +50,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
     return { success: false, error: EMAIL_DELIVERY_DISABLED_MESSAGE, reason: 'DELIVERY_DISABLED' }
   }
 
-  const { workspaceId, senderAccountId, mailboxOwnerId, ...opts } = input
+  const { workspaceId, senderAccountId, mailboxOwnerId, brandId, beforeSend, ...opts } = input
 
   // ── 1. Pre-send validation (does not count against usage) ────────────────
   const validation = await validateEmail(opts.to)
@@ -98,7 +101,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
     }
   }
 
-  if (!senderAccountId || !mailboxOwnerId) return disconnected()
+  if (!senderAccountId || !mailboxOwnerId || !brandId) return disconnected()
   let connection: { id: string; status: string; ownerId: string } | null
   try {
     connection = await prisma.mailboxConnection.findFirst({
@@ -126,7 +129,12 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailOutput>
       reason: 'PROVIDER_REJECTED',
     }
   }
-  const result = await sendViaGmail({ ...opts, mailboxConnectionId: connection.id })
+  const result = await sendViaGmail({
+    ...opts,
+    mailboxConnectionId: connection.id,
+    expectedBinding: { workspaceId, senderAccountId, ownerId: mailboxOwnerId, brandId },
+    beforeSend,
+  })
   if (result.success) {
     return { success: true, provider: 'gmail', providerMessageId: result.providerMessageId }
   }

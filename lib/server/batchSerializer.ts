@@ -9,7 +9,7 @@
 import { WARMUP_DAILY_CAPS, effectiveSenderDailyLimit } from '@/lib/workflow/constants'
 import { BATCH_STATE_META, type BatchState } from '@/lib/workflow/types'
 import { prisma } from '@/lib/db/client'
-import { readSenderUsage, workspaceDay } from './quota'
+import { nextWorkspaceMidnight, readSenderUsage, workspaceDay } from './quota'
 import { approvalBlocker, batchNeedsReapproval, type BatchWithRelations } from './batches'
 
 /**
@@ -75,6 +75,65 @@ export async function serializeBatch(
   const state = batch.state as unknown as BatchState
   const meta = BATCH_STATE_META[state]
 
+  // Customer-facing status: what is happening and what (if anything) the
+  // user must do. A quota-limited batch is waiting, not broken — it resumes
+  // automatically and must never read as needing a manual sender change.
+  const timezone: string = (workspace as { timezone?: string } | null)?.timezone ?? 'UTC'
+  const dailyRemaining = Math.max(0, usage.limit - usage.used)
+  const remainingCount = batch.recipients.reduce(
+    (n: number, r: { steps: Array<{ state: string }> }) => n + r.steps.filter((step: { state: string }) => step.state === 'PENDING').length,
+    0,
+  )
+  const mailboxConnected = batch.senderAccount?.mailboxConnection?.status === 'CONNECTED'
+  const thresholdWaiting =
+    (state === 'SCHEDULED' || state === 'SENDING') &&
+    remainingCount > 0 &&
+    dailyRemaining === 0 &&
+    mailboxConnected
+  const legacyThresholdPaused =
+    state === 'PAUSED_SENDER_CHANGE_REQUIRED' && batch.pausedReason === 'SENDER_THRESHOLD_REACHED'
+  const nextEligibleAt =
+    thresholdWaiting || legacyThresholdPaused
+      ? nextWorkspaceMidnight(new Date(), timezone)
+      : batch.scheduledAt && batch.scheduledAt.getTime() > Date.now() &&
+          (state === 'SCHEDULED' || state === 'APPROVED')
+        ? batch.scheduledAt
+        : null
+  const nextEligibleLabel = nextEligibleAt
+    ? new Intl.DateTimeFormat('en-GB', {
+        timeZone: timezone,
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        hour: 'numeric',
+        minute: '2-digit',
+      }).format(nextEligibleAt)
+    : null
+  const needsReapproval = batchNeedsReapproval(batch)
+  const statusMessage = needsReapproval
+    ? 'Approval required'
+    : state === 'PAUSED_BY_USER'
+      ? 'Paused by you'
+      : state === 'CANCELLED'
+        ? 'Cancelled'
+        : state === 'COMPLETED'
+          ? 'Completed'
+          : legacyThresholdPaused || thresholdWaiting
+            ? `Waiting for daily limit reset — automatically resumes ${nextEligibleLabel ?? 'tomorrow'} (${timezone})`
+            : state === 'PAUSED_SENDER_CHANGE_REQUIRED'
+              ? 'Approval required'
+              : (state === 'SCHEDULED' || state === 'SENDING' || state === 'APPROVED') &&
+                  batch.senderAccountId &&
+                  !mailboxConnected
+                ? 'Gmail reconnection required'
+                : state === 'SENDING'
+                  ? 'Sending now'
+                  : state === 'SCHEDULED' || state === 'APPROVED'
+                    ? nextEligibleLabel
+                      ? `Scheduled — next send ${nextEligibleLabel} (${timezone})`
+                      : 'Scheduled'
+                    : (meta?.label ?? batch.state)
+
   return {
     id: batch.id,
     name: batch.name,
@@ -104,10 +163,20 @@ export async function serializeBatch(
     approvedById: batch.approvedById,
     approvalVersion: batch.approvalVersion,
     approvedSnapshot: batch.approvedSnapshot,
-    needsReapproval: batchNeedsReapproval(batch),
+    needsReapproval,
     pausedReason: batch.pausedReason,
-    stateLabel: meta?.label ?? batch.state,
-    stateDescription: meta?.description ?? '',
+    stateLabel:
+      legacyThresholdPaused || thresholdWaiting
+        ? 'Waiting for daily limit reset'
+        : (meta?.label ?? batch.state),
+    stateDescription:
+      legacyThresholdPaused || thresholdWaiting
+        ? 'The daily limit for this sender was reached. Sending resumes automatically after the daily reset — no action needed.'
+        : (meta?.description ?? ''),
+    statusMessage,
+    nextEligibleAt: nextEligibleAt?.toISOString() ?? null,
+    remainingCount,
+    dailyRemaining,
     approvalBlocker: options.approvalCheck === false ? null : await approvalBlocker(batch, ctx),
     stepCount: batch.steps.length,
     dueStepCount: countDueSteps(batch.recipients),

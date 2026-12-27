@@ -104,6 +104,9 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
   const [pauseSequence, setPauseSequence] = useState(false)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
+  // Set when the server refused an identical recent message: sending then
+  // needs a second, explicit confirmation with the same nonce.
+  const [duplicateWarning, setDuplicateWarning] = useState(false)
   // Stable for one compose session, so a double-click or a retried submit
   // replays the same logical send server-side instead of delivering twice.
   // Regenerated on reopen, and when the message is edited after an error
@@ -153,6 +156,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
     setBody('')
     setError('')
     setPauseSequence(false)
+    setDuplicateWarning(false)
     setIdempotencyNonce(newIdempotencyNonce())
     erroredRef.current = false
   }, [isOpen])
@@ -191,21 +195,30 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
     setStep('review')
   }
 
-  async function confirmSend() {
+  async function confirmSend(confirmDuplicate = false) {
     if (sendingRef.current) return
     sendingRef.current = true
     setError('')
     setSending(true)
     try {
-      const { data, error: err } = await sendOneOffEmail(lead.id, {
+      const { data, error: err, errorCode } = await sendOneOffEmail(lead.id, {
         senderAccountId,
         subject,
         body,
         pauseSequence,
         idempotencyNonce,
+        confirmDuplicate,
       })
 
       if (err) {
+        if (errorCode === 'DUPLICATE_CONFIRMATION_REQUIRED') {
+          // Not an error to edit around: the identical message already
+          // went out recently. Stay on review and require an explicit
+          // second confirmation; the nonce does not rotate.
+          setDuplicateWarning(true)
+          setError(err)
+          return
+        }
         erroredRef.current = true
         // A running sequence needs an explicit decision rather than a silent send.
         if (/pause that sequence/i.test(err)) setPauseSequence(false)
@@ -408,11 +421,16 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
             )}
 
             <div className="flex gap-3">
-              <Button variant="ghost" onClick={() => setStep('compose')} className="flex-1">
+              <Button variant="ghost" onClick={() => { setDuplicateWarning(false); setStep('compose') }} className="flex-1">
                 Back to editing
               </Button>
-              <Button loading={sending} disabled={!canSend} onClick={() => void confirmSend()} className="flex-1">
-                Send this email
+              <Button
+                loading={sending}
+                disabled={!canSend}
+                onClick={() => void confirmSend(duplicateWarning)}
+                className="flex-1"
+              >
+                {duplicateWarning ? 'Send it again anyway' : 'Send this email'}
               </Button>
             </div>
           </>

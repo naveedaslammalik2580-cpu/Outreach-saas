@@ -549,7 +549,7 @@ test('the first nine accepted sends do not trigger the pause', async () => {
   assert.notEqual(batch.state, 'PAUSED_SENDER_CHANGE_REQUIRED')
 })
 
-test('the tenth accepted send pauses when recipients remain', async () => {
+test('the tenth accepted send waits for reset without pausing when recipients remain', async () => {
   const h = createHarness()
   await seedWorkflowFixture(h)
   setActor('owner1')
@@ -564,12 +564,13 @@ test('the tenth accepted send pauses when recipients remain', async () => {
   await callJson(sendDue.POST, 'POST', `/api/batches/${id}/send-due`, undefined, { params: { id } })
 
   const batch = (await callJson(batchItem.GET, 'GET', `/api/batches/${id}`, undefined, { params: { id } })).payload.data
-  assert.equal(batch.state, 'PAUSED_SENDER_CHANGE_REQUIRED')
+  assert.notEqual(batch.state, 'PAUSED_SENDER_CHANGE_REQUIRED')
+  assert.match(batch.statusMessage ?? '', /Waiting for daily limit reset/)
   assert.equal(batch.dailySuccessCount, THRESHOLD)
   assert.equal(batch.sentCount, THRESHOLD)
 })
 
-test('the eleventh cannot be sent through the exhausted sender', async () => {
+test('the eleventh cannot be sent through the exhausted sender today', async () => {
   const h = createHarness()
   await seedWorkflowFixture(h)
   setActor('owner1')
@@ -584,8 +585,9 @@ test('the eleventh cannot be sent through the exhausted sender', async () => {
   await callJson(sendDue.POST, 'POST', `/api/batches/${id}/send-due`, undefined, { params: { id } })
 
   const sentAfterPause = h.prisma.emailLog.rows.filter((e) => e['batchId'] === id).length
-  assert.equal((await callJson(sendDue.POST, 'POST', `/api/batches/${id}/send-due`, undefined, { params: { id } })).status, 409, 'paused batches do not send')
-  assert.equal((await callJson(resumeRoute.POST, 'POST', `/api/batches/${id}/resume`, undefined, { params: { id } })).status, 422, 'resume refused while exhausted')
+  const again = await callJson(sendDue.POST, 'POST', `/api/batches/${id}/send-due`, undefined, { params: { id } })
+  assert.equal(again.payload.data.sent, 0, 'quota-limited batch defers instead of sending')
+  assert.equal((await callJson(resumeRoute.POST, 'POST', `/api/batches/${id}/resume`, undefined, { params: { id } })).status, 409, 'no manual resume is needed or offered')
   assert.equal(h.prisma.emailLog.rows.filter((e) => e['batchId'] === id).length, sentAfterPause)
 })
 
@@ -706,7 +708,9 @@ test('the daily reset follows the workspace calendar day', async () => {
     0,
     'counter is scoped to the calendar day',
   )
-  assert.equal((await callJson(resumeRoute.POST, 'POST', `/api/batches/${id}/resume`, undefined, { params: { id } })).status, 200, 'resumable after reset')
+  assert.equal((await callJson(resumeRoute.POST, 'POST', `/api/batches/${id}/resume`, undefined, { params: { id } })).status, 409, 'no manual resume needed after reset')
+  const continued = await callJson(sendDue.POST, 'POST', `/api/batches/${id}/send-due`, undefined, { params: { id } })
+  assert.ok(continued.payload.data.sent > 0, 'batch continues automatically after reset')
 })
 
 test('a day rollover does not silently override a manual pause', async () => {

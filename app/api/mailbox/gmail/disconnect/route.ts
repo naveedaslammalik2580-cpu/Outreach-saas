@@ -4,7 +4,12 @@ import type { AuthContext } from '@/lib/auth/withAuth'
 import { errorResponse, notFoundResponse, successResponse } from '@/lib/api/response'
 import { resolveActor } from '@/lib/server/authz'
 import { readJson, str } from '@/lib/server/route'
-import { disconnectGmail, loadOwnedSender } from '@/lib/email/mailbox/gmail'
+import {
+  StaleMailboxConnectionError,
+  currentMailboxVersion,
+  disconnectGmail,
+  loadOwnedSender,
+} from '@/lib/email/mailbox/gmail'
 
 /** Disconnects the caller's own sender mailbox. Owner only. */
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -20,7 +25,24 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       resolved.actor.workspaceId,
     )
     if (!sender) return notFoundResponse('Sender account')
-    const result = await disconnectGmail(sender.id)
+    // Fenced on the credential version authorized here: a replacement
+    // stored after this check is never disconnected by this request.
+    // Disconnect is deliberately NOT brand-gated — the owner must always
+    // be able to revoke their own grant.
+    let result
+    try {
+      result = await disconnectGmail({
+        senderAccountId: sender.id,
+        workspaceId: sender.workspaceId,
+        ownerId: sender.ownerId,
+        expectedVersion: await currentMailboxVersion(sender.id, sender.workspaceId),
+      })
+    } catch (error) {
+      if (error instanceof StaleMailboxConnectionError) {
+        return errorResponse('Mailbox changed. Refresh and try again.', 409)
+      }
+      throw error
+    }
     // Honest about revocation: the local credential is cleared either way, but if
     // Google did not confirm the grant is revoked the user must be told it
     // may still be live and where to kill it manually.
@@ -29,7 +51,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       googleGrantRevoked: result.googleGrantRevoked,
       ...(result.revokeError
         ? {
-            revokeError: result.revokeError,
             warning:
               'Disconnected locally, but Google did not confirm the permission was revoked. ' +
               'Remove this app at myaccount.google.com/permissions to be sure.',

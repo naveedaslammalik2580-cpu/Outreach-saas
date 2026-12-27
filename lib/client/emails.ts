@@ -77,6 +77,7 @@ export interface UncertainSend {
   actingUserName: string | null
   senderName: string | null
   senderEmail: string | null
+  claimState?: 'ABANDONED' | 'CONFIRMED_UNCERTAIN'
 }
 
 /**

@@ -37,8 +37,10 @@ async function seedSender(h: Harness, ownerId = 'u1') {
   await h.prisma.workspace.create({ data: { id: 'ws1', name: 'W' } })
   await h.prisma.user.create({ data: { id: 'u1', name: 'Ann', email: 'ann@example.invalid', role: 'USER', workspaceId: 'ws1' } })
   await h.prisma.user.create({ data: { id: 'admin', name: 'Admin', email: 'admin@example.invalid', role: 'ADMIN', workspaceId: 'ws1' } })
+  await h.prisma.brand.create({ data: { id: 'b1', workspaceId: 'ws1', name: 'Brand', slug: 'brand' } })
+  await h.prisma.brandMembership.create({ data: { workspaceId: 'ws1', userId: ownerId, brandId: 'b1' } })
   await h.prisma.senderAccount.create({
-    data: { id: 's1', email: 'ann@example.invalid', name: 'Ann', ownerId, workspaceId: 'ws1', brandId: 'b1' },
+    data: { id: 's1', email: 'ann@example.invalid', name: 'Ann', ownerId, workspaceId: 'ws1', brandId: 'b1', isActive: true },
   })
 }
 
@@ -172,6 +174,7 @@ test('gmail provider refreshes the token and posts base64url raw', async () => {
   const out = await provider.sendViaGmail({
     to: 'lead@example.invalid', from: 'Ann <ann@example.invalid>', subject: 'Hi',
     html: '<p>x</p>', text: 'x', mailboxConnectionId: 'mc1',
+    expectedBinding: { workspaceId: 'ws1', senderAccountId: 's1', ownerId: 'u1', brandId: 'b1' },
   })
   assert.equal(out.success, true)
   assert.equal(out.providerMessageId, 'gmail-msg-1')
@@ -193,6 +196,7 @@ test('invalid_grant marks the connection EXPIRED with a definite failure', async
   const out = await provider.sendViaGmail({
     to: 'lead@example.invalid', from: 'Ann <ann@example.invalid>', subject: 'Hi',
     html: '<p>x</p>', text: 'x', mailboxConnectionId: 'mc1',
+    expectedBinding: { workspaceId: 'ws1', senderAccountId: 's1', ownerId: 'u1', brandId: 'b1' },
   })
   assert.equal(out.success, false)
   assert.equal(out.ambiguous, undefined)
@@ -246,7 +250,7 @@ test('Gmail refuses other members, missing identity, and disconnected senders wi
     sender, connectedEmail: sender.email, refreshToken: 'rt', scope: mailbox.GMAIL_SEND_SCOPE,
   })
   await connect()
-  const input = { ...message, senderAccountId: 's1', workspaceId: 'ws1' }
+  const input = { ...message, senderAccountId: 's1', workspaceId: 'ws1', brandId: 'b1' }
   assert.equal((await r.send(input as Parameters<typeof r.send>[0])).success, false)
   assert.equal((await r.send({ ...input, mailboxOwnerId: 'admin' })).success, false)
   globalThis.fetch = async () => new Response(null, { status: 200 })
@@ -283,7 +287,7 @@ test('a stale refresh cannot expire a replacement grant or send after disconnect
   })
   await connect('old')
   const provider = h.load<GmailProvider>('lib/email/providers/gmail.js')
-  const input = { ...message, mailboxConnectionId: h.prisma.mailboxConnection.rows[0]!['id'] as string }
+  const input = { ...message, mailboxConnectionId: h.prisma.mailboxConnection.rows[0]!['id'] as string, expectedBinding: { workspaceId: 'ws1', senderAccountId: 's1', ownerId: 'u1', brandId: 'b1' } }
   globalThis.fetch = async () => {
     await connect('replacement')
     return Response.json({ error: 'invalid_grant' }, { status: 400 })
@@ -307,12 +311,12 @@ test('connected mailbox sends via Gmail only — failure never falls back', asyn
   await r.h.prisma.mailboxConnection.create({
     data: { id: 'mc1', senderAccountId: 's1', ownerId: 'u1', workspaceId: 'ws1', email: 'ann@example.invalid', encryptedRefreshToken: 'x', scopes: 'openid' },
   })
-  const ok = await r.send({ ...message, senderAccountId: 's1', workspaceId: 'ws1', mailboxOwnerId: 'u1' })
+  const ok = await r.send({ ...message, senderAccountId: 's1', workspaceId: 'ws1', brandId: 'b1', mailboxOwnerId: 'u1' })
   assert.deepEqual(r.calls, ['gmail'])
   assert.equal(ok.provider, 'gmail')
 
   r.state.gmail = { success: false, error: 'Gmail rejected' }
-  const failed = await r.send({ ...message, senderAccountId: 's1', workspaceId: 'ws1', mailboxOwnerId: 'u1' })
+  const failed = await r.send({ ...message, senderAccountId: 's1', workspaceId: 'ws1', brandId: 'b1', mailboxOwnerId: 'u1' })
   assert.equal(failed.success, false)
   assert.equal(failed.provider, 'gmail')
   assert.deepEqual(r.calls, ['gmail', 'gmail'], 'no Resend resend after Gmail failure')
@@ -321,7 +325,7 @@ test('connected mailbox sends via Gmail only — failure never falls back', asyn
 test('a sender without a mailbox cannot send even with Resend configured', async () => {
   const r = routingRig()
   await seedSender(r.h)
-  const out = await r.send({ ...message, senderAccountId: 's1', workspaceId: 'ws1', mailboxOwnerId: 'u1' })
+  const out = await r.send({ ...message, senderAccountId: 's1', workspaceId: 'ws1', brandId: 'b1', mailboxOwnerId: 'u1' })
   assert.deepEqual(r.calls, [])
   assert.equal(out.reason, 'GMAIL_DISCONNECTED')
 })

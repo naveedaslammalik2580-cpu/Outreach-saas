@@ -485,7 +485,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                 </select>
                 <p className="text-xs text-muted">
                   Only your connected Gmail senders are listed. Sending
-                  pauses automatically after {batch.dailyThreshold} successful
+                  waits automatically after {batch.dailyThreshold} sends
                   emails from one sender in a day.
                 </p>
                 {chosenSender && !chosenSender.isActive && (

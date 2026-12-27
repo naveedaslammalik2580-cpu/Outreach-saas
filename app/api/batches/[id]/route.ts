@@ -81,7 +81,9 @@ export async function PATCH(
         ...(name !== undefined ? { name: name.trim() } : {}),
         ...(scheduled !== undefined ? { scheduledAt: scheduled } : {}),
         ...(senderAccountId !== undefined ? { senderAccountId, senderBrandId: senderAccountId ? batch.brandId : null } : {}),
-        ...(reapprovalReason
+        // A user pause is never overwritten by an edit: snapshot mismatch
+        // still blocks resume until re-approval, but the pause origin stays.
+        ...(reapprovalReason && batch.state !== BatchState.PAUSED_BY_USER
           ? { state: BatchState.PAUSED_SENDER_CHANGE_REQUIRED, pausedReason: reapprovalReason }
           : {}),
       },

@@ -67,6 +67,7 @@ export interface AutomatedStep {
   batchId: string
   batchName: string
   batchState: string
+  batchPausedReason?: string | null
   leadId: string
   leadName: string
   leadEmail: string

@@ -203,7 +203,7 @@ function sendRig() {
 
 const message = {
   to: 'lead@example.invalid', from: 'Me <me@example.invalid>', senderAccountId: 's1', mailboxOwnerId: 'u1',
-  subject: 's', html: '<p>h</p>', text: 't', workspaceId: 'ws1',
+  subject: 's', html: '<p>h</p>', text: 't', workspaceId: 'ws1', brandId: 'b1',
 }
 
 test('a suppressed address is not sent to', async () => {

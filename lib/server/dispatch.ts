@@ -94,6 +94,14 @@ export interface DispatchInput {
    * produce one message; the second returns the original result.
    */
   idempotencyKey: string
+  /**
+   * Manual sends only: the user explicitly confirmed sending a message
+   * identical to a recent one to the same lead. Without it, a suspicious
+   * identical repeat is refused with DUPLICATE_CONFIRMATION_REQUIRED
+   * instead of silently delivering a second copy after a refresh, a
+   * reopened compose dialog, or a lost response.
+   */
+  confirmDuplicate?: boolean
 }
 
 export interface DispatchResult {
@@ -153,7 +161,11 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   // claim below is what actually decides between concurrent callers, because
   // two of them can both pass this check.
   const existing = await findExistingLog(input)
-  if (existing) return existingResult(existing)
+  // Manual replays are settled after rendering, below, so the stored
+  // message can be compared with what this request would send: reusing a
+  // nonce with different content must be rejected, not silently answered
+  // with the first message's result.
+  if (existing && input.source !== EmailSource.MANUAL) return existingResult(existing)
 
   const workspace = await prisma.workspace.findUnique({
     where: { id: input.workspaceId },
@@ -332,6 +344,48 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     openPixelHtml(appUrl, rfcMessageId) +
     rewriteLinksForClickTracking(signatureHtml, appUrl, rfcMessageId)
 
+  // ── 2b. manual replay + identical-repeat guard, before any side effect ──
+  if (input.source === EmailSource.MANUAL) {
+    const prior = existing ?? (await findExistingLog(input))
+    if (prior) {
+      const sameMessage =
+        prior.subject === renderedSubject &&
+        prior.body === renderedBody &&
+        prior.senderAccountId === sender.id &&
+        prior.to.trim().toLowerCase() === lead.email.trim().toLowerCase()
+      if (!sameMessage) {
+        return {
+          ok: false,
+          outcome: SendOutcome.FAILED,
+          reason: 'IDEMPOTENCY_KEY_REUSED',
+          error:
+            'This send operation was already used for a different message. ' +
+            'Nothing was sent; compose the new message and send it as its own operation.',
+        }
+      }
+      return existingResult(prior)
+    }
+    if (!input.confirmDuplicate) {
+      const duplicate = await findRecentIdenticalManualSend(input, {
+        subject: renderedSubject,
+        body: renderedBody,
+        senderAccountId: sender.id,
+        to: lead.email,
+      })
+      if (duplicate) {
+        return {
+          ok: false,
+          outcome: SendOutcome.FAILED,
+          emailLogId: duplicate.id,
+          reason: 'DUPLICATE_CONFIRMATION_REQUIRED',
+          error:
+            'An identical email was already sent to this lead recently. ' +
+            'Confirm explicitly if you really want to send it again.',
+        }
+      }
+    }
+  }
+
   // ── 3. reserve capacity before the provider is touched ──────────────────
   // Manual sends and batch steps share the mailbox limit and warmup ramp.
   const day = workspaceDay(new Date(), workspace.timezone)
@@ -387,7 +441,24 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     await releaseDispatchCapacity(quota).catch(() => undefined)
     if (!isUniqueViolation(error)) throw error
     const winner = await findExistingLog(input)
-    if (winner) return existingResult(winner)
+    if (winner) {
+      if (
+        input.source === EmailSource.MANUAL &&
+        (winner.subject !== renderedSubject ||
+          winner.body !== renderedBody ||
+          winner.senderAccountId !== sender.id ||
+          winner.to.trim().toLowerCase() !== lead.email.trim().toLowerCase())
+      ) {
+        return {
+          ok: false,
+          outcome: SendOutcome.FAILED,
+          reason: 'IDEMPOTENCY_KEY_REUSED',
+          error:
+            'This send operation was already used for a different message. Nothing was sent again.',
+        }
+      }
+      return existingResult(winner)
+    }
     // The key is claimed outside this workspace/brand/lead scope (the unique
     // index is global). Sending anyway could duplicate that message, so this
     // is reported as uncertain and nothing goes out.
@@ -411,6 +482,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       text: textBody,
       senderAccountId: sender.id,
       workspaceId: input.workspaceId,
+      brandId: input.brandId,
       // `replies+<token>@domain`: the reply comes back to the address that
       // names this exact message. Falls back to the plain address when the
       // configured one cannot take a sub-address.
@@ -421,6 +493,50 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       // client offers instead, and Gmail and Yahoo expect it from bulk senders.
       unsubscribeToken,
       idempotencyKey: input.idempotencyKey,
+      // Final fence inside the provider, after token refresh: a pause,
+      // cancel, sender/brand change, reply or suppression that landed
+      // while dispatch was preparing must stop this send.
+      beforeSend: async () => {
+        const [leadNow, suppressedNow] = await Promise.all([
+          prisma.lead.findFirst({
+            where: { id: input.leadId, workspaceId: input.workspaceId },
+            select: { repliedAt: true, unsubscribed: true },
+          }),
+          prisma.emailSuppression.findUnique({
+            where: {
+              workspaceId_email: {
+                workspaceId: input.workspaceId,
+                email: lead.email.trim().toLowerCase(),
+              },
+            },
+            select: { reason: true },
+          }),
+        ])
+        if (!leadNow || leadNow.unsubscribed || suppressedNow) {
+          return false
+        }
+        if (input.batchId) {
+          const batchNow = await prisma.outreachBatch.findFirst({
+            where: { id: input.batchId, workspaceId: input.workspaceId },
+            select: {
+              state: true, brandId: true, ownerId: true,
+              senderAccountId: true, scheduledAt: true,
+            },
+          })
+          if (leadNow.repliedAt) return false
+          if (
+            !batchNow ||
+            (batchNow.state !== 'SCHEDULED' && batchNow.state !== 'SENDING') ||
+            batchNow.brandId !== input.brandId ||
+            batchNow.ownerId !== input.ownerId ||
+            batchNow.senderAccountId !== sender.id ||
+            (batchNow.scheduledAt && batchNow.scheduledAt.getTime() > Date.now())
+          ) {
+            return false
+          }
+        }
+        return true
+      },
     })
   } catch (error) {
     // The call did not complete. The provider may still have accepted it, so
@@ -498,8 +614,9 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   }
 
   if (!providerResult.success) {
+    let finalized = true
     try {
-      await finalizeLog(claim.id, finalFields('FAILED', SendOutcome.FAILED, null))
+      finalized = (await finalizeLog(claim.id, finalFields('FAILED', SendOutcome.FAILED, null))).finalized
     } catch (error) {
       // The provider definitively rejected the message, so this is still a
       // definite failure even though the claim row could not be finalised
@@ -507,6 +624,19 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       // first delivery. (A replay of *this* key returns UNCERTAIN from the
       // unfinalised claim, which is safe: it never resends.)
       captureServerError(error, { area: 'dispatch:finalizeFailed', workspaceId: input.workspaceId })
+    }
+    if (!finalized) {
+      // Reconciled by an administrator while this attempt was in flight:
+      // settlement (quota, step, evidence) is theirs. Releasing quota or
+      // notifying again here would double-settle.
+      return {
+        ok: false,
+        outcome: SendOutcome.UNCERTAIN,
+        emailLogId: claim.id,
+        provider: providerResult.provider,
+        reason: 'PROVIDER_UNCERTAIN',
+        error: 'This send was reconciled while it was in flight; no further action was taken.',
+      }
     }
     // A quota release failure must not throw or mask the provider's answer.
     await releaseDispatchCapacity(quota).catch((error) => {
@@ -541,6 +671,18 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
         normalizeProviderMessageId(providerResult.providerMessageId),
       ),
     )
+    if (!log.finalized) {
+      // Already reconciled by an administrator: their settlement stands.
+      // The provider did accept, so report ACCEPTED without repeating
+      // quota, counter, lead or notification side effects.
+      return {
+        ok: true,
+        outcome: SendOutcome.ACCEPTED,
+        emailLogId: claim.id,
+        providerMessageId: providerResult.providerMessageId,
+        provider: providerResult.provider,
+      }
+    }
 
     await commitDispatchCapacity(quota)
 
@@ -730,7 +872,10 @@ function writeLog(input: DispatchInput, fields: LogFields) {
  * outcome the caller is about to report is unchanged, only the record was
  * already settled by someone else.
  */
-async function finalizeLog(claimId: string, fields: LogFields): Promise<{ id: string }> {
+async function finalizeLog(
+  claimId: string,
+  fields: LogFields,
+): Promise<{ id: string; finalized: boolean }> {
   const { count } = await prisma.emailLog.updateMany({
     where: { id: claimId, status: 'SCHEDULED', outcome: SendOutcome.UNCERTAIN },
     data: {
@@ -754,14 +899,50 @@ async function finalizeLog(claimId: string, fields: LogFields): Promise<{ id: st
   if (count === 0) {
     console.warn(`[dispatch] claim ${claimId} was already finalised; leaving the existing record untouched`)
   }
-  return { id: claimId }
+  return { id: claimId, finalized: count === 1 }
 }
 
 /** The already-claimed/finalised row for this logical send, if one exists. */
 function findExistingLog(input: DispatchInput) {
   return prisma.emailLog.findUnique({
     where: { idempotencyKey: input.idempotencyKey, workspaceId: input.workspaceId, brandId: input.brandId, leadId: input.leadId, ownerId: input.ownerId },
-    select: { id: true, status: true, outcome: true, providerMessageId: true },
+    select: {
+      id: true, status: true, outcome: true, providerMessageId: true,
+      subject: true, body: true, senderAccountId: true, to: true,
+    },
+  })
+}
+
+/** Window in which an identical manual message needs explicit confirmation. */
+export const MANUAL_DUPLICATE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+
+/**
+ * A recent accepted/uncertain manual send of the identical rendered message
+ * to the same lead, by the same owner through the same sender. Scoped to
+ * the caller's own workspace/brand/lead/owner, so it can never reveal
+ * another user's history. A definite FAILED attempt does not count: the
+ * provider proved it never went out, so resending it is not a duplicate.
+ */
+function findRecentIdenticalManualSend(
+  input: DispatchInput,
+  message: { subject: string; body: string; senderAccountId: string; to: string },
+) {
+  return prisma.emailLog.findFirst({
+    where: {
+      workspaceId: input.workspaceId,
+      brandId: input.brandId,
+      leadId: input.leadId,
+      ownerId: input.ownerId,
+      senderAccountId: message.senderAccountId,
+      subject: message.subject,
+      body: message.body,
+      to: message.to,
+      outcome: { in: [SendOutcome.ACCEPTED, SendOutcome.UNCERTAIN] },
+      createdAt: { gte: new Date(Date.now() - MANUAL_DUPLICATE_WINDOW_MS) },
+      idempotencyKey: { not: input.idempotencyKey },
+    },
+    select: { id: true },
+    orderBy: { createdAt: 'desc' },
   })
 }
 

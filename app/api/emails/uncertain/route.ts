@@ -1,10 +1,10 @@
 import { resolveBrandContext, scopedBrandIds } from '@/lib/server/brandAccess'
 import type { NextRequest, NextResponse } from 'next/server'
-import { SendOutcome } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
 import { successResponse, forbiddenResponse } from '@/lib/api/response'
 import { withActor } from '@/lib/server/route'
 import { withDatabaseRetry } from '@/lib/db/availability'
+import { reconcilableUncertainWhere, uncertainClaimState } from '@/lib/server/uncertain'
 
 export const dynamic = 'force-dynamic'
 
@@ -28,7 +28,14 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const limit = Math.min(100, Math.max(1, Number.parseInt(params.get('limit') ?? '20', 10) || 20))
 
     const brandIds = scopedBrandIds(await resolveBrandContext(actor, req.url))
-    const where = { workspaceId: actor.workspaceId, brandId: { in: brandIds }, outcome: SendOutcome.UNCERTAIN }
+    // Only genuinely unresolved deliveries are listed. An actively
+    // sending claim (SCHEDULED + UNCERTAIN, younger than the recovery
+    // deadline) must never appear here with resolve actions.
+    const where = {
+      workspaceId: actor.workspaceId,
+      brandId: { in: brandIds },
+      ...reconcilableUncertainWhere(),
+    }
 
     const [rows, total] = await withDatabaseRetry(() => Promise.all([
       prisma.emailLog.findMany({
@@ -37,6 +44,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         // no credentials, no provider keys.
         select: {
           id: true,
+          status: true,
           to: true,
           subject: true,
           createdAt: true,
@@ -64,6 +72,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       to: row.to,
       subject: row.subject,
       attemptedAt: (row.uncertainAt ?? row.createdAt).toISOString(),
+      claimState: uncertainClaimState(row),
       provider: row.provider,
       providerMessageId: row.providerMessageId,
       rfcMessageId: row.rfcMessageId,

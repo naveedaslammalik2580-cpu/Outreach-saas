@@ -13,7 +13,6 @@ import {
 import { formatMessageIdHeader } from '@/lib/email/messageId'
 import { listUnsubscribeHeaders } from '@/lib/email/listUnsubscribe'
 import {
-  isAmbiguousProviderError,
   isAmbiguousProviderStatus,
   providerTimeoutSignal,
 } from '@/lib/email/providerAmbiguity'
@@ -21,12 +20,40 @@ import { prisma } from '@/lib/db/client'
 import { decrypt } from '@/lib/security/encryption'
 import { parseFromHeader } from '@/lib/email/fromAddress'
 import { gmailConfig, emailMatchesSender } from '@/lib/email/mailbox/gmail'
+import { principalBrandAccessWithin } from '@/lib/server/brandAccess'
 import type { ProviderSendOptions, ProviderSendResult } from './types'
 import { captureServerError, captureServerMessage } from '@/lib/observability/capture'
+
+export interface GmailMailboxBinding {
+  workspaceId: string
+  senderAccountId: string
+  ownerId: string
+  brandId: string
+  /**
+   * Outreach requires an active sender. The mailbox test send deliberately
+   * does not: a newly created sender starts inactive and its owner must be
+   * able to prove the connection before an admin activates it.
+   */
+  requireActiveSender?: boolean
+}
 
 export interface GmailSendOptions extends ProviderSendOptions {
   /** MailboxConnection row to send through. Set by sendEmail routing only. */
   mailboxConnectionId?: string
+  /**
+   * The exact binding this send is authorized for. A connection ID alone is
+   * never authority: the provider re-verifies workspace, sender, owner,
+   * brand access and sender state against the database before refreshing
+   * credentials and again immediately before the send call.
+   */
+  expectedBinding?: GmailMailboxBinding
+  /**
+   * Final eligibility fence, called after binding re-verification and
+   * immediately before the Gmail send request. False means stop: nothing
+   * is sent. Used for pause/cancel/edit/reply/suppression races that
+   * landed during token refresh.
+   */
+  beforeSend?: () => Promise<boolean>
 }
 
 function encodeHeader(value: string): string {
@@ -120,11 +147,22 @@ function classifyGmailHttpError(
   return { reason: 'PROVIDER_REJECTED' }
 }
 
-async function markExpired(connectionId: string, encryptedRefreshToken: string, error: string): Promise<void> {
+async function markExpired(
+  connection: { id: string; senderAccountId: string; workspaceId: string; ownerId: string },
+  encryptedRefreshToken: string,
+): Promise<void> {
   try {
     await prisma.mailboxConnection.updateMany({
-      where: { id: connectionId, status: 'CONNECTED', encryptedRefreshToken },
-      data: { status: 'EXPIRED', lastError: error.slice(0, 500) },
+      where: {
+        id: connection.id,
+        senderAccountId: connection.senderAccountId,
+        workspaceId: connection.workspaceId,
+        ownerId: connection.ownerId,
+        status: 'CONNECTED',
+        encryptedRefreshToken,
+      },
+      // Reason code only — raw provider text never lands in the database.
+      data: { status: 'EXPIRED', lastError: 'GMAIL_AUTH_EXPIRED' },
     })
   } catch (err) {
     captureServerError(err, { area: 'gmail:markExpired', provider: 'gmail' })
@@ -134,6 +172,7 @@ async function markExpired(connectionId: string, encryptedRefreshToken: string, 
 export async function refreshGmailAccessToken(
   connectionId: string,
   encryptedRefreshToken: string,
+  scope?: { senderAccountId: string; workspaceId: string; ownerId: string },
 ): Promise<
   | { accessToken: string }
   | { error: string; reason: string; retryAfterMs?: number }
@@ -167,10 +206,9 @@ export async function refreshGmailAccessToken(
     // message definitely did not go out, whatever the network did. It is a
     // pre-dispatch transient: the grant is not marked expired, because a
     // network failure says nothing about whether the grant is still valid.
-    const message = err instanceof Error ? err.message : 'Gmail token refresh failed'
     captureServerError(err, { area: 'gmail:refreshAccessToken', provider: 'gmail' })
     return {
-      error: `Gmail connection could not be refreshed. (${message})`,
+      error: 'Gmail connection could not be refreshed.',
       reason: 'GMAIL_TEMPORARY',
     }
   }
@@ -180,18 +218,19 @@ export async function refreshGmailAccessToken(
     error_description?: string
   }
   if (!response.ok || !data.access_token) {
-    const message = data.error_description ?? data.error ?? `Gmail token refresh failed (${response.status})`
+    // Classification reads data.error (a code); error_description is raw
+    // provider prose and is never returned, stored or logged.
     // Client configuration and access-token errors do not invalidate a grant.
     if (data.error === 'invalid_grant') {
-      await markExpired(connectionId, encryptedRefreshToken, message)
+      await markExpired({ id: connectionId, senderAccountId: scope?.senderAccountId ?? '', workspaceId: scope?.workspaceId ?? '', ownerId: scope?.ownerId ?? '' }, encryptedRefreshToken)
       return {
-        error: `Gmail connection expired — reconnect Gmail. (${message})`,
+        error: 'Gmail connection expired — reconnect Gmail.',
         reason: 'GMAIL_AUTH_EXPIRED',
       }
     }
     if (response.status === 429) {
       return {
-        error: `Gmail connection could not be refreshed. (${message})`,
+        error: 'Gmail connection could not be refreshed.',
         reason: 'GMAIL_RATE_LIMITED',
         retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after')),
       }
@@ -200,46 +239,98 @@ export async function refreshGmailAccessToken(
     // so it must not be marked expired.
     if (isAmbiguousProviderStatus(response.status)) {
       return {
-        error: `Gmail connection could not be refreshed. (${message})`,
+        error: 'Gmail connection could not be refreshed.',
         reason: 'GMAIL_TEMPORARY',
       }
     }
     // Any other definite refusal (for example invalid_client) is a
     // configuration problem a retry cannot fix, and does not expire the grant.
     return {
-      error: `Gmail connection could not be refreshed. (${message})`,
+      error: 'Gmail connection could not be refreshed.',
       reason: 'PROVIDER_REJECTED',
     }
   }
   return { accessToken: data.access_token }
 }
 
+interface VerifiedMailbox {
+  id: string
+  email: string
+  status: string
+  encryptedRefreshToken: string
+  workspaceId: string
+  senderAccountId: string
+  ownerId: string
+}
+
+/**
+ * Verifies the full expected binding against current database state:
+ * connection (id + sender + workspace + owner + CONNECTED + same credential
+ * when `ciphertext` is given), sender (owner + workspace + brand + email +
+ * active when required), and the owner's brand access. Returns null on any
+ * mismatch. This is the check that stops a disconnected, reassigned,
+ * replaced or brand-revoked mailbox from sending after token refresh.
+ */
+async function verifyMailboxBinding(
+  connectionId: string,
+  binding: GmailMailboxBinding,
+  ciphertext?: string,
+): Promise<VerifiedMailbox | null> {
+  const connection = await prisma.mailboxConnection.findFirst({
+    where: {
+      id: connectionId,
+      senderAccountId: binding.senderAccountId,
+      workspaceId: binding.workspaceId,
+      ownerId: binding.ownerId,
+      status: 'CONNECTED',
+      ...(ciphertext !== undefined ? { encryptedRefreshToken: ciphertext } : {}),
+    },
+    select: {
+      id: true, email: true, status: true, encryptedRefreshToken: true,
+      workspaceId: true, senderAccountId: true, ownerId: true,
+    },
+  })
+  if (!connection) return null
+  const sender = await prisma.senderAccount.findFirst({
+    where: {
+      id: binding.senderAccountId,
+      workspaceId: binding.workspaceId,
+      ownerId: binding.ownerId,
+      brandId: binding.brandId,
+    },
+    select: { id: true, email: true, isActive: true },
+  })
+  if (!sender) return null
+  if (binding.requireActiveSender !== false && !sender.isActive) return null
+  if (!emailMatchesSender(connection.email, sender.email)) return null
+  const brandOk = await principalBrandAccessWithin(
+    prisma as never,
+    binding.ownerId,
+    binding.workspaceId,
+    binding.brandId,
+  )
+  if (!brandOk) return null
+  return connection
+}
+
 export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSendResult> {
   if (!isEmailDeliveryEnabled()) {
     return { success: false, error: EMAIL_DELIVERY_DISABLED_MESSAGE, reason: 'DELIVERY_DISABLED' }
   }
-  if (!opts.mailboxConnectionId) {
+  if (!opts.mailboxConnectionId || !opts.expectedBinding) {
     return {
       success: false,
       error: 'No Gmail mailbox is connected for this sender',
       reason: 'GMAIL_DISCONNECTED',
     }
   }
+  const binding = opts.expectedBinding
   // Pre-dispatch lookups: a database failure here means nothing was sent, so
   // it is a definite, retryable transient — never ambiguous, and never a
   // reason to mark the grant expired.
-  let connection: {
-    id: string
-    email: string
-    status: string
-    encryptedRefreshToken: string
-    workspaceId: string
-  } | null
+  let connection: VerifiedMailbox | null
   try {
-    connection = await prisma.mailboxConnection.findUnique({
-      where: { id: opts.mailboxConnectionId },
-      select: { id: true, email: true, status: true, encryptedRefreshToken: true, workspaceId: true },
-    })
+    connection = await verifyMailboxBinding(opts.mailboxConnectionId, binding)
   } catch (err) {
     captureServerError(err, { area: 'gmail:mailboxLookup', provider: 'gmail' })
     return {
@@ -248,11 +339,11 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
       reason: 'GMAIL_TEMPORARY',
     }
   }
-  if (!connection || connection.status !== 'CONNECTED') {
+  if (!connection) {
     return {
       success: false,
       error: 'Gmail connection expired — reconnect Gmail.',
-      reason: connection?.status === 'EXPIRED' ? 'GMAIL_AUTH_EXPIRED' : 'GMAIL_DISCONNECTED',
+      reason: 'GMAIL_DISCONNECTED',
     }
   }
   if (!emailMatchesSender(connection.email, parseFromHeader(opts.from).email)) {
@@ -262,7 +353,11 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
       reason: 'PROVIDER_REJECTED',
     }
   }
-  const refreshed = await refreshGmailAccessToken(connection.id, connection.encryptedRefreshToken)
+  const refreshed = await refreshGmailAccessToken(connection.id, connection.encryptedRefreshToken, {
+    senderAccountId: connection.senderAccountId,
+    workspaceId: connection.workspaceId,
+    ownerId: connection.ownerId,
+  })
   if ('error' in refreshed) {
     return {
       success: false,
@@ -272,13 +367,16 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
     }
   }
 
-  // Refresh may take seconds. Check that the same grant is still active.
-  let active: { id: string } | null
+  // Refresh may take seconds. Re-verify the whole binding — same grant,
+  // same sender/owner/workspace/brand, still active and authorized —
+  // immediately before the send call.
+  let active: VerifiedMailbox | null
   try {
-    active = await prisma.mailboxConnection.findFirst({
-      where: { id: connection.id, status: 'CONNECTED', encryptedRefreshToken: connection.encryptedRefreshToken },
-      select: { id: true },
-    })
+    active = await verifyMailboxBinding(
+      connection.id,
+      binding,
+      connection.encryptedRefreshToken,
+    )
   } catch (err) {
     captureServerError(err, { area: 'gmail:mailboxRecheck', provider: 'gmail' })
     return {
@@ -295,6 +393,26 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
     }
   }
 
+  if (opts.beforeSend) {
+    let allowed = false
+    try {
+      allowed = await opts.beforeSend()
+    } catch (err) {
+      captureServerError(err, { area: 'gmail:finalFence', provider: 'gmail' })
+    }
+    if (!allowed) {
+      return {
+        success: false,
+        error: 'This send was stopped before it was sent.',
+        reason: 'SEND_STOPPED',
+      }
+    }
+  }
+
+  // Built before the try: a rendering throw is a definite pre-dispatch
+  // failure, while anything thrown by the fetch itself happened after the
+  // request was issued and may follow Gmail acceptance.
+  const raw = Buffer.from(buildGmailMime(opts), 'utf8').toString('base64url')
   try {
     const response = await fetch(
       'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',
@@ -306,25 +424,30 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          raw: Buffer.from(buildGmailMime(opts), 'utf8').toString('base64url'),
+          raw,
         }),
       },
     )
     const data = (await response.json().catch(() => null)) as {
       id?: string
       error?: {
-        message?: string
         status?: string
         errors?: Array<{ reason?: string }>
       }
     } | null
     if (!response.ok) {
-      const message = data?.error?.message ?? `Gmail error ${response.status}`
-      captureServerMessage(message, { area: 'gmail:send', workspaceId: connection.workspaceId, provider: 'gmail', status: response.status })
+      // Raw Gmail error prose is never returned, stored or logged; the
+      // structured reason code below carries everything callers need.
+      captureServerMessage('Gmail send rejected', { area: 'gmail:send', workspaceId: connection.workspaceId, provider: 'gmail', status: response.status })
       // 5xx/408 do not prove Gmail rejected the message. Uncertain; and
       // Gmail sends never fail over to another provider regardless.
       if (isAmbiguousProviderStatus(response.status)) {
-        return { success: false, error: message, reason: 'PROVIDER_UNCERTAIN', ambiguous: true }
+        return {
+          success: false,
+          error: 'Gmail did not confirm this message.',
+          reason: 'PROVIDER_UNCERTAIN',
+          ambiguous: true,
+        }
       }
       const errorReasons = (data?.error?.errors ?? [])
         .map((entry) => entry.reason)
@@ -336,7 +459,7 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
       )
       return {
         success: false,
-        error: message,
+        error: 'Gmail rejected this message.',
         reason: classified.reason,
         ...(classified.retryAfterMs !== undefined
           ? { retryAfterMs: classified.retryAfterMs }
@@ -356,14 +479,15 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
     }
     return { success: true, providerMessageId: data.id }
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Gmail send failed'
     captureServerError(err, { area: 'gmail:send', provider: 'gmail' })
-    const ambiguous = isAmbiguousProviderError(err)
+    // The request was issued; an unrecognised transport error does not
+    // prove non-acceptance. Default to uncertain — a blind retry of an
+    // accepted message is the duplicate this phase exists to prevent.
     return {
       success: false,
-      error: message,
-      reason: ambiguous ? 'PROVIDER_UNCERTAIN' : 'PROVIDER_REJECTED',
-      ambiguous,
+      error: 'Gmail did not confirm this message.',
+      reason: 'PROVIDER_UNCERTAIN',
+      ambiguous: true,
     }
   }
 }

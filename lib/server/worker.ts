@@ -37,6 +37,14 @@ import {
 /** How long a claim is valid before another worker may take over. */
 export const LEASE_MS = 2 * 60 * 1000
 
+/**
+ * Hard ceiling on lease renewal for one item. Provider calls are bounded
+ * (30s refresh + 30s send), so ten minutes is generous; beyond it the lease
+ * is allowed to lapse and the item is recovered as abandoned/uncertain
+ * instead of being held forever by a hung process.
+ */
+export const MAX_LEASE_RENEWAL_MS = 10 * 60 * 1000
+
 /** Rounds of enqueue → send in one call, so a 0-day follow-up goes out too. */
 const SEND_DUE_ROUNDS = 5
 
@@ -200,14 +208,14 @@ async function releaseAfterException(id: string, workerId: string, error: unknow
 async function claimOne(
   workerId: string,
   now: Date,
-  scope: { batchId?: string; excludeIds?: string[] } = {},
+  scope: { batchId?: string; excludeIds?: string[]; claimedByBatch?: Map<string, number> } = {},
 ): Promise<string | null> {
   // Losing a claim race must not abandon the whole pass, and a stale
   // candidate must never be claimed after another worker deferred it:
   // the claim update re-asserts runAfter as well as state/lease.
   const tried: string[] = [...(scope.excludeIds ?? [])]
   for (let attempt = 0; attempt < 5; attempt++) {
-    const candidate = await prisma.sendWorkItem.findFirst({
+    const candidates = await prisma.sendWorkItem.findMany({
       where: {
         state: { in: [WorkItemState.PENDING, WorkItemState.CLAIMED] },
         runAfter: { lte: now },
@@ -216,8 +224,20 @@ async function claimOne(
         OR: [{ state: WorkItemState.PENDING }, { leaseExpiresAt: { lt: now } }],
       },
       orderBy: { runAfter: 'asc' },
-      select: { id: true, state: true, leaseExpiresAt: true },
+      take: scope.claimedByBatch ? 50 : 1,
+      select: { id: true, batchId: true, state: true, leaseExpiresAt: true },
     })
+    // Fairness within a pass: among the oldest due window, prefer the batch
+    // this pass has claimed least, so one large batch cannot monopolize a
+    // shared mailbox while another approved batch starves. Quota itself is
+    // still enforced atomically at dispatch.
+    const candidate = scope.claimedByBatch
+      ? [...candidates].sort(
+          (a, b) =>
+            (scope.claimedByBatch!.get(a.batchId ?? '') ?? 0) -
+            (scope.claimedByBatch!.get(b.batchId ?? '') ?? 0),
+        )[0]
+      : candidates[0]
     if (!candidate) return null
     tried.push(candidate.id)
 
@@ -235,7 +255,13 @@ async function claimOne(
         leaseExpiresAt: new Date(now.getTime() + LEASE_MS),
       },
     })
-    if (claim.count === 1) return candidate.id
+    if (claim.count === 1) {
+      if (scope.claimedByBatch) {
+        const key = candidate.batchId ?? ''
+        scope.claimedByBatch.set(key, (scope.claimedByBatch.get(key) ?? 0) + 1)
+      }
+      return candidate.id
+    }
   }
   return null
 }
@@ -268,9 +294,10 @@ async function claimAndProcess(
   result: WorkerResult,
   _now: Date = new Date(),
 ): Promise<void> {
+  const claimedByBatch = new Map<string, number>()
   // Fresh time per claim: a long pass must not claim against a stale clock.
   while (result.claimed < max) {
-    const id = await claimOne(workerId, new Date())
+    const id = await claimOne(workerId, new Date(), { claimedByBatch })
     if (!id) break
     result.claimed += 1
     // #33: one bad item must not abort the loop or stay CLAIMED until lease
@@ -302,12 +329,55 @@ const SEQUENCE_ENQUEUE_BATCH_LIMIT = 50
  * `enqueueDueWork` re-checks batch state, approval version and step order
  * per batch, and its idempotency keys make re-queueing a no-op.
  */
+/**
+ * Deterministic spread for daily-limit deferrals: items deferred for quota
+ * wake across the first two hours of the next workspace day instead of all
+ * at midnight, so the reset is not a burst. The worker's per-pass bound
+ * still applies on top of this.
+ */
+export function quotaDeferralTime(workItemId: string, nextMidnight: Date): Date {
+  let hash = 0
+  for (let i = 0; i < workItemId.length; i++) {
+    hash = (hash * 31 + workItemId.charCodeAt(i)) >>> 0
+  }
+  return new Date(nextMidnight.getTime() + (hash % 120) * 60_000)
+}
+
+/**
+ * Batches paused by the old threshold behaviour (PAUSED_SENDER_CHANGE_REQUIRED
+ * with reason SENDER_THRESHOLD_REACHED) resume automatically: daily-limit
+ * deferral is not a user pause and must never need a manual resume. Only
+ * that exact state+reason pair is touched — user pauses, cancellations and
+ * reapproval parks are never auto-resumed.
+ */
+export async function resumeThresholdPausedBatches(): Promise<number> {
+  const resumed = await prisma.outreachBatch.updateMany({
+    where: {
+      state: BatchState.PAUSED_SENDER_CHANGE_REQUIRED,
+      pausedReason: 'SENDER_THRESHOLD_REACHED',
+    },
+    data: { state: BatchState.SCHEDULED, pausedReason: null },
+  })
+  return resumed.count
+}
+
 export async function enqueueDueSequenceWork(now: Date = new Date()): Promise<number> {
+  await resumeThresholdPausedBatches()
   // Active batches first: scanning due steps globally let paused/cancelled
   // batches' steps fill the window and starve batches that may actually send.
+  // Rotate the 50-batch window by tick so batches beyond the first page
+  // are not starved forever while earlier batches wait on quota.
+  const activeCount = await prisma.outreachBatch.count({
+    where: { state: { in: [BatchState.SCHEDULED, BatchState.SENDING] } },
+  })
+  const offset =
+    activeCount > SEQUENCE_ENQUEUE_BATCH_LIMIT
+      ? (Math.floor(now.getTime() / (5 * 60_000)) * SEQUENCE_ENQUEUE_BATCH_LIMIT) % activeCount
+      : 0
   const batches = await prisma.outreachBatch.findMany({
     where: { state: { in: [BatchState.SCHEDULED, BatchState.SENDING] } },
-    orderBy: { scheduledAt: 'asc' },
+    orderBy: [{ scheduledAt: 'asc' }, { id: 'asc' }],
+    skip: offset,
     take: SEQUENCE_ENQUEUE_BATCH_LIMIT,
     select: { id: true, workspaceId: true },
   })
@@ -490,7 +560,12 @@ async function processItem(id: string, workerId: string, result: WorkerResult): 
   // Keep the lease alive through slow checks and the provider call, so a
   // long send is not reclaimed underneath us. Renewal failure is not acted
   // on here: the pre-send fence and conditional finish below are the guards.
+  const renewalDeadline = Date.now() + MAX_LEASE_RENEWAL_MS
   const renewTimer = setInterval(() => {
+    if (Date.now() >= renewalDeadline) {
+      clearInterval(renewTimer)
+      return
+    }
     void renewWorkItemLease(id, workerId).catch(() => undefined)
   }, Math.floor(LEASE_MS / 3))
   renewTimer.unref?.()
@@ -539,6 +614,23 @@ async function processClaimedItem(
       if (await finish(WorkItemState.CANCELLED, 'Batch no longer exists')) result.skipped += 1
       return
     }
+    if (
+      batch.state === BatchState.PAUSED_SENDER_CHANGE_REQUIRED &&
+      batch.pausedReason === 'SENDER_THRESHOLD_REACHED'
+    ) {
+      // Legacy daily-limit pause: resume automatically and continue. The
+      // sender check below re-defers if today's limit is still exhausted.
+      await prisma.outreachBatch.updateMany({
+        where: {
+          id: batch.id,
+          state: BatchState.PAUSED_SENDER_CHANGE_REQUIRED,
+          pausedReason: 'SENDER_THRESHOLD_REACHED',
+        },
+        data: { state: BatchState.SCHEDULED, pausedReason: null },
+      })
+      batch.state = BatchState.SCHEDULED
+      batch.pausedReason = null
+    }
     if (batch.state !== BatchState.SCHEDULED && batch.state !== BatchState.SENDING) {
       // Paused (by user or for sender change), draft, approved-not-started,
       // completed or cancelled: nothing sends. The item is cancelled rather
@@ -578,6 +670,27 @@ async function processClaimedItem(
       })
       if (deferred) result.skipped += 1
       return
+    }
+    // A completed/stopped step must never send again, even if a duplicate
+    // work item (different key, stale queue row) survived. This is the last
+    // fence before dispatch for edit/re-approval and reclaim races.
+    if (item.batchStepNumber) {
+      const recipient = await prisma.batchRecipient.findFirst({
+        where: { batchId: item.batchId, leadId: item.leadId },
+        select: { id: true },
+      })
+      if (recipient) {
+        const stepRow = await prisma.batchRecipientStep.findFirst({
+          where: { recipientId: recipient.id, stepNumber: item.batchStepNumber },
+          select: { state: true },
+        })
+        if (stepRow && stepRow.state !== RecipientStepState.PENDING) {
+          if (await finish(WorkItemState.CANCELLED, `Step already ${stepRow.state}`)) {
+            result.skipped += 1
+          }
+          return
+        }
+      }
     }
     // A reply stops the sequence (`stopSequencesForLead`), but work claimed
     // while that ran could still be in flight. Re-check at send time: a lead who
@@ -642,7 +755,7 @@ async function processClaimedItem(
       // workspace-local day instead of being reclaimed every tick.
       const deferred = await transition({
         state: WorkItemState.PENDING,
-        runAfter: nextWorkspaceMidnight(new Date(), workspace?.timezone ?? 'UTC'),
+        runAfter: quotaDeferralTime(id, nextWorkspaceMidnight(new Date(), workspace?.timezone ?? 'UTC')),
         lastError: senderCheck.reason,
         claimedBy: null,
         leaseExpiresAt: null,
@@ -737,6 +850,12 @@ async function processClaimedItem(
     return
   }
 
+  if (dispatched.reason === 'SEND_STOPPED') {
+    // Paused/cancelled/edited/replied/suppressed after the pre-send fence:
+    // nothing was sent, step stays pending for resume/re-approval.
+    if (await finish(WorkItemState.CANCELLED, 'SEND_STOPPED')) result.skipped += 1
+    return
+  }
   // ── deferrals that must not consume an attempt or kill the step ────────
   if (
     dispatched.reason === 'GMAIL_DISCONNECTED' ||
@@ -764,7 +883,7 @@ async function processClaimedItem(
     const held = await transition({
       state: WorkItemState.PENDING,
       lastError: dispatched.reason,
-      runAfter: nextWorkspaceMidnight(new Date(), ws?.timezone ?? 'UTC'),
+      runAfter: quotaDeferralTime(id, nextWorkspaceMidnight(new Date(), ws?.timezone ?? 'UTC')),
       claimedBy: null,
       leaseExpiresAt: null,
     })
@@ -868,10 +987,16 @@ async function markStepFailed(
 }
 
 /**
- * Pauses a batch that has exhausted its sender for the day, once.
+ * Notifies once per day that a sender hit its daily limit.
  *
- * The dedupe key includes the workspace day, so the owner is told once per day
- * rather than on every polling pass.
+ * The batch is deliberately NOT paused: quota deferral is automatic, the
+ * deferred items wake after the workspace-local reset, and the batch
+ * continues without the user reopening the app, clicking Resume, or
+ * changing sender. (The old behaviour parked the batch in
+ * PAUSED_SENDER_CHANGE_REQUIRED, which nothing ever resumed — a 150-lead
+ * batch at 50/day stopped after day one.) A user pause or cancellation
+ * during the deferral still wins, because the worker re-checks batch
+ * state before every send.
  */
 async function pauseForThreshold(
   item: { batchId: string | null; workspaceId: string; ownerId: string; senderAccountId: string | null; brandId: string },
@@ -883,22 +1008,9 @@ async function pauseForThreshold(
     where: { id: item.batchId },
     select: { id: true, name: true, state: true },
   })
-  // A pause the user chose must not be overwritten by a threshold pause.
   if (!batch || batch.state === BatchState.PAUSED_BY_USER || batch.state === BatchState.CANCELLED) {
     return
   }
-
-  const paused = await prisma.outreachBatch.updateMany({
-    where: {
-      id: item.batchId,
-      state: { in: [BatchState.SCHEDULED, BatchState.SENDING, BatchState.APPROVED] },
-    },
-    data: {
-      state: BatchState.PAUSED_SENDER_CHANGE_REQUIRED,
-      pausedReason: 'SENDER_THRESHOLD_REACHED',
-    },
-  })
-  if (paused.count !== 1) return
 
   const day = new Date().toISOString().slice(0, 10)
   await notifyUser({
@@ -908,21 +1020,10 @@ async function pauseForThreshold(
     type: 'SENDER_THRESHOLD_REACHED',
     severity: 'WARNING',
     title: 'Daily sender limit reached',
-    message: `${senderName} reached its daily limit${dailyLimit !== undefined ? ` of ${dailyLimit} sends` : ''} today.`,
-    href: '/resources?tab=senders',
-    dedupeKey: `threshold:${item.senderAccountId}:${day}`,
-  })
-  await notifyOwnerAndAdmins({
-    brandId: item.brandId,
-    workspaceId: item.workspaceId,
-    ownerId: item.ownerId,
-    type: 'SENDER_CHANGE_REQUIRED',
-    severity: 'CRITICAL',
-    title: 'Sender change required',
     message:
-      `“${batch.name}” paused: ${senderName} reached its daily limit${dailyLimit !== undefined ? ` of ${dailyLimit} sends` : ''}. ` +
-      'Choose another sender assigned to you, or wait for the daily reset.',
+      `${senderName} reached its daily limit${dailyLimit !== undefined ? ` of ${dailyLimit} sends` : ''} today. ` +
+      `“${batch.name}” will automatically continue tomorrow — no action needed.`,
     href: `/batches/${batch.id}`,
-    dedupeKey: `sender-change:${batch.id}:${day}`,
+    dedupeKey: `threshold:${item.senderAccountId}:${day}`,
   })
 }

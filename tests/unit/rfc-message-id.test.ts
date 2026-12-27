@@ -123,7 +123,7 @@ test('two sends never share an identifier', async () => {
   for (const key of ['rfc-a', 'rfc-b']) {
     await dispatch.dispatchOutreach({
       workspaceId: 'ws1', brandId: 'brand1', ownerId: 'owner1', leadId: 'lead1',
-      senderAccountId: 'snd1', subject: 'Subject', body: 'Body',
+      senderAccountId: 'snd1', subject: `Subject ${key}`, body: 'Body',
       source: EmailSource.MANUAL, idempotencyKey: key,
     })
   }

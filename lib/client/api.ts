@@ -5,6 +5,8 @@ import { clientFetch } from './http'
 export interface ApiResponse<T> {
   data: T | null
   error: string | null
+  /** Machine-readable error code when the server sent one. */
+  errorCode?: string | null
 }
 
 export interface Pagination {
@@ -33,6 +35,7 @@ interface ServerResponse<T> {
   success: boolean
   data?: T
   error?: string
+  code?: string
 }
 
 function readCookie(name: string): string | null {
@@ -135,7 +138,7 @@ export async function apiRequest<T>(
     const json = (await res.json()) as ServerResponse<T>
 
     if (!res.ok || json.success === false) {
-      return { data: null, error: json.error ?? `Request failed (${res.status})` }
+      return { data: null, error: json.error ?? `Request failed (${res.status})`, errorCode: json.code ?? null }
     }
 
     return { data: (json.data as T) ?? null, error: null }

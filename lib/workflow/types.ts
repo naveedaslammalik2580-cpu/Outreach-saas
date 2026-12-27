@@ -86,9 +86,9 @@ export const BATCH_STATE_META: Record<
     description: 'Approved and queued for its scheduled send time.',
   },
   SENDING: {
-    label: 'Sending',
+    label: 'Sending now',
     tone: 'info',
-    description: 'Simulated sending is in progress.',
+    description: 'Sending is in progress.',
   },
   PAUSED_SENDER_CHANGE_REQUIRED: {
     label: 'Sender change required',
@@ -97,9 +97,9 @@ export const BATCH_STATE_META: Record<
       'The daily limit for this sender was reached. Choose another sender assigned to you, or wait for the daily reset.',
   },
   PAUSED_BY_USER: {
-    label: 'Paused',
+    label: 'Paused by you',
     tone: 'warning',
-    description: 'Paused manually. Resume when you are ready to continue.',
+    description: 'Paused by you. It will not resume automatically.',
   },
   COMPLETED: {
     label: 'Completed',

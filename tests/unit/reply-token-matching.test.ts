@@ -82,7 +82,7 @@ test('nothing is extracted when no reply address is configured', () => {
 const send = (h: Harness, key: string) =>
   h.load<typeof import('@/lib/server/dispatch')>('lib/server/dispatch.js').dispatchOutreach({
     brandId: 'brand1', workspaceId: 'ws1', ownerId: 'owner1', leadId: 'lead1', senderAccountId: 'snd1',
-    subject: 'Hello', body: 'Body', source: 'MANUAL' as never, idempotencyKey: key,
+    subject: `Hello ${key}`, body: 'Body', source: 'MANUAL' as never, idempotencyKey: key,
   })
 
 test('a send stores its token and hands the provider the matching Reply-To', async () => {

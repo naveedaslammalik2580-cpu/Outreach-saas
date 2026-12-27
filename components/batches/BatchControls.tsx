@@ -55,7 +55,11 @@ export function BatchControls({
   const dueCount = batch.dueStepCount ?? 0
   const [newSenderId, setNewSenderId] = useState('')
 
-  const needsSenderChange = batch.state === 'PAUSED_SENDER_CHANGE_REQUIRED'
+  // A daily-limit wait is not a sender-change problem: it resumes
+  // automatically. Only a reapproval park offers the sender switch.
+  const needsSenderChange =
+    batch.state === 'PAUSED_SENDER_CHANGE_REQUIRED' &&
+    batch.pausedReason !== 'SENDER_THRESHOLD_REACHED'
 
   const { data: sendersRes } = useSWR(`controls-senders-${batch.ownerId}-${batch.brandId}`, () =>
     getMemberSenders(batch.ownerId, batch.brandId),
@@ -103,8 +107,16 @@ export function BatchControls({
       <div>
         <h2 className="text-lg font-semibold text-ink">Sending controls</h2>
         <p className="text-xs text-muted mt-1 leading-relaxed">
-          {batch.stateDescription}
+          {batch.statusMessage ?? batch.stateDescription}
         </p>
+        {typeof batch.remainingCount === 'number' && batch.remainingCount > 0 && (
+          <p className="text-xs text-muted mt-1">
+            {batch.remainingCount} email{batch.remainingCount === 1 ? '' : 's'} remaining
+            {typeof batch.dailyRemaining === 'number'
+              ? ` · ${batch.dailyRemaining} of today's limit left`
+              : ''}
+          </p>
+        )}
       </div>
 
       {!terminal && !isOwner && <p className="text-sm text-muted">Only {batch.ownerName} can approve or send from their Gmail mailbox.</p>}
@@ -154,8 +166,8 @@ export function BatchControls({
             />
           </div>
           <p className="text-[10px] text-muted mt-1.5">
-            Only emails the provider accepted are counted. Failed, bounced,
-            skipped and unsubscribed recipients are not.
+            Sending capacity used today, including accepted, in-flight and
+            unconfirmed sends from this mailbox.
           </p>
         </div>
       )}
@@ -173,15 +185,14 @@ export function BatchControls({
             Manual sender change required
           </p>
           <p className="text-xs text-muted leading-relaxed">
-            This batch paused after {batch.dailyThreshold} successful sends from{' '}
-            {batch.senderName}. Choose another sender on this brand, or leave it
-            paused until the daily reset. Senders are never switched automatically.
+            This batch needs a sender decision before it can continue.
+            Choose another sender on this brand. Senders are never switched automatically.
           </p>
 
           {available.length === 0 ? (
             <p className="text-xs text-muted">
-              You have no other active sender available. Wait for the daily reset,
-              or connect another Gmail mailbox for this brand.
+              You have no other active sender available. Connect another Gmail
+              mailbox for this brand.
             </p>
           ) : (
             <div className="flex flex-col sm:flex-row gap-2">

@@ -79,18 +79,19 @@ test('pause cancels queued work and resume reactivates it exactly once', async (
   process.env['BACKGROUND_JOBS_ENABLED'] = 'false'
 })
 
-test('a threshold-paused batch does not send from the worker without resume', async () => {
+test('a legacy threshold-paused batch auto-resumes and sends when capacity exists', async () => {
   const { h, worker } = await setup('PAUSED_SENDER_CHANGE_REQUIRED')
+  h.prisma.outreachBatch.rows[0]!['pausedReason'] = 'SENDER_THRESHOLD_REACHED'
   // A due work item survived the pause (e.g. claimed at pause time).
   await h.prisma.sendWorkItem.create({ data: {
     id: 'wi1', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'owner1', leadId: 'lead1',
     batchId: 'b1', batchStepNumber: 1, approvalVersion: 1, senderAccountId: 'snd1',
     subject: 'Hello', body: 'First', state: 'PENDING',
-    runAfter: new Date(Date.now() - HOUR), idempotencyKey: 'batch:b1:r1:step:1:v1',
+    runAfter: new Date(Date.now() - HOUR), idempotencyKey: 'seq:b1:r1:1:v1',
   } })
   await worker.runSequenceWorker({ workerId: 'w1' })
-  assert.equal(h.provider.calls.length, 0, 'paused batch must not send even with capacity available')
-  assert.equal(step(h, 'rs1')['state'], 'PENDING', 'step stays pending for resume')
+  assert.equal(h.provider.calls.length, 1, 'daily-limit pause resumes automatically')
+  assert.equal(step(h, 'rs1')['state'], 'SENT')
   process.env['BACKGROUND_JOBS_ENABLED'] = 'false'
 })
 

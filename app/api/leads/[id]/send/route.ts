@@ -1,4 +1,3 @@
-import crypto from 'crypto'
 import type { NextRequest, NextResponse } from 'next/server'
 import { EmailSource } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
@@ -55,8 +54,35 @@ export async function POST(
     if (!subject?.trim()) return errorResponse('Subject is required')
     if (!messageBody?.trim()) return errorResponse('Body is required')
 
+    // The nonce is the durable identity of this logical send. It is
+    // required and must be a real random token: generating a substitute
+    // server-side would turn every retry into a new send, and an empty or
+    // predictable nonce would collide unrelated messages forever.
+    const nonce = str(body, 'idempotencyNonce')
+    if (!nonce || !/^[A-Za-z0-9_-]{16,128}$/.test(nonce)) {
+      return errorResponse(
+        'A valid idempotency nonce is required to send. Refresh and try again.',
+        400,
+        'INVALID_IDEMPOTENCY_NONCE',
+      )
+    }
+    const idempotencyKey = manualIdempotencyKey(lead.id, actor.userId, nonce)
+    // A replay of an already-claimed operation must return its existing
+    // result without side effects — in particular without pausing a
+    // sequence again or refusing on the sequence check.
+    const replay = await prisma.emailLog.findFirst({
+      where: {
+        idempotencyKey,
+        workspaceId: actor.workspaceId,
+        brandId: lead.brandId,
+        leadId: lead.id,
+        ownerId: lead.ownerId,
+      },
+      select: { id: true },
+    })
+
     // Never let a one-off quietly overlap automated outreach to the same lead.
-    const active = await activeSequenceForLead(lead.id, actor.workspaceId)
+    const active = replay ? null : await activeSequenceForLead(lead.id, actor.workspaceId)
     if (active && !bool(body, 'pauseSequence')) {
       return errorResponse(
         `“${active.name}” is still sending to this lead. Pause that sequence first, or confirm ` +
@@ -69,10 +95,6 @@ export async function POST(
       if (batch) await pauseBatch(batch)
     }
 
-    // A caller-supplied nonce makes a retried submit idempotent; without one a
-    // fresh key is generated so each deliberate press sends once.
-    const nonce = str(body, 'idempotencyNonce') ?? crypto.randomUUID()
-
     const result = await dispatchOutreach({
       workspaceId: actor.workspaceId,
       // Taken from the lead, never from the request body: the identity a
@@ -84,7 +106,8 @@ export async function POST(
       subject,
       body: messageBody,
       source: EmailSource.MANUAL,
-      idempotencyKey: manualIdempotencyKey(lead.id, actor.userId, nonce),
+      idempotencyKey,
+      confirmDuplicate: bool(body, 'confirmDuplicate'),
     })
 
     if (!result.ok) {
@@ -95,7 +118,10 @@ export async function POST(
             ? 404
             : result.reason === 'PROVIDER_UNCERTAIN'
               ? 202
-              : 422
+              : result.reason === 'DUPLICATE_CONFIRMATION_REQUIRED' ||
+                  result.reason === 'IDEMPOTENCY_KEY_REUSED'
+                ? 409
+                : 422
       // 202 for an uncertain outcome: the request was accepted, but delivery is
       // genuinely unknown and must be reconciled rather than retried.
       if (status === 202) {
@@ -104,7 +130,7 @@ export async function POST(
           202,
         )
       }
-      return errorResponse(result.error ?? 'Send failed', status)
+      return errorResponse(result.error ?? 'Send failed', status, result.reason)
     }
 
     return successResponse({

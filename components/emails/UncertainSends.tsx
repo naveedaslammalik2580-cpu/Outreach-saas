@@ -75,8 +75,8 @@ export function UncertainSends() {
           Awaiting reconciliation
         </h2>
         <p className="text-sm text-muted mt-1">
-          The provider call for these messages did not complete cleanly, so we do
-          not know whether they were accepted. They are held here rather than
+          Delivery could not be confirmed for these messages: the provider call
+          did not complete cleanly, so we do not know whether they were accepted. They are held here rather than
           retried: sending again could deliver a second copy to a real person.
         </p>
       </div>
@@ -162,6 +162,11 @@ export function UncertainSends() {
                   <td className="px-3 py-2.5 text-muted font-mono text-xs whitespace-nowrap">
                     {format(new Date(row.attemptedAt), 'MMM d, HH:mm')}
                     <span className="block">{row.provider ?? 'provider unknown'}</span>
+                    <span className="block">
+                      {row.claimState === 'ABANDONED'
+                        ? 'interrupted while sending'
+                        : 'delivery could not be confirmed'}
+                    </span>
                   </td>
                   <td className="px-3 py-2.5 font-mono text-xs text-muted break-all max-w-[220px]">
                     {row.providerMessageId ? (

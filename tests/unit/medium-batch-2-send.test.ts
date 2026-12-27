@@ -104,7 +104,7 @@ test('#17 network failure and undecryptable token are reported as not revoked', 
   const mailbox = h.load<Mailbox>('lib/email/mailbox/gmail.js')
   const net = await mailbox.disconnectGmail('snd1')
   assert.equal(net.googleGrantRevoked, false)
-  assert.match(net.revokeError ?? '', /fetch failed/)
+  assert.match(net.revokeError ?? '', /Google revoke request failed/)
 
   const h2 = createHarness()
   await seedMailbox(h2, 'not-encrypted')
@@ -212,7 +212,7 @@ async function runCallback(google: {
   } as NodeJS.Module
 
   const mailbox = h.load<Mailbox>('lib/email/mailbox/gmail.js')
-  const flow = mailbox.createOAuthFlow('owner1', 'snd1')
+  const flow = mailbox.createOAuthFlow('owner1', 'snd1', { workspaceId: 'ws1', brandId: 'brand1', senderEmail: 'owner-sender@example.com', expectedVersion: null })
 
   const calls: string[] = []
   globalThis.fetch = (async (url: string) => {
@@ -317,7 +317,7 @@ async function dispatchAs(
     ownerId,
     leadId,
     senderAccountId: 'snd1',
-    subject: 'Hello',
+    subject: `Hello ${key}`,
     body: 'Body',
     source: 'MANUAL',
     idempotencyKey: key,
@@ -429,7 +429,7 @@ test('#26 Gmail: send 5xx/malformed success ambiguous, 4xx definite, refresh fai
   const h = createHarness()
   await seedMailbox(h)
   const provider = h.load<GmailProvider>('lib/email/providers/gmail.js')
-  const send = () => provider.sendViaGmail({ ...message, from: 'owner-sender@example.com', mailboxConnectionId: 'mc1' })
+  const send = () => provider.sendViaGmail({ ...message, from: 'owner-sender@example.com', mailboxConnectionId: 'mc1', expectedBinding: { workspaceId: 'ws1', senderAccountId: 'snd1', ownerId: 'owner1', brandId: 'brand1' } })
 
   const gmailStub = (sendResponse: () => Promise<Response>) => {
     const inits: Array<RequestInit | undefined> = []

@@ -46,7 +46,9 @@ function describe(step: AutomatedStep): { label: string; tone: 'neutral' | 'info
   }
   if (step.batchState === 'PAUSED_BY_USER') return { label: 'Paused by you', tone: 'warning' }
   if (step.batchState === 'PAUSED_SENDER_CHANGE_REQUIRED') {
-    return { label: 'Paused — sender change required', tone: 'warning' }
+    return step.batchPausedReason === 'SENDER_THRESHOLD_REACHED'
+      ? { label: 'Waiting for daily limit reset', tone: 'warning' }
+      : { label: 'Approval required', tone: 'warning' }
   }
   if (step.batchState === 'READY_FOR_REVIEW' || step.batchState === 'DRAFT') {
     return { label: 'Waiting for approval', tone: 'neutral' }

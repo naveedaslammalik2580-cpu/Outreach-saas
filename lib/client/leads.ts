@@ -281,7 +281,9 @@ export interface OneOffSendData extends SendLeadEmailData {
    * Stable per compose session: a double-click or retried submit replays the
    * same logical send instead of delivering a second copy.
    */
-  idempotencyNonce?: string
+  idempotencyNonce: string
+  /** Explicit confirmation to repeat an identical recent message. */
+  confirmDuplicate?: boolean
 }
 
 export function sendOneOffEmail(

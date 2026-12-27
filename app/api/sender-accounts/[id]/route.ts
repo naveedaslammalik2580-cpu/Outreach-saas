@@ -5,7 +5,11 @@ import { withAuth } from '@/lib/auth/withAuth'
 import type { AuthContext } from '@/lib/auth/withAuth'
 import { getSenderAccountById, updateSenderAccount, deleteSenderAccount, SenderSignatureError } from '@/lib/db'
 import { successResponse, errorResponse, notFoundResponse } from '@/lib/api/response'
-import { disconnectGmail } from '@/lib/email/mailbox/gmail'
+import {
+  StaleMailboxConnectionError,
+  currentMailboxVersion,
+  disconnectGmail,
+} from '@/lib/email/mailbox/gmail'
 import { updateSenderAccountSchema } from '@/lib/api/validation'
 
 export const dynamic = 'force-dynamic'
@@ -96,7 +100,22 @@ export async function DELETE(
       if (existing.mailboxConnection && existing.ownerId !== resolved.actor.userId) {
         return errorResponse('Only the mailbox owner can remove a Gmail sender.', 403)
       }
-      const result = existing.mailboxConnection ? await disconnectGmail(existing.id) : null
+      let result = null
+      if (existing.mailboxConnection) {
+        try {
+          result = await disconnectGmail({
+            senderAccountId: existing.id,
+            workspaceId: existing.workspaceId,
+            ownerId: existing.ownerId,
+            expectedVersion: await currentMailboxVersion(existing.id, existing.workspaceId),
+          })
+        } catch (error) {
+          if (error instanceof StaleMailboxConnectionError) {
+            return errorResponse('Sender changed. Refresh before deleting.', 409)
+          }
+          throw error
+        }
+      }
       const deleted = await deleteSenderAccount(params.id, resolved.actor.workspaceId)
       if (!deleted) return errorResponse('Failed to delete sender account. Refresh and check Gmail permissions.', 500)
       if (deleted.count !== 1) return errorResponse('Sender changed. Refresh before deleting.', 409)

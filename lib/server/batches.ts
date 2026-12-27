@@ -19,6 +19,7 @@ import { notifyUser, notifyOwnerAndAdmins } from './notifications'
 import { checkSenderEligibility, resolveDefaultSender } from './senderPolicy'
 import { principalBrandAccessWithin } from './brandAccess'
 import { stripC0Controls } from '@/lib/security/sanitiser'
+import { readSenderUsage, workspaceDay, effectiveSenderDailyLimit } from './quota'
 import { captureServerError } from '@/lib/observability/capture'
 
 /** States from which a user may pause. */
@@ -118,7 +119,7 @@ export function batchNeedsReapproval(batch: {
 const batchInclude = {
   steps: { orderBy: { stepNumber: 'asc' } },
   recipients: { include: { steps: { orderBy: { stepNumber: 'asc' } } } },
-  senderAccount: { select: { id: true, name: true, email: true, isActive: true, dailyLimit: true, warmupStatus: true } },
+  senderAccount: { select: { id: true, name: true, email: true, isActive: true, dailyLimit: true, warmupStatus: true, mailboxConnection: { select: { status: true } } } },
   owner: { select: { id: true, name: true, defaultSenderAccountId: true } },
   brand: { select: { id: true, name: true, slug: true, status: true } },
 } satisfies Prisma.OutreachBatchInclude
@@ -1047,6 +1048,38 @@ export async function enqueueDueWork(batch: BatchWithRelations, at = new Date())
     if (due.length === 0) return 0
   }
 
+  // Quota-deferred items wake at their staggered reset time. If capacity
+  // has returned earlier (new workspace day, limit raised, reservation
+  // released), pull them forward so sending continues without waiting for
+  // the original wake time. Only threshold/daily-limit deferrals move;
+  // retry backoff and user pauses are untouched.
+  if (batch.senderAccount) {
+    const workspace = await prisma.workspace.findUnique({
+      where: { id: batch.workspaceId },
+      select: { timezone: true },
+    })
+    const limit = effectiveSenderDailyLimit(batch.senderAccount)
+    const usage = await readSenderUsage(
+      {
+        workspaceId: batch.workspaceId,
+        senderAccountId: batch.senderAccountId,
+        day: workspaceDay(at, workspace?.timezone ?? 'UTC'),
+      },
+      limit,
+    )
+    if (usage.used < limit) {
+      await prisma.sendWorkItem.updateMany({
+        where: {
+          idempotencyKey: { in: due.map((item) => item.idempotencyKey) },
+          state: WorkItemState.PENDING,
+          lastError: { in: ['SENDER_THRESHOLD_REACHED', 'GMAIL_DAILY_LIMIT'] },
+          runAfter: { gt: at },
+        },
+        data: { runAfter: at },
+      })
+    }
+  }
+
   // Reactivate work cancelled while its step stayed PENDING and due — a
   // pause cancels PENDING/CLAIMED items, and an uncertain-not-sent requeue
   // does the same; without this, resume could never re-queue because the deterministic
@@ -1056,15 +1089,42 @@ export async function enqueueDueWork(batch: BatchWithRelations, at = new Date())
   // so the dispatch attempt-scoped key is fresh and cannot replay a send the
   // provider may already have accepted under the old attempt number.
   // Grouped by the fields that differ per item so this stays a few statements.
+  // Attempts only advance when the previous attempt actually reached
+  // dispatch (an EmailLog exists for its attempt key). Pause/resume cycles
+  // that cancelled work before any send must not burn the retry budget;
+  // when a log does exist, the fresh attempt key prevents replaying it.
+  const cancelledItems = await prisma.sendWorkItem.findMany({
+    where: {
+      idempotencyKey: { in: due.map((item) => item.idempotencyKey) },
+      state: WorkItemState.CANCELLED,
+    },
+    select: { idempotencyKey: true, attempts: true },
+  })
+  const attemptKeys = cancelledItems.map(
+    (item: { idempotencyKey: string; attempts: number }) => `${item.idempotencyKey}:attempt:${item.attempts}`,
+  )
+  const attemptedLogs = attemptKeys.length
+    ? await prisma.emailLog.findMany({
+        where: { idempotencyKey: { in: attemptKeys } },
+        select: { idempotencyKey: true },
+      })
+    : []
+  const attempted = new Set(attemptedLogs.map((log: { idempotencyKey: string }) => log.idempotencyKey))
+  const incrementKeys = new Set(
+    cancelledItems
+      .filter((item: { idempotencyKey: string; attempts: number }) => attempted.has(`${item.idempotencyKey}:attempt:${item.attempts}`))
+      .map((item: { idempotencyKey: string }) => item.idempotencyKey),
+  )
   let reactivated = 0
-  const groups = new Map<string, { keys: string[]; item: (typeof due)[number] }>()
+  const groups = new Map<string, { keys: string[]; item: (typeof due)[number]; increment: boolean }>()
   for (const item of due) {
-    const groupKey = [item.runAfter instanceof Date ? item.runAfter.toISOString() : String(item.runAfter), item.senderAccountId, item.subject, item.body].join('\u0000')
+    const increment = incrementKeys.has(item.idempotencyKey)
+    const groupKey = [item.runAfter instanceof Date ? item.runAfter.toISOString() : String(item.runAfter), item.senderAccountId, item.subject, item.body, increment].join('\u0000')
     const group = groups.get(groupKey)
     if (group) group.keys.push(item.idempotencyKey)
-    else groups.set(groupKey, { keys: [item.idempotencyKey], item })
+    else groups.set(groupKey, { keys: [item.idempotencyKey], item, increment })
   }
-  for (const { keys, item } of groups.values()) {
+  for (const { keys, item, increment } of groups.values()) {
     const { count } = await prisma.sendWorkItem.updateMany({
       where: { idempotencyKey: { in: keys }, state: WorkItemState.CANCELLED },
       data: {
@@ -1077,7 +1137,7 @@ export async function enqueueDueWork(batch: BatchWithRelations, at = new Date())
         claimedAt: null,
         leaseExpiresAt: null,
         lastError: null,
-        attempts: { increment: 1 },
+        ...(increment ? { attempts: { increment: 1 } } : {}),
       },
     })
     reactivated += count
@@ -1113,26 +1173,37 @@ export async function enqueueDueWork(batch: BatchWithRelations, at = new Date())
  * The follow-up clock starts from the accepted send, not from import or
  * approval, so "3 days after the last email" means what a user expects.
  */
-export async function recordStepSent(input: {
-  recipientId: string
-  stepNumber: number
-  emailLogId: string
-  acceptedAt: Date
-}): Promise<void> {
-  const recipient = await prisma.batchRecipient.findUnique({
+export async function recordStepSent(
+  input: {
+    recipientId: string
+    stepNumber: number
+    emailLogId: string
+    acceptedAt: Date
+  },
+  db: Prisma.TransactionClient | typeof prisma = prisma,
+): Promise<void> {
+  const recipient = await db.batchRecipient.findUnique({
     where: { id: input.recipientId },
     include: { batch: { include: { steps: true } }, steps: true },
   })
   if (!recipient) return
 
-  // Only a PENDING step becomes SENT: a step already SKIPPED/FAILED (reply,
-  // unsubscribe, cancel) or already SENT must never be resurrected or
-  // re-stamped by a late/duplicate completion callback.
-  const claimed = await prisma.batchRecipientStep.updateMany({
+  // A PENDING step becomes SENT. The one repair allowed is a step skipped
+  // only because the batch was cancelled while this send was already in
+  // flight and Gmail accepted it: history must say SENT, without reopening
+  // the batch or scheduling follow-ups (guarded below). Reply/unsubscribe
+  // skips and FAILED steps are never resurrected here.
+  const batchState = (recipient.batch as { state?: string }).state
+  const claimed = await db.batchRecipientStep.updateMany({
     where: {
       recipientId: input.recipientId,
       stepNumber: input.stepNumber,
-      state: RecipientStepState.PENDING,
+      OR: [
+        { state: RecipientStepState.PENDING },
+        ...(batchState === BatchState.CANCELLED
+          ? [{ state: RecipientStepState.SKIPPED, stopReason: 'BATCH_CANCELLED' }]
+          : []),
+      ],
     },
     data: {
       state: RecipientStepState.SENT,
@@ -1143,10 +1214,11 @@ export async function recordStepSent(input: {
   })
   if (claimed.count === 0) return
 
+  if (batchState === BatchState.CANCELLED) return
   const next = recipient.batch.steps.find((s) => s.stepNumber === input.stepNumber + 1)
   if (next) {
     // Only schedule a next step that is still PENDING and not already timed.
-    await prisma.batchRecipientStep.updateMany({
+    await db.batchRecipientStep.updateMany({
       where: {
         recipientId: input.recipientId,
         stepNumber: next.stepNumber,
@@ -1157,7 +1229,7 @@ export async function recordStepSent(input: {
     })
   }
 
-  await settleBatchCompletion(recipient.batchId)
+  await settleBatchCompletion(recipient.batchId, db)
 }
 
 /**
@@ -1242,19 +1314,22 @@ export async function stopSequencesForLead(
  * Sending the initial email to everyone is not completion — outstanding
  * follow-ups still belong to the batch.
  */
-export async function settleBatchCompletion(batchId: string): Promise<void> {
-  const pending = await prisma.batchRecipientStep.count({
+export async function settleBatchCompletion(
+  batchId: string,
+  db: Prisma.TransactionClient | typeof prisma = prisma,
+): Promise<void> {
+  const pending = await db.batchRecipientStep.count({
     where: { recipient: { batchId }, state: RecipientStepState.PENDING },
   })
   if (pending > 0) return
 
-  const batch = await prisma.outreachBatch.findUnique({
+  const batch = await db.outreachBatch.findUnique({
     where: { id: batchId },
     select: { id: true, name: true, state: true, workspaceId: true, ownerId: true, brandId: true },
   })
   if (!batch || !COMPLETABLE.includes(batch.state)) return
 
-  const claimed = await prisma.outreachBatch.updateMany({
+  const claimed = await db.outreachBatch.updateMany({
     where: { id: batchId, state: { in: COMPLETABLE } },
     data: { state: BatchState.COMPLETED, pausedReason: null },
   })

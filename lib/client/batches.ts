@@ -23,6 +23,11 @@ export interface BatchView extends AutomationBatch {
   dailyThreshold: number
   /** Pending steps already due; "Send due follow-ups" is offered only when > 0. */
   dueStepCount?: number
+  /** Customer-facing status, e.g. "Waiting for daily limit reset …". */
+  statusMessage?: string
+  nextEligibleAt?: string | null
+  remainingCount?: number
+  dailyRemaining?: number
 }
 
 export interface ListBatchesParams {

@@ -55,12 +55,29 @@ export const GMAIL_OAUTH_COOKIE = 'gmail_oauth'
 export const GMAIL_OAUTH_COOKIE_PATH = GMAIL_CALLBACK_PATH
 export const GMAIL_OAUTH_TTL_SECONDS = 10 * 60
 
+export interface OAuthBinding {
+  workspaceId: string
+  brandId: string
+  senderEmail: string
+  /** Version of the connection that existed when consent started (null = none). */
+  expectedVersion: string | null
+}
+
 interface StatePayload {
   userId: string
   senderAccountId: string
   /** SHA-256 (hex) of the one-time nonce held in the browser cookie. */
   nonceHash: string
   exp: number
+  /**
+   * The exact sender binding consent was started for. The callback refuses
+   * to store when ownership, workspace, brand, sender email or the prior
+   * credential version changed while consent was in flight — a stale
+   * consent must never overwrite a newer connection or resurrect a
+   * disconnect. Absent only in states minted before this binding existed;
+   * those are refused at the callback (10-minute TTL makes that harmless).
+   */
+  binding?: OAuthBinding
 }
 
 function stateSecret(): string {
@@ -79,7 +96,7 @@ export interface OAuthFlow {
   codeChallenge: string
 }
 
-export function createOAuthFlow(userId: string, senderAccountId: string): OAuthFlow {
+export function createOAuthFlow(userId: string, senderAccountId: string, binding?: OAuthBinding): OAuthFlow {
   const nonce = crypto.randomBytes(32).toString('base64url')
   const codeVerifier = crypto.randomBytes(32).toString('base64url')
   const payload: StatePayload = {
@@ -87,6 +104,7 @@ export function createOAuthFlow(userId: string, senderAccountId: string): OAuthF
     senderAccountId,
     nonceHash: sha256Hex(nonce),
     exp: Date.now() + GMAIL_OAUTH_TTL_SECONDS * 1000,
+    ...(binding ? { binding } : {}),
   }
   const body = b64url(Buffer.from(JSON.stringify(payload), 'utf8'))
   const sig = b64url(crypto.createHmac('sha256', stateSecret()).update(body).digest())
@@ -183,7 +201,10 @@ export async function exchangeCodeForTokens(
     error_description?: string
   }
   if (!response.ok || !data.access_token) {
-    throw new Error(data.error_description ?? data.error ?? `Google token exchange failed (${response.status})`)
+    // Never propagate Google's raw error_description: it can echo request
+    // details. The status is enough for the operator; the user sees a
+    // generic refusal either way.
+    throw new Error(`Google token exchange failed (${response.status})`)
   }
   return {
     accessToken: data.access_token,
@@ -239,6 +260,8 @@ export interface OwnedSender {
   email: string
   ownerId: string
   workspaceId: string
+  brandId: string
+  isActive: boolean
 }
 
 /**
@@ -253,18 +276,70 @@ export async function loadOwnedSender(
 ): Promise<OwnedSender | null> {
   const sender = await prisma.senderAccount.findFirst({
     where: { id: senderAccountId, workspaceId },
-    select: { id: true, email: true, ownerId: true, workspaceId: true },
+    select: { id: true, email: true, ownerId: true, workspaceId: true, brandId: true, isActive: true },
   })
   if (!sender || sender.ownerId !== userId) return null
   return sender
 }
 
+/**
+ * Credential version of a stored connection: a hash of status + ciphertext.
+ * The ciphertext is re-encrypted with a fresh IV on every store, so any
+ * replacement, disconnect or expiry changes the version. Used to fence
+ * stale OAuth consents and stale disconnects without a schema column.
+ */
+export function mailboxConnectionVersion(
+  connection: { status: string; encryptedRefreshToken: string } | null | undefined,
+): string | null {
+  if (!connection) return null
+  return sha256Hex(`${connection.status}\n${connection.encryptedRefreshToken}`)
+}
+
+/** Current credential version for one sender's connection (null = none). */
+export async function currentMailboxVersion(
+  senderAccountId: string,
+  workspaceId: string,
+): Promise<string | null> {
+  const connection = await prisma.mailboxConnection.findUnique({
+    where: { senderAccountId_workspaceId: { senderAccountId, workspaceId } },
+    select: { status: true, encryptedRefreshToken: true },
+  })
+  return mailboxConnectionVersion(connection)
+}
+
+export class StaleMailboxConnectionError extends Error {
+  constructor() {
+    super('Mailbox connection changed while consent was in flight')
+    this.name = 'StaleMailboxConnectionError'
+  }
+}
+
+export interface StoredGmailConnection {
+  id: string
+  provider: string
+  status: string
+  email: string
+  connectedAt: Date
+  /** Ciphertext of the grant this store replaced, when it replaced one. */
+  previousEncryptedRefreshToken: string | null
+}
+
+/**
+ * Stores a connection, optionally fenced on the credential version consent
+ * started from. With `expectedVersion` set (including null = "no connection
+ * existed"), a connection that changed in the meantime — a newer connect,
+ * a disconnect, an expiry — makes this store refuse with
+ * StaleMailboxConnectionError instead of overwriting it. The conditional
+ * update is guarded by the exact prior status + ciphertext, so the check
+ * and the write cannot be split by a concurrent store.
+ */
 export async function storeGmailConnection(input: {
   sender: OwnedSender
   connectedEmail: string
   refreshToken: string
   scope: string
-}) {
+  expectedVersion?: string | null
+}): Promise<StoredGmailConnection> {
   const data = {
     provider: 'GMAIL' as const,
     status: 'CONNECTED' as const,
@@ -276,12 +351,61 @@ export async function storeGmailConnection(input: {
     ownerId: input.sender.ownerId,
     workspaceId: input.sender.workspaceId,
   }
-  return prisma.mailboxConnection.upsert({
+  const select = { id: true, provider: true, status: true, email: true, connectedAt: true } as const
+  if (input.expectedVersion === undefined) {
+    const row = await prisma.mailboxConnection.upsert({
+      where: { senderAccountId_workspaceId: { senderAccountId: input.sender.id, workspaceId: input.sender.workspaceId } },
+      create: { senderAccountId: input.sender.id, ...data },
+      update: data,
+      select,
+    })
+    return { ...row, previousEncryptedRefreshToken: null }
+  }
+  const existing = await prisma.mailboxConnection.findUnique({
     where: { senderAccountId_workspaceId: { senderAccountId: input.sender.id, workspaceId: input.sender.workspaceId } },
-    create: { senderAccountId: input.sender.id, ...data },
-    update: data,
-    select: { id: true, provider: true, status: true, email: true, connectedAt: true },
+    select: { id: true, status: true, encryptedRefreshToken: true },
   })
+  if (mailboxConnectionVersion(existing) !== input.expectedVersion) {
+    throw new StaleMailboxConnectionError()
+  }
+  if (!existing) {
+    try {
+      const row = await prisma.mailboxConnection.create({
+        data: { senderAccountId: input.sender.id, ...data },
+        select,
+      })
+      return { ...row, previousEncryptedRefreshToken: null }
+    } catch (error) {
+      // Lost a create race: a connection now exists that consent never saw.
+      if ((error as { code?: unknown })?.code === 'P2002') throw new StaleMailboxConnectionError()
+      throw error
+    }
+  }
+  const changed = await prisma.mailboxConnection.updateMany({
+    where: {
+      id: existing.id,
+      senderAccountId: input.sender.id,
+      workspaceId: input.sender.workspaceId,
+      ownerId: input.sender.ownerId,
+      status: existing.status,
+      encryptedRefreshToken: existing.encryptedRefreshToken,
+    },
+    data,
+  })
+  if (changed.count !== 1) throw new StaleMailboxConnectionError()
+  const row = await prisma.mailboxConnection.findUnique({ where: { id: existing.id }, select })
+  if (!row) throw new StaleMailboxConnectionError()
+  return { ...row, previousEncryptedRefreshToken: existing.encryptedRefreshToken || null }
+}
+
+/** Decrypts a stored credential for revocation; null when undecryptable. */
+export function decryptStoredToken(encryptedRefreshToken: string): string | null {
+  if (!encryptedRefreshToken) return null
+  try {
+    return decrypt(encryptedRefreshToken)
+  } catch {
+    return null
+  }
 }
 
 export interface RevokeResult {
@@ -311,16 +435,43 @@ export async function revokeGoogleGrant(refreshToken: string): Promise<RevokeRes
     if (response.status === 400 && data.error === 'invalid_token') {
       return { revoked: true }
     }
-    return {
-      revoked: false,
-      error: `Google revoke failed (${response.status}${data.error ? `: ${data.error}` : ''})`,
-    }
-  } catch (err) {
-    return {
-      revoked: false,
-      error: err instanceof Error ? err.message : 'Google revoke request failed',
+    return { revoked: false, error: `Google revoke failed (${response.status})` }
+  } catch {
+    return { revoked: false, error: 'Google revoke request failed' }
+  }
+}
+
+/**
+ * Revokes a freshly issued grant that will not be stored — unless that exact
+ * token is already the stored, connected credential. Google can reissue the
+ * same refresh token on a repeat consent; revoking it then would kill the
+ * existing valid connection while the database still says CONNECTED.
+ */
+export async function revokeGrantIfNotStored(input: {
+  senderAccountId: string
+  workspaceId: string
+  ownerId: string
+  refreshToken: string
+}): Promise<RevokeResult> {
+  const existing = await prisma.mailboxConnection.findFirst({
+    where: {
+      senderAccountId: input.senderAccountId,
+      workspaceId: input.workspaceId,
+      ownerId: input.ownerId,
+      status: 'CONNECTED',
+    },
+    select: { encryptedRefreshToken: true },
+  })
+  if (existing?.encryptedRefreshToken) {
+    try {
+      if (decrypt(existing.encryptedRefreshToken) === input.refreshToken) {
+        return { revoked: true }
+      }
+    } catch {
+      // Undecryptable stored token cannot be the same usable grant; revoke.
     }
   }
+  return revokeGoogleGrant(input.refreshToken)
 }
 
 export interface DisconnectResult {
@@ -332,21 +483,50 @@ export interface DisconnectResult {
   revokeError?: string
 }
 
+export interface DisconnectScope {
+  senderAccountId: string
+  workspaceId: string
+  ownerId: string
+  /**
+   * Credential version the caller authorized against. When set, a newer
+   * replacement stored after authorization is never disconnected by this
+   * stale request. Routes read it server-side after ownership checks.
+   */
+  expectedVersion?: string | null
+}
+
 /** Keep a token-free marker so queued sends cannot switch providers. */
-export async function disconnectGmail(senderAccountId: string): Promise<DisconnectResult> {
+export async function disconnectGmail(
+  scope: string | DisconnectScope,
+): Promise<DisconnectResult> {
+  const where =
+    typeof scope === 'string'
+      ? { senderAccountId: scope }
+      : {
+          senderAccountId: scope.senderAccountId,
+          workspaceId: scope.workspaceId,
+          ownerId: scope.ownerId,
+        }
   const connection = await prisma.mailboxConnection.findFirst({
-    where: { senderAccountId },
-    select: { id: true, encryptedRefreshToken: true },
+    where,
+    select: { id: true, status: true, encryptedRefreshToken: true },
   })
   if (!connection?.encryptedRefreshToken) return { disconnected: false, googleGrantRevoked: false }
+  if (
+    typeof scope !== 'string' &&
+    scope.expectedVersion !== undefined &&
+    mailboxConnectionVersion(connection) !== scope.expectedVersion
+  ) {
+    throw new StaleMailboxConnectionError()
+  }
 
   // Remove local access before network I/O. A concurrent reconnect replaces
   // the ciphertext, so a stale disconnect must never clear its new grant.
   const changed = await prisma.mailboxConnection.updateMany({
-    where: { id: connection.id, encryptedRefreshToken: connection.encryptedRefreshToken },
+    where: { id: connection.id, ...where, encryptedRefreshToken: connection.encryptedRefreshToken },
     data: { status: 'REVOKED', encryptedRefreshToken: '', scopes: '', lastError: null },
   })
-  if (changed.count !== 1) throw new Error('Mailbox changed. Refresh and try again.')
+  if (changed.count !== 1) throw new StaleMailboxConnectionError()
 
   let revoke: RevokeResult
   try {
@@ -359,7 +539,7 @@ export async function disconnectGmail(senderAccountId: string): Promise<Disconne
   }
   if (!revoke.revoked) {
     console.warn(
-      `[mailbox:gmail:disconnect] local token cleared but Google grant may still be live for sender ${senderAccountId}: ${revoke.error}`,
+      `[mailbox:gmail:disconnect] local token cleared but Google grant may still be live for sender ${where.senderAccountId}`,
     )
   }
 
