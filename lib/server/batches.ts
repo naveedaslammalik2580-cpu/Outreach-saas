@@ -1109,7 +1109,11 @@ export async function enqueueDueWork(batch: BatchWithRelations, at = new Date())
         select: { idempotencyKey: true },
       })
     : []
-  const attempted = new Set(attemptedLogs.map((log: { idempotencyKey: string }) => log.idempotencyKey))
+  const attempted = new Set(
+    attemptedLogs
+      .map((log: { idempotencyKey: string | null }) => log.idempotencyKey)
+      .filter((key: string | null): key is string => key !== null),
+  )
   const incrementKeys = new Set(
     cancelledItems
       .filter((item: { idempotencyKey: string; attempts: number }) => attempted.has(`${item.idempotencyKey}:attempt:${item.attempts}`))

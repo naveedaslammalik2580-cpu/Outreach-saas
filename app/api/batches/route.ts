@@ -56,7 +56,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
           steps: { orderBy: { stepNumber: 'asc' } },
           recipients: { include: { steps: { orderBy: { stepNumber: 'asc' } } } },
           senderAccount: {
-            select: { id: true, name: true, email: true, isActive: true, dailyLimit: true, warmupStatus: true },
+            select: { id: true, name: true, email: true, isActive: true, dailyLimit: true, warmupStatus: true, mailboxConnection: { select: { status: true } } },
           },
           owner: { select: { id: true, name: true, defaultSenderAccountId: true } },
           brand: { select: { id: true, name: true, slug: true, status: true } },
