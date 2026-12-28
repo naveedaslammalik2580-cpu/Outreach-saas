@@ -25,6 +25,7 @@ import {
   type SequenceStepInput,
 } from '@/lib/client/batches'
 import { getMemberSenders, getWorkspace, type MemberSender } from '@/lib/client/workspace'
+import { DAYS, nextWindow, parseWindow, windowLabel } from '@/lib/time/sendWindow'
 import { SchedulePicker } from '@/components/batches/SchedulePicker'
 import { browserTimeZone, formatInZone, resolveScheduleZone, zoneLabel } from '@/lib/time/zoned'
 import { readItems } from '@/lib/client/shape'
@@ -92,6 +93,13 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
 
   const { data: workspaceRes } = useSWR('workspace', getWorkspace)
   const scheduleZone = resolveScheduleZone(workspaceRes?.data?.timezone, browserTimeZone())
+  const [limited, setLimited] = useState(Boolean(batch.sendWindow))
+  const [days, setDays] = useState(batch.sendWindow?.days ?? [1, 2, 3, 4, 5])
+  const [start, setStart] = useState(batch.sendWindow?.start ?? '09:00')
+  const [end, setEnd] = useState(batch.sendWindow?.end ?? '17:00')
+  const sendWindow = limited ? parseWindow({ days, start, end, zone: scheduleZone }) : null
+  const validWindow = !limited || !!sendWindow
+  const firstEligible = scheduledAt ? nextWindow(new Date(Math.max(Date.now(), Date.parse(scheduledAt))), sendWindow) : null
 
   const { data: recipientsRes } = useSWR(`wizard-recipients-${batch.id}`, () =>
     listBatchRecipients(batch.id, 1, 200),
@@ -172,7 +180,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
     const okSaved = await save()
     if (!okSaved) return
     setApproving(true)
-    const { error } = await approveBatch(batch.id)
+    const { error } = await approveBatch(batch.id, sendWindow)
     setApproving(false)
     if (error) {
       toast.error(error)
@@ -180,7 +188,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
     }
     toast.success('Batch approved and scheduled')
     onUpdated()
-  }, [batch.id, save, onUpdated])
+  }, [batch.id, save, onUpdated, sendWindow])
 
   const chosenSender = senders.find((s) => s.id === senderAccountId)
   const scheduleInPast = scheduledAt ? new Date(scheduledAt).getTime() < Date.now() : false
@@ -189,13 +197,13 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
     step === 1 ? true
     : step === 2 ? sequence.every((x) => x.subject.trim() && x.body.trim())
     : step === 4 ? Boolean(chosenSender?.isActive)
-    : step === 5 ? Boolean(scheduledAt) && !scheduleInPast
+    : step === 5 ? Boolean(scheduledAt) && !scheduleInPast && validWindow
     : true
 
   return (
-    <div className="rounded-xl border border-border bg-bg2 overflow-hidden">
+    <div className="rounded-2xl border border-border bg-bg2 overflow-hidden shadow-sm">
       {/* Step rail */}
-      <ol className="flex overflow-x-auto border-b border-border" aria-label="Review steps">
+      <ol className="flex overflow-x-auto border-b border-border bg-bg/60 px-2 pt-2" aria-label="Review steps">
         {STEPS.map((label, index) => {
           const active = index === step
           const done = index < step
@@ -213,7 +221,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                       : 'text-muted hover:text-ink'
                 }`}
               >
-                <span aria-hidden="true" className="mr-1.5 opacity-60">
+                <span aria-hidden="true" className={`mr-2 inline-flex size-5 items-center justify-center rounded-full text-xs ${active ? 'bg-accent text-white' : done ? 'bg-success/10 text-success' : 'bg-border text-muted'}`}>
                   {index + 1}
                 </span>
                 {label}
@@ -223,7 +231,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
         })}
       </ol>
 
-      <div className="p-4 space-y-4">
+      <div className="p-4 sm:p-6 space-y-5">
         {/* 1 — Leads */}
         {step === 0 && (
           <div className="space-y-3">
@@ -516,10 +524,26 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                 is approved.
               </p>
             )}
-            <p className="text-xs text-muted">
-              This time is in {zoneLabel(scheduleZone)}. After you approve, sending
-              starts by itself at this time — you do not need to press anything else.
-            </p>
+            <div className="rounded-xl border border-border bg-bg/60 p-4 space-y-4">
+              <label className="flex items-center gap-2.5 text-sm font-medium text-ink">
+                <input type="checkbox" checked={limited} onChange={e => setLimited(e.target.checked)} className="size-4 accent-accent" />
+                Limit sending to specific days and hours
+              </label>
+              {limited && <>
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Allowed days">
+                  {[1,2,3,4,5,6,0].map(day => <button type="button" key={day} aria-pressed={days.includes(day)}
+                    className={`px-3 py-2 text-xs font-medium rounded-lg border ${days.includes(day) ? 'bg-accent border-accent text-white' : 'bg-bg2 border-border text-muted'}`}
+                    onClick={() => setDays(prev => prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day])}>{DAYS[day]}</button>)}
+                </div>
+                <div className="flex gap-3 flex-wrap text-xs text-muted">
+                  <label>From<input className="block mt-1 rounded-lg border border-border px-3 py-2 text-ink bg-bg2" type="time" value={start} onChange={e => setStart(e.target.value)} /></label>
+                  <label>Until<input className="block mt-1 rounded-lg border border-border px-3 py-2 text-ink bg-bg2" type="time" value={end} onChange={e => setEnd(e.target.value)} /></label>
+                </div>
+                {!validWindow && <p role="alert" className="text-sm text-danger">Select a day and set the end time later than the start.</p>}
+              </>}
+              <p className="text-xs text-muted leading-relaxed">Applies to every step in {zoneLabel(scheduleZone)}. {limited ? 'Emails outside these hours wait for the next opening.' : 'Emails can go out on any day, at any hour.'}</p>
+            </div>
+            {firstEligible && validWindow && <p className="text-sm text-accent">Earliest send &middot; {formatInZone(firstEligible, scheduleZone)}</p>}
           </div>
         )}
 
@@ -534,6 +558,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                 ['Sequence', `${sequence.length} step${sequence.length === 1 ? '' : 's'}`],
                 ['First subject', subject || '—'],
                 ['Sender', chosenSender ? `${chosenSender.name} (${chosenSender.email})` : 'Not selected'],
+                ['Sending hours', sendWindow ? windowLabel(sendWindow) : 'Any day, any time'],
                 ['Scheduled', scheduledAt ? `${formatInZone(new Date(scheduledAt), scheduleZone)} (${zoneLabel(scheduleZone)})` : 'Not scheduled'],
               ].map(([label, value]) => (
                 <div key={label} className="flex gap-3 px-3 py-2">
@@ -580,7 +605,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
             <Button
               onClick={() => void approve()}
               loading={approving || saving}
-              disabled={!subject.trim() || !body.trim() || !chosenSender?.isActive || !scheduledAt}
+              disabled={!subject.trim() || !body.trim() || !chosenSender?.isActive || !scheduledAt || !validWindow}
               className="w-full"
             >
               Approve and schedule

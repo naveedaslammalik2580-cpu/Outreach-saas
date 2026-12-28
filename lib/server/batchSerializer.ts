@@ -8,6 +8,7 @@
  */
 import { WARMUP_DAILY_CAPS, effectiveSenderDailyLimit } from '@/lib/workflow/constants'
 import { BATCH_STATE_META, type BatchState } from '@/lib/workflow/types'
+import { approvedWindow, nextWindow } from '@/lib/time/sendWindow'
 import { prisma } from '@/lib/db/client'
 import { nextWorkspaceMidnight, readSenderUsage, workspaceDay } from './quota'
 import { approvalBlocker, batchNeedsReapproval, type BatchWithRelations } from './batches'
@@ -85,20 +86,36 @@ export async function serializeBatch(
     0,
   )
   const mailboxConnected = batch.senderAccount?.mailboxConnection?.status === 'CONNECTED'
+  const nextWork = batch.workItems?.[0]
+  const quotaWake = nextWork && nextWork.runAfter.getTime() > Date.now() &&
+    (nextWork.lastError === 'SENDER_THRESHOLD_REACHED' || nextWork.lastError === 'GMAIL_DAILY_LIMIT')
+    ? nextWork.runAfter
+    : null
   const thresholdWaiting =
     (state === 'SCHEDULED' || state === 'SENDING') &&
     remainingCount > 0 &&
-    dailyRemaining === 0 &&
+    (dailyRemaining === 0 || !!quotaWake) &&
     mailboxConnected
   const legacyThresholdPaused =
     state === 'PAUSED_SENDER_CHANGE_REQUIRED' && batch.pausedReason === 'SENDER_THRESHOLD_REACHED'
-  const nextEligibleAt =
+  const sendWindow = approvedWindow(batch)
+  const earliest =
     thresholdWaiting || legacyThresholdPaused
-      ? nextWorkspaceMidnight(new Date(), timezone)
+      ? new Date(Math.max(
+          quotaWake?.getTime() ?? 0,
+          dailyRemaining === 0 || !quotaWake ? nextWorkspaceMidnight(new Date(), timezone).getTime() : 0,
+          batch.scheduledAt?.getTime() ?? 0,
+        ))
       : batch.scheduledAt && batch.scheduledAt.getTime() > Date.now() &&
           (state === 'SCHEDULED' || state === 'APPROVED')
         ? batch.scheduledAt
         : null
+  const now = new Date()
+  const pendingTimes = batch.recipients.flatMap(r => r.steps.filter(step => step.state === 'PENDING' && step.dueAt).map(step => step.dueAt!))
+  const due = pendingTimes.reduce<Date | null>((first, time) => first && first < time ? first : time, null)
+  const allowed = nextWindow(new Date(Math.max(earliest?.getTime() ?? 0, due?.getTime() ?? 0, now.getTime())), sendWindow)
+  const waitingForWindow = !!sendWindow && allowed > now && (state === 'SENDING' || state === 'SCHEDULED')
+  const nextEligibleAt = earliest || waitingForWindow ? allowed : null
   const nextEligibleLabel = nextEligibleAt
     ? new Intl.DateTimeFormat('en-GB', {
         timeZone: timezone,
@@ -119,13 +136,15 @@ export async function serializeBatch(
         : state === 'COMPLETED'
           ? 'Completed'
           : legacyThresholdPaused || thresholdWaiting
-            ? `Waiting for daily limit reset — automatically resumes ${nextEligibleLabel ?? 'tomorrow'} (${timezone})`
+            ? `Waiting for daily limit reset — automatically resumes from ${nextEligibleLabel ?? 'tomorrow'} (${timezone})`
             : state === 'PAUSED_SENDER_CHANGE_REQUIRED'
               ? 'Approval required'
               : (state === 'SCHEDULED' || state === 'SENDING' || state === 'APPROVED') &&
                   batch.senderAccountId &&
                   !mailboxConnected
                 ? 'Gmail reconnection required'
+                : waitingForWindow
+                  ? `Next sending window ${nextEligibleLabel} (${timezone})`
                 : state === 'SENDING'
                   ? 'Sending now'
                   : state === 'SCHEDULED' || state === 'APPROVED'
@@ -136,6 +155,8 @@ export async function serializeBatch(
 
   return {
     id: batch.id,
+    sendWindow,
+    timezone,
     name: batch.name,
     state: batch.state,
     workspaceId: batch.workspaceId,
@@ -179,7 +200,7 @@ export async function serializeBatch(
     dailyRemaining,
     approvalBlocker: options.approvalCheck === false ? null : await approvalBlocker(batch, ctx),
     stepCount: batch.steps.length,
-    dueStepCount: countDueSteps(batch.recipients),
+    dueStepCount: waitingForWindow || thresholdWaiting ? 0 : countDueSteps(batch.recipients),
     totalRecipients: batch.recipients.length,
     sentCount: batch.recipients.filter((r) => r.steps.some((s) => s.state === 'SENT')).length,
     skippedCount: batch.recipients.filter((r) =>

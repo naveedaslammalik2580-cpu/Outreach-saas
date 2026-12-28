@@ -1,3 +1,4 @@
+import { approvedWindow, nextWindow } from '@/lib/time/sendWindow'
 import type { NextRequest, NextResponse } from 'next/server'
 import { RecipientStepState } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
@@ -47,6 +48,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
               name: true,
               state: true,
               pausedReason: true,
+              approvalVersion: true,
+              approvals: { orderBy: { version: 'desc' }, take: 1, select: { version: true, sequenceJson: true } },
               ownerId: true,
               senderAccount: { select: { id: true, name: true, email: true } },
               steps: { select: { stepNumber: true, subject: true, body: true } },
@@ -86,6 +89,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     const items = steps.map((step) => {
       const batch = step.recipient.batch
+      const plannedAt = step.dueAt && step.state === RecipientStepState.PENDING
+        ? nextWindow(step.dueAt, approvedWindow(batch))
+        : step.dueAt
       const content = batch.steps.find((s) => s.stepNumber === step.stepNumber)
       return {
         id: step.id,
@@ -107,7 +113,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         dueAt: step.dueAt?.toISOString() ?? null,
         // What the page reads. Only set once the step is actually scheduled:
         // step 1 at approval, later steps when the previous one is sent.
-        plannedAt: step.dueAt?.toISOString() ?? null,
+        plannedAt: plannedAt?.toISOString() ?? null,
         sentAt: step.sentAt?.toISOString() ?? null,
         timezone: workspace?.timezone ?? 'UTC',
         senderAccountId: batch.senderAccount?.id ?? null,

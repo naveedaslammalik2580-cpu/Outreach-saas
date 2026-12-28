@@ -92,7 +92,7 @@ export default function PrivacyPage() {
 
           <section>
             <h2 className="text-base font-bold text-ink mb-3">8. Contact Information</h2>
-            <p>For privacy-related enquiries, data access requests, or to report a concern, please contact us at: <span className="text-accent">[YOUR EMAIL — TO BE FILLED IN]</span>. We aim to respond within 30 days.</p>
+            <p>For privacy-related enquiries, data access requests, or to report a concern, use our <Link href="/contact" className="text-accent underline">contact page</Link>. We aim to respond within 30 days.</p>
           </section>
 
         </div>

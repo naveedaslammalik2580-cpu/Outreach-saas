@@ -1,4 +1,6 @@
 import type { NextRequest, NextResponse } from 'next/server'
+import { futureTime, scheduleManual } from '@/lib/server/scheduledMail'
+import { isBackgroundJobsEnabled } from '@/lib/safety/controls'
 import { EmailSource } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
 import { successResponse, errorResponse, notFoundResponse } from '@/lib/api/response'
@@ -83,6 +85,18 @@ export async function POST(
 
     // Never let a one-off quietly overlap automated outreach to the same lead.
     const active = replay ? null : await activeSequenceForLead(lead.id, actor.workspaceId)
+    if ('scheduledAt' in body) {
+      const runAfter = futureTime(body.scheduledAt)
+      if (!runAfter) return errorResponse('Choose a future date and time.')
+      if (!isBackgroundJobsEnabled()) return errorResponse('Scheduled sending is disabled for this installation.', 503)
+      if (active) return errorResponse('Pause the active sequence before scheduling an individual email.', 409)
+      const result = await scheduleManual({
+        workspaceId: actor.workspaceId, ownerId: actor.userId, leadId: lead.id, brandId: lead.brandId,
+        senderAccountId, subject, body: messageBody, operation: idempotencyKey, runAfter,
+      })
+      if (!('id' in result)) return errorResponse(result.error, 409)
+      return successResponse({ scheduledId: result.id, scheduledAt: runAfter.toISOString() }, 202)
+    }
     if (active && !bool(body, 'pauseSequence')) {
       return errorResponse(
         `“${active.name}” is still sending to this lead. Pause that sequence first, or confirm ` +
@@ -92,7 +106,7 @@ export async function POST(
     }
     if (active && bool(body, 'pauseSequence')) {
       const batch = await loadBatch(active.id, actor.workspaceId)
-      if (batch) await pauseBatch(batch)
+      if (!batch || !(await pauseBatch(batch)).ok) return errorResponse('Could not pause this sequence. Refresh and try again.', 409)
     }
 
     const result = await dispatchOutreach({

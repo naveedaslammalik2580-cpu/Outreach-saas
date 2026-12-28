@@ -2,13 +2,10 @@ import Link from 'next/link'
 
 export function FinalCTA() {
   return (
-    <section className="final-cta" aria-labelledby="final-cta-title">
-      <div className="final-cta-inner final-cta-card">
-        <h2 id="final-cta-title">Your next follow-up should not depend on memory.</h2>
-        <p>Import leads, approve a follow-up sequence, and manage every reply in one simple workspace.</p>
-        <Link href="/register" className="hero-btn hero-btn-primary">Create workspace</Link>
-        <p className="final-cta-small">Free while in early access, no card required.</p>
-      </div>
+    <section className="tm-end" aria-labelledby="tm-final">
+      <h2 id="tm-final">Ready to send your first batch?</h2>
+      <p>Create a free workspace. You decide when the first email goes out.</p>
+      <Link href="/register" className="tm-action">Get started free <span aria-hidden="true">&rarr;</span></Link>
     </section>
   )
 }

@@ -106,8 +106,8 @@ function TabLayoutInner({ tabs, ariaLabel, storageKey, defaultTab }: TabLayoutPr
 
   return (
     <>
-      <div className="flex items-center justify-between gap-3 mb-4 border-b border-border">
-      <div role="tablist" aria-label={ariaLabel} className="flex gap-1 overflow-x-auto overflow-y-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4 border-b border-border">
+      <div role="tablist" aria-label={ariaLabel} className="flex max-w-full gap-1 overflow-x-auto overflow-y-hidden">
         {tabs.map((tab) => {
           const selected = tab.id === activeId
           return (
@@ -128,7 +128,7 @@ function TabLayoutInner({ tabs, ariaLabel, storageKey, defaultTab }: TabLayoutPr
           )
         })}
       </div>
-      {tabActions && <div className="flex items-center gap-2 shrink-0 pb-1.5">{tabActions}</div>}
+      {tabActions && <div className="flex max-w-full flex-wrap items-center gap-2 pb-1.5">{tabActions}</div>}
       </div>
 
       {active && (

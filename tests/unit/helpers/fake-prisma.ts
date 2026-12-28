@@ -47,6 +47,11 @@ function matches(row: Row, where: Row | undefined, model?: string): boolean {
       // member sees one brand" would pass while the query actually returned
       // every brand in the workspace. That is the exact failure mode this guard
       // exists to prevent, and it was found by hitting it.
+      if (model === 'followUp' && key === 'lead' && !('is' in c || 'isNot' in c)) {
+        const lead = registry['lead']?.rows.find((r) => r['id'] === row['leadId'])
+        if (!lead || !matches(lead, c, 'lead')) return false
+        continue
+      }
       if ('is' in c || 'isNot' in c) {
         const relation = model ? RELATIONS[model]?.[key] : undefined
         if (!relation) throw new Error(`[fake-prisma] where.${key}.is needs a RELATIONS entry`)
@@ -66,6 +71,7 @@ function matches(row: Row, where: Row | undefined, model?: string): boolean {
           )
         }
       }
+      if ('startsWith' in c && (typeof value !== 'string' || !value.startsWith(String(c['startsWith'])))) return false
       if ('equals' in c && value !== c['equals']) return false
       if ('not' in c) {
         if (c['not'] === null) {
@@ -103,6 +109,7 @@ function project(row: Row, select: Row | undefined): Row {
  */
 const RELATIONS: Record<string, Record<string, { model: string; kind: 'one' | 'many'; local: string; foreign: string }>> = {
   outreachBatch: {
+    approvals: { model: 'batchApproval', kind: 'many', local: 'id', foreign: 'batchId' },
     steps: { model: 'batchStep', kind: 'many', local: 'id', foreign: 'batchId' },
     recipients: { model: 'batchRecipient', kind: 'many', local: 'id', foreign: 'batchId' },
     senderAccount: { model: 'senderAccount', kind: 'one', local: 'senderAccountId', foreign: 'id' },
@@ -555,6 +562,9 @@ export function createFakePrisma(): FakePrisma {
   // against PostgreSQL; refuse any other raw query instead of guessing at SQL.
   db.$queryRaw = async (query, ...values) => {
     const sql = query.join('?')
+    if (sql === 'SELECT "id" FROM "Lead" WHERE "id" = ? AND "workspaceId" = ? FOR UPDATE') {
+      return db.lead.findMany({ where: { id: values[0], workspaceId: values[1] }, select: { id: true } })
+    }
     if (sql.includes('INSERT INTO "RateLimit"')) {
       // Mirror of the atomic upsert in lib/security/rate-limiter.ts. The
       // fake is single-threaded, so this models the *semantics*; the
@@ -589,7 +599,15 @@ export function createFakePrisma(): FakePrisma {
 
   // Interactive and array transactions both run inline. This models atomicity
   // only loosely — genuine isolation needs a real database, and the tests say so.
-  db.$transaction = async (arg: unknown): Promise<unknown> => {
+  // Model the lead lock for manual claims. Production uses PostgreSQL
+  // row locks. This in-memory queue serializes those short transactions.
+  let claimQueue = Promise.resolve()
+  db.$transaction = async (arg: unknown, options?: { isolationLevel?: string }): Promise<unknown> => {
+    if (options?.isolationLevel === 'ReadCommitted') {
+      const result = claimQueue.then(() => db.$transaction(arg))
+      claimQueue = result.then(() => undefined, () => undefined)
+      return result
+    }
     if (typeof arg === 'function') {
       const snapshots = Object.values(db).filter((model): model is FakeModel => model instanceof FakeModel)
         .map((model) => ({ model, rows: structuredClone(model.rows) }))

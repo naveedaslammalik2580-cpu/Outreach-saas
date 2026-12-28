@@ -36,8 +36,12 @@ interface CreateForm {
 const emptyForm: CreateForm = { leadId: '', leadLabel: '', scheduledAt: '', note: '' }
 
 /** Manual tasks, shown on the Dashboard. Automated follow-up emails live in Outreach > Follow-ups. */
-export function MyTasksPanel() {
-  const [tab, setTab] = useState<Tab>('pending')
+export function MyTasksPanel({ tab, setTab, isAdmin, refreshMetrics }: {
+  tab: Tab
+  setTab: (tab: Tab) => void
+  isAdmin: boolean
+  refreshMetrics: () => void
+}) {
   const [modalOpen, setModalOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState<CreateForm>(emptyForm)
@@ -47,21 +51,23 @@ export function MyTasksPanel() {
     open: false, id: null, loading: false,
   })
 
-  const { data: pendingData, isLoading: pendingLoading, error: pendingError, mutate: mutatePending } = useSWR(
+  const { data: pendingData, isLoading: pendingLoading, error: pendingFailure, mutate: mutatePending } = useSWR(
     'followups-pending',
     () => getFollowUps(false),
   )
 
-  const { data: completedData, isLoading: completedLoading, error: completedError, mutate: mutateCompleted } = useSWR(
+  const { data: completedData, isLoading: completedLoading, error: completedFailure, mutate: mutateCompleted } = useSWR(
     tab === 'completed' ? 'followups-completed' : null,
     () => getFollowUps(true),
   )
 
 
+  const pendingError = pendingFailure || pendingData?.error
+  const completedError = completedFailure || completedData?.error
   const pendingFollowUps = pendingData?.data ?? []
   const completedFollowUps = completedData?.data ?? []
 
-  const overdueCount = pendingFollowUps.filter((f) => isPast(new Date(f.scheduledAt))).length
+  const dueCount = pendingFollowUps.filter((f) => isPast(new Date(f.scheduledAt))).length
 
   const openCreate = () => {
     setEditingId(null); setForm(emptyForm); setModalOpen(true)
@@ -93,6 +99,8 @@ export function MyTasksPanel() {
     toast.success(editingId ? 'Follow-up updated' : 'Follow-up created')
     setModalOpen(false)
     setForm(emptyForm)
+    setTab('pending')
+    refreshMetrics()
     void mutatePending()
   }
 
@@ -102,6 +110,7 @@ export function MyTasksPanel() {
     setMarkingId(null)
     if (error) { toast.error(error); return }
     toast.success('Marked as done')
+    refreshMetrics()
     void mutatePending()
     void mutateCompleted()
   }
@@ -117,17 +126,18 @@ export function MyTasksPanel() {
     }
     toast.success('Follow-up deleted')
     setConfirmState({ open: false, id: null, loading: false })
+    refreshMetrics()
     void mutatePending()
     void mutateCompleted()
   }
 
   return (
-    <section className="bg-bg2 border border-border rounded-card p-4 mt-4">
+    <section id="tasks" tabIndex={-1} className="scroll-mt-24 bg-bg2 border border-border rounded-2xl shadow-sm p-5 mt-4">
       <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
         <h2 className="text-lg font-semibold tracking-tight text-ink">
-          My tasks
+          {isAdmin ? 'Team tasks' : 'My tasks'}
           <span className="ml-2 text-sm font-normal text-muted">
-            {pendingFollowUps.length} pending{overdueCount > 0 ? ` · ${overdueCount} overdue` : ''}
+            {dueCount > 0 && <>{dueCount} due now</>}
           </span>
         </h2>
         <Button onClick={openCreate}>+ New task</Button>
@@ -158,7 +168,7 @@ export function MyTasksPanel() {
 
       {tab === 'pending' && (
         <>
-          {pendingError && <p role="alert" className="text-sm text-danger mb-4">Failed to load pending follow-ups.</p>}
+          {pendingError && <p role="alert" className="text-sm text-danger mb-4">Could not load pending tasks. <button type="button" className="underline" onClick={() => void mutatePending()}>Retry</button></p>}
           {pendingLoading && (
             <div className="space-y-2">
               {Array.from({ length: 3 }).map((_, i) => <FollowUpRowSkeleton key={i} />)}
@@ -167,7 +177,7 @@ export function MyTasksPanel() {
           {!pendingLoading && !pendingError && pendingFollowUps.length === 0 && (
             <EmptyState
               icon="🔔"
-              title="No pending follow-ups"
+              title="No pending tasks"
             />
           )}
           {!pendingLoading && pendingFollowUps.length > 0 && (
@@ -190,7 +200,7 @@ export function MyTasksPanel() {
 
       {tab === 'completed' && (
         <>
-          {completedError && <p role="alert" className="text-sm text-danger mb-4">Failed to load completed follow-ups.</p>}
+          {completedError && <p role="alert" className="text-sm text-danger mb-4">Could not load completed tasks. <button type="button" className="underline" onClick={() => void mutateCompleted()}>Retry</button></p>}
           {completedLoading && (
             <div className="space-y-2">
               {Array.from({ length: 3 }).map((_, i) => <FollowUpRowSkeleton key={i} />)}
@@ -199,7 +209,7 @@ export function MyTasksPanel() {
           {!completedLoading && !completedError && completedFollowUps.length === 0 && (
             <EmptyState
               icon="✓"
-              title="No completed follow-ups yet"
+              title="No completed tasks yet"
             />
           )}
           {!completedLoading && completedFollowUps.length > 0 && (
@@ -299,10 +309,10 @@ function FollowUpRow({
     <div className="bg-bg2 border border-border rounded-xl px-4 sm:px-5 py-4 flex flex-col sm:flex-row items-start gap-4">
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap mb-1">
-          <span className="text-sm font-semibold text-ink">{leadName}</span>
+          <span className="text-sm font-semibold text-ink break-all">{leadName}</span>
           <span className="text-xs text-muted">·</span>
-          <span className="text-xs text-muted">{followUp.lead.company}</span>
-          {overdue && <Badge variant="danger" label="Overdue" />}
+          <span className="text-xs text-muted break-all">{followUp.lead.company}</span>
+          {overdue && <Badge variant="danger" label="Due now" />}
           {done && <Badge variant="success" label="Done" />}
         </div>
         {followUp.note && (

@@ -35,7 +35,8 @@ export interface ProviderCall {
 export interface FakeProvider {
   calls: ProviderCall[]
   /** What the next provider call should do. */
-  behaviour: 'accept' | 'reject' | 'timeout'
+  behaviour: 'accept' | 'reject' | 'timeout' | 'daily-limit' | 'disconnected'
+  onRefresh?: () => void
   providerMessageId: string
 }
 
@@ -98,7 +99,11 @@ export function createHarness(): Harness {
     filename: sendEmailPath,
     loaded: true,
     exports: {
-      sendEmail: async (input: ProviderCall) => {
+      sendEmail: async (input: ProviderCall & { beforeSend?: () => Promise<boolean> }) => {
+        if (provider.onRefresh) {
+          provider.onRefresh()
+          if (!await input.beforeSend?.()) return { success: false, provider: 'gmail', reason: 'SEND_STOPPED' }
+        }
         provider.calls.push({
           to: input.to,
           from: input.from,
@@ -113,6 +118,10 @@ export function createHarness(): Harness {
           // Models the genuinely ambiguous case: the provider may or may not
           // have accepted the message before the socket died.
           throw new Error('ETIMEDOUT: socket hang up')
+        }
+        if (provider.behaviour === 'daily-limit' || provider.behaviour === 'disconnected') {
+          return { success: false, provider: 'gmail', reason: provider.behaviour === 'daily-limit'
+            ? 'GMAIL_DAILY_LIMIT' : 'GMAIL_DISCONNECTED' }
         }
         if (provider.behaviour === 'reject') {
           return { success: false, error: 'Invalid recipient', provider: 'gmail' }

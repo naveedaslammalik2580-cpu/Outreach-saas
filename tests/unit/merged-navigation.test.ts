@@ -99,7 +99,7 @@ function tabIds(source: string): string[] {
 }
 
 test('each merged page offers the specified tabs in order', () => {
-  assert.deepEqual(tabIds(read('app', 'outreach', 'page.tsx')), ['batches', 'follow-ups', 'email-history'])
+  assert.deepEqual(tabIds(read('app', 'outreach', 'page.tsx')), ['batches', 'scheduled', 'follow-ups', 'email-history'])
   assert.deepEqual(tabIds(read('app', 'resources', 'page.tsx')), ['templates', 'senders', 'signatures'])
   assert.deepEqual(tabIds(read('app', 'settings', 'page.tsx')), ['brands', 'team', 'performance', 'settings'])
 })
@@ -134,6 +134,11 @@ test('the dashboard shows Recent Activity: ten entries, then View all', () => {
 test('dashboard cards link to the new tabs', () => {
   const dashboard = read('app', 'dashboard', 'page.tsx')
   assert.match(dashboard, /href="\/outreach\?tab=batches"/)
-  assert.equal(dashboard.match(/href="\/outreach\?tab=follow-ups"/g)?.length, 2)
+  assert.match(dashboard, /href="#tasks".*setTaskTab/)
+  assert.ok(!dashboard.includes('/outreach?tab=follow-ups'))
+  assert.match(read('components', 'followups', 'MyTasksPanel.tsx'), /id="tasks"/)
+  for (const route of ['/resources?tab=senders', '/replies', '/outreach?tab=scheduled', '/leads']) {
+    assert.ok(dashboard.includes('href="' + route + '"'))
+  }
   assert.ok(!/href="\/(campaigns|followups)"/.test(dashboard))
 })

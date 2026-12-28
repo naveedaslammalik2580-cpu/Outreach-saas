@@ -161,6 +161,7 @@ test('3H-4 stale OAuth consent cannot overwrite a replacement or resurrect a dis
   // Disconnect, then the same stale consent still cannot resurrect it.
   globalThis.fetch = (async () => new Response(null, { status: 200 })) as typeof fetch
   await mailbox.disconnectGmail({
+    expectedVersion: await mailbox.currentMailboxVersion('snd1', 'ws1'),
     senderAccountId: 'snd1', workspaceId: 'ws1', ownerId: 'owner1',
   })
   await assert.rejects(
@@ -333,7 +334,7 @@ test('3H-11 accepted reconciliation restores follow-ups skipped as uncertain', a
   await h.prisma.outreachBatch.create({
     data: {
       id: 'b1', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'owner1',
-      createdById: 'owner1', name: 'B', state: 'SCHEDULED',
+      createdById: 'owner1', name: 'B', state: 'COMPLETED',
       senderAccountId: 'snd1', senderBrandId: 'brand1', approvalVersion: 1,
       approvedAt: new Date(), approvedById: 'owner1',
       createdAt: new Date(), updatedAt: new Date(),
@@ -363,6 +364,7 @@ test('3H-11 accepted reconciliation restores follow-ups skipped as uncertain', a
   assert.equal(steps['rs1']!['state'], 'SENT')
   assert.equal(steps['rs2']!['state'], 'PENDING', 'follow-up restored, not lost')
   assert.ok(steps['rs2']!['dueAt'], 'follow-up rescheduled from acceptance')
+  assert.equal(h.prisma.outreachBatch.rows[0]!['state'], 'SCHEDULED')
 })
 
 // ── Section 4: automatic daily-limit recovery ───────────────────────────────
@@ -416,4 +418,73 @@ test('3H-14 lease renewal is capped so a hung send cannot hold work forever', ()
   const worker = h.load<Worker>('lib/server/worker.js')
   assert.equal(worker.MAX_LEASE_RENEWAL_MS, 10 * 60 * 1000)
   assert.ok(worker.MAX_LEASE_RENEWAL_MS > worker.LEASE_MS)
+})
+
+test('two tabs with different operation ids cannot dispatch an identical message concurrently', async () => {
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  const dispatch = h.load<Dispatch>('lib/server/dispatch.js')
+  const results = await Promise.all(['tab-a', 'tab-b'].map(key => dispatch.dispatchOutreach(manualInput(key))))
+  assert.equal(results.filter(result => result.ok).length, 1)
+  assert.equal(h.provider.calls.length, 1)
+  assert.equal(h.prisma.senderAccountDayUsage.rows[0]!['count'], 1)
+  assert.equal(h.prisma.emailLog.rows.length, 1)
+})
+
+test('confirmation cannot override unresolved delivery, even after the repeat window', async () => {
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  const dispatch = h.load<Dispatch>('lib/server/dispatch.js')
+  h.provider.behaviour = 'timeout'
+  await dispatch.dispatchOutreach(manualInput('original'))
+  h.prisma.emailLog.rows[0]!['createdAt'] = new Date(0)
+  const result = await dispatch.dispatchOutreach({ ...manualInput('second-tab'), confirmDuplicate: true })
+  assert.equal(result.outcome, 'UNCERTAIN')
+  assert.equal(h.provider.calls.length, 1)
+})
+
+test('an unresolved log with a live batch worker lease cannot be reconciled', async () => {
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  await seedUncertain(h, { batchId: 'b1', batchStepNumber: 1 })
+  await h.prisma.sendWorkItem.create({ data: {
+    workspaceId: 'ws1', batchId: 'b1', leadId: 'lead1', batchStepNumber: 1,
+    state: 'CLAIMED', leaseExpiresAt: new Date(Date.now() + HOUR),
+  } })
+  const uncertain = h.load<Uncertain>('lib/server/uncertain.js')
+  assert.deepEqual(await uncertain.resolveUncertainSend({
+    id: 'log-unc', workspaceId: 'ws1', actorUserId: 'admin1',
+    resolution: 'NOT_SENT', note: 'Attempt during processing',
+  }), { ok: false, reason: 'ACTIVE_CLAIM' })
+  assert.equal(h.prisma.emailLog.rows[0]!['outcome'], 'UNCERTAIN')
+})
+
+test('a rejected consent cannot revoke an active replacement grant', async () => {
+  const h = createHarness()
+  await seedMailbox(h)
+  const mailbox = h.load<Mailbox>('lib/email/mailbox/gmail.js')
+  const calls: string[] = []
+  gmailFetchOk(calls)
+  const result = await mailbox.revokeGrantIfNotStored({
+    senderAccountId: 'snd1', ownerId: 'owner1', workspaceId: 'ws1', refreshToken: 'older-token',
+  })
+  assert.equal(result.revoked, false)
+  assert.deepEqual(calls, [])
+})
+
+test('a failed audit write rolls back both reconciliation and quota release', async () => {
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  await seedUncertain(h)
+  await h.prisma.senderAccountDayUsage.create({ data: {
+    workspaceId: 'ws1', senderAccountId: 'snd1', day: new Date().toISOString().slice(0, 10), count: 1,
+  } })
+  const uncertain = h.load<Uncertain>('lib/server/uncertain.js')
+  h.prisma.activityLog.create = async () => { throw new Error('simulated audit failure') }
+  await assert.rejects(uncertain.resolveUncertainSend({
+    id: 'log-unc', workspaceId: 'ws1', actorUserId: 'admin1',
+    resolution: 'NOT_SENT', note: 'Checked the mailbox history',
+  }), /simulated audit failure/)
+  assert.equal(h.prisma.emailLog.rows[0]!['outcome'], 'UNCERTAIN')
+  assert.equal(h.prisma.senderAccountDayUsage.rows[0]!['count'], 1)
 })

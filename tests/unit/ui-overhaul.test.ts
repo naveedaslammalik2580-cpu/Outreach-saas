@@ -79,7 +79,7 @@ test('follow-ups is one automated list; manual tasks live on the dashboard', () 
   assert.ok(!/approved sequences send|They are not tasks/.test(list), 'explanatory lines are still there')
   assert.match(list, /aria-label="Search follow-ups"/)
   const dashboard = read('app', 'dashboard', 'page.tsx')
-  assert.match(dashboard, /<MyTasksPanel \/>/)
+  assert.match(dashboard, /<MyTasksPanel\b/)
 })
 
 test('primary buttons live in the tabs row; no duplicate empty-state buttons or counts', () => {

@@ -23,10 +23,10 @@ export function ConfirmDialog({
   loading = false,
 }: ConfirmDialogProps) {
   return (
-    <Modal confirmation isOpen={isOpen} onClose={onClose} title={title} size="sm">
+    <Modal confirmation isOpen={isOpen} onClose={onClose} busy={loading} title={title} size="sm">
       <div className="space-y-5">
-        <p className="text-sm text-muted leading-relaxed">{message}</p>
-        <div className="flex gap-3">
+        <p className="text-sm text-muted leading-relaxed break-words">{message}</p>
+        <div className="flex flex-col-reverse gap-3 sm:flex-row">
           <Button
             variant="ghost"
             onClick={onClose}

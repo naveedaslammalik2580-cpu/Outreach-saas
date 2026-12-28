@@ -101,9 +101,10 @@ test('the claim is written before the provider call and finalised conditionally'
   // Normalize CRLF/CR to LF: on Windows checkouts source files carry \r\n, and
   // the multi-line regex below must not depend on that.
   const source = fs.readFileSync(path.join(ROOT, 'lib', 'server', 'dispatch.ts'), 'utf8').replace(/\r\n?/g, '\n')
-  const claimAt = source.indexOf('claim = await writeLog(input, {')
+  const claimAt = source.indexOf('return writeLog(input, fields, reservedAt, tx)')
+  const batchClaimAt = source.indexOf('await writeLog(input, fields, reservedAt, prisma)')
   const providerAt = source.indexOf('providerResult = await dispatchToProvider({')
-  assert.ok(claimAt !== -1 && providerAt !== -1 && claimAt < providerAt,
+  assert.ok(claimAt !== -1 && batchClaimAt !== -1 && providerAt !== -1 && Math.max(claimAt, batchClaimAt) < providerAt,
     'the EmailLog claim must be created before the provider is called')
   assert.match(source, /status: 'SCHEDULED',\n\s+outcome: SendOutcome\.UNCERTAIN/,
     'the claimed state is SCHEDULED + UNCERTAIN')

@@ -91,6 +91,18 @@ export async function resolveUncertainSend(input: {
       return { ok: false, reason: 'ACTIVE_CLAIM' } as const
     }
 
+    if (log.batchId && log.batchStepNumber) {
+      const live = await tx.sendWorkItem.findFirst({
+        where: {
+          workspaceId: input.workspaceId, batchId: log.batchId, leadId: log.leadId,
+          batchStepNumber: log.batchStepNumber, state: WorkItemState.CLAIMED,
+          leaseExpiresAt: { gt: now },
+        },
+        select: { id: true },
+      })
+      if (live) return { ok: false, reason: 'ACTIVE_CLAIM' } as const
+    }
+
     // The eligibility predicate rides inside the conditional update, so a
     // claim that became active again (it cannot) or was resolved by another
     // admin between the read and this write matches zero rows.
@@ -146,7 +158,7 @@ export async function resolveUncertainSend(input: {
           // Follow-ups skipped only because this step was uncertain come
           // back before recordStepSent schedules the next one — otherwise
           // an accepted reconciliation silently ends the sequence.
-          await tx.batchRecipientStep.updateMany({
+          const restored = await tx.batchRecipientStep.updateMany({
             where: {
               recipientId: recipient.id,
               stepNumber: { gt: log.batchStepNumber },
@@ -163,6 +175,14 @@ export async function resolveUncertainSend(input: {
             },
             data: { state: RecipientStepState.PENDING, stopReason: null },
           })
+          // The uncertain step may have been the last outstanding work.
+          // Reopen only if a follow-up was actually restored.
+          if (restored.count > 0) {
+            await tx.outreachBatch.updateMany({
+              where: { id: log.batchId, workspaceId: input.workspaceId, state: BatchState.COMPLETED },
+              data: { state: BatchState.SCHEDULED },
+            })
+          }
           await recordStepSent(
             {
               recipientId: recipient.id,

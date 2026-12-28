@@ -1,0 +1,59 @@
+﻿.outreach-workspace > div:first-child {
+  flex-wrap: wrap;
+  border: none;
+  margin-bottom: 1.35rem;
+}
+.outreach-workspace [role=tablist] {
+  border: 1px solid rgb(var(--color-border));
+  background: rgb(var(--color-bg2));
+  border-radius: 14px;
+  max-width: 100%;
+  padding: 4px;
+  box-shadow: 0 1px 2px #1e154008;
+}
+.outreach-workspace [role=tab] { margin:0; border:0; border-radius:10px; padding:9px 16px }
+.outreach-workspace [role=tab][aria-selected=true] { color: rgb(var(--color-accent)); background: rgb(var(--color-bg3)); font-weight:600 }
+.outreach-workspace [role=tab]:focus-visible { outline-offset:-2px }
+.outreach-ledger {
+  background: rgb(var(--color-bg2));
+  border:1px solid rgb(var(--color-border));
+  border-radius:18px;
+  overflow:hidden;
+  box-shadow:0 3px 5px #211a4803,0 10px 32px -18px #25194720;
+}
+.outreach-line {
+  display:grid; align-items:center; grid-template-columns: minmax(0,1.35fr) minmax(0,1fr) minmax(0,.8fr) minmax(0,1fr) 16px;
+  gap:clamp(1rem,2.3vw,2.5rem); padding:21px 22px; color:rgb(var(--color-ink));
+  font-size:14px; border-top:1px solid rgb(var(--color-border));
+}
+.outreach-head { padding-block:12px; font-weight:600; font-size:11px; letter-spacing:.07em; text-transform:uppercase; background:rgb(var(--color-bg)/.7); color:rgb(var(--color-muted)) }
+.outreach-entry strong { font-size:15px; font-weight:600; letter-spacing:-.02em }
+.outreach-entry small { display:block; margin-top:5px; font-size:12px; line-height:1.5; overflow-wrap:anywhere; color:rgb(var(--color-muted)) }
+.outreach-entry small.text-danger { color:rgb(var(--color-danger)) }
+.outreach-entry:hover,.outreach-entry:focus-visible { background:rgb(var(--color-bg3)/.42); outline-offset:-3px }
+.outreach-entry:hover strong,.outreach-entry:hover .outreach-arrow { color:rgb(var(--color-accent)) }
+.outreach-mark { flex:none; display:grid; place-items:center; width:40px; height:40px; border-radius:12px; color:rgb(var(--color-accent)); background:linear-gradient(135deg,rgb(var(--color-bg3)),rgb(var(--color-accent)/.1)); border:1px solid rgb(var(--color-accent)/.09) }
+.outreach-tag { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; border-radius:99px; padding:4px 10px; background:rgb(var(--color-bg)); color:rgb(var(--color-muted)) }
+.outreach-tag:before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor }
+.outreach-tag:is([data-tone=SENDING],[data-tone=COMPLETED]) { color:rgb(var(--color-success));background:rgb(var(--color-success)/.08) }
+.outreach-tag:is([data-tone=SCHEDULED],[data-tone=APPROVED]) { color:rgb(var(--color-accent));background:rgb(var(--color-bg3)) }
+.outreach-tag:is([data-tone=warning],[data-tone^=PAUSED]) { color:rgb(var(--color-warning));background:rgb(var(--color-gold)/.14) }
+.outreach-meter { overflow:hidden; height:6px; margin-top:8px; border-radius:20px; background:rgb(var(--color-border)/.75) }
+.outreach-meter div { height:100%; border-radius:20px; background:linear-gradient(90deg,rgb(var(--color-accent)),#9474f7) }
+.outreach-arrow { color:rgb(var(--color-muted)) }
+.outreach-blank { display:flex; flex-direction:column; align-items:center; gap:16px; text-align:center; padding:clamp(2rem,6vw,5rem) 20px; border-top:1px solid rgb(var(--color-border)); background:radial-gradient(ellipse at top,rgb(var(--color-bg3)/.65),transparent 68%) }
+.outreach-blank svg { color:rgb(var(--color-accent)) }
+.outreach-blank h3 { font-size:21px; font-weight:600; color:rgb(var(--color-ink)); letter-spacing:-.03em }
+.outreach-blank p { max-width:390px; font-size:14px; color:rgb(var(--color-muted)); line-height:1.65; margin:-8px 0 5px }
+@media(max-width:1080px) {
+  .outreach-head { display:none }
+  .outreach-entry { grid-template-columns:minmax(0,1fr) minmax(0,1fr); position:relative; padding-right:40px }
+  .outreach-arrow { position:absolute; right:12px; top:28px }
+  .outreach-entry>div:nth-child(3):before { content:"Leads emailed"; display:block; font-size:12px; margin-bottom:4px; color:rgb(var(--color-muted)) }
+}
+@media(max-width:620px) {
+  .outreach-entry { grid-template-columns:minmax(0,1fr); gap:14px; padding:20px }
+  .outreach-entry>div:first-child { padding-right:24px }
+  .outreach-workspace [role=tab] { padding:9px 11px }
+  .outreach-workspace > div:first-child > div:last-child { padding:0; margin-left:auto }
+}

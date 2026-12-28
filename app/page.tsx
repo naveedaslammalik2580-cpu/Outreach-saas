@@ -1,21 +1,14 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { pageMetadata, SITE_URL } from '@/lib/marketing/metadata'
-import { LandingNavActions } from '@/components/marketing/LandingNavActions'
-import { RevealRoot } from '@/components/marketing/HomeInteractive'
+import { SiteNav, ProductTour } from '@/components/marketing/HomeInteractive'
 import { FAQ } from '@/components/marketing/FAQ'
-import { FinalCTA } from '@/components/marketing/FinalCTA'
 import { Footer } from '@/components/marketing/Footer'
-import { GmailIllustration } from '@/components/marketing/GmailIllustration'
 import { Hero } from '@/components/marketing/Hero'
-import { PricingCards } from '@/components/marketing/PricingCards'
+import { FinalCTA } from '@/components/marketing/FinalCTA'
+import './outreach/outreach.css'
+import './home.css'
 
-/**
- * Tetramagnet homepage. Approved design 2026-12-18: Smartlead-style section
- * designs, violet/gold, keyword content from tetramagnet-seo content file.
- * Copy claims only proven features. Video placeholder: swap the
- * Hero screenshot placeholder must be replaced with a genuine product screenshot.
- */
 export const metadata: Metadata = pageMetadata({
   title: 'Send Cold Email from Your Own Gmail | Tetramagnet',
   description:
@@ -51,216 +44,53 @@ const JSON_LD = {
   ],
 }
 
-const FEATURES = [
-  { title: 'Lead Management', icon: '◉', body: 'Import leads from CSV or Excel. Duplicates are checked before leads are added, so you can review them before sending.' },
-  { title: 'Email Sequences', icon: '⟳', body: 'Plan Day 1, Day 3 and Day 6 follow-ups once, so every step is prepared in advance and no follow-up is forgotten.' },
-  { title: 'Templates', icon: '✉', body: 'Write once, personalise with names, companies and details, and reuse the same proven message across batches.' },
-  { title: 'Reply Management', icon: '↩', body: 'Read every reply beside the lead and batch that produced it. No more searching your inbox to find who answered.' },
+const workflow = [
+  ['Connect Gmail', 'Choose your sending address and sign in with Google. You decide when to enable sending.'],
+  ['Bring in your leads', 'Upload a spreadsheet, check for duplicates and preview the message each person will receive.'],
+  ['Approve your sequence', 'Pick the days and hours that suit your audience. Approve once and let the queue handle each follow-up.'],
 ]
 
 export default function HomePage() {
   return (
-    <div className="sl-page">
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }}
-      />
-      <RevealRoot />
-      <header className="sl-nav">
-        <Link href="/" className="sl-logo">Tetra<span>magnet</span></Link>
-        <nav className="sl-links" aria-label="Homepage">
-          <Link href="#features">Features</Link>
-          <Link href="#how-it-works">How it works</Link>
-          <Link href="#safety">Safety</Link>
-          <Link href="/pricing">Pricing</Link>
-          <Link href="#faq">FAQ</Link>
-        </nav>
-        <details className="p2-mobile-nav">
-          <summary aria-label="Open navigation menu">☰ Menu</summary>
-          <nav aria-label="Mobile homepage">
-            <Link href="#features">Features</Link>
-            <Link href="#how-it-works">How it works</Link>
-            <Link href="#safety">Safety</Link>
-            <Link href="/pricing">Pricing</Link>
-            <Link href="#faq">FAQ</Link>
-          </nav>
-        </details>
-        <LandingNavActions />
-      </header>
-
-      <Hero />
-
-      <section className="sl-section sl-reveal sec-bg-white">
-        <div className="sl-center">
-          <span className="sl-eyebrow">The problem</span>
-          <h2>Follow-ups should not live in your head.</h2>
-          <p className="sl-sub">Leads in a spreadsheet. Replies buried in an inbox. The second email never sent. Manual outreach breaks down in the same places every time.</p>
-        </div>
-        <div className="sl-ba-stage">
-          <div className="sl-card sl-ba-card sl-ba-before">
-            <span className="sl-badge sl-badge-before">BEFORE · MANUAL OUTREACH</span>
-            <ul className="sl-ba-list">
-              <li><span className="sl-ba-icon sl-ba-icon-x" aria-hidden="true">✕</span>Leads scattered across sheets and notes</li>
-              <li><span className="sl-ba-icon sl-ba-icon-x" aria-hidden="true">✕</span>Follow-ups forgotten after the first email</li>
-              <li><span className="sl-ba-icon sl-ba-icon-x" aria-hidden="true">✕</span>A reply arrives, but the sequence keeps sending</li>
-              <li><span className="sl-ba-icon sl-ba-icon-x" aria-hidden="true">✕</span>No idea who opened, clicked or replied</li>
+    <div className="tm">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }} />
+      <SiteNav />
+      <main>
+        <Hero />
+        <ProductTour />
+        <section className="tm-wrap tm-steps" id="how-it-works" aria-labelledby="tm-how">
+          <p className="tm-kicker">How it works</p>
+          <h2 id="tm-how">From a list to a conversation</h2>
+          <ol>
+            {workflow.map(([title, body], i) => <li key={title}>
+              <span className="tm-step">0{i + 1}</span>
+              <h3>{title}</h3><p>{body}</p>
+            </li>)}
+          </ol>
+        </section>
+        <section className="tm-control" id="safety" aria-labelledby="tm-safety">
+          <div className="tm-wrap">
+            <div>
+              <p className="tm-kicker">Sending controls</p>
+              <h2 id="tm-safety">Your mailbox.<br />Your rules.</h2>
+              <p>Set the pace for each Gmail account. Pause a batch whenever you need to change course.</p>
+              <Link href="/register" className="tm-action">Create workspace <span aria-hidden="true">&rarr;</span></Link>
+            </div>
+            <ul>
+              {[
+                ['Sign in with Google', 'Authorize sending without sharing your Gmail password. Your refresh token is encrypted in storage.'],
+                ['Keep daily limits in check', 'Individual emails and sequences share a mailbox limit. Pending batches wait for the next eligible sending window.'],
+                ['Respect every opt-out', 'Unsubscribed addresses are suppressed across your workspace. Recorded replies stop the remaining follow-ups.'],
+              ].map(([title, text]) => <li key={title}>
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2 3.5 6v5c0 5 4.5 9 8.5 11 4-2 8.5-6 8.5-11V6z"/><path d="m8 12 3 3 5-6"/></svg>
+                <div><h3>{title}</h3><p>{text}</p></div>
+              </li>)}
             </ul>
           </div>
-          <div className="sl-card sl-ba-card sl-ba-after">
-            <span className="sl-badge sl-badge-violet">AFTER · WITH TETRAMAGNET</span>
-            <ul className="sl-ba-list">
-              <li><span className="sl-ba-icon sl-ba-icon-ok" aria-hidden="true">✓</span>One clean list you can trust</li>
-              <li><span className="sl-ba-icon sl-ba-icon-ok" aria-hidden="true">✓</span>Every follow-up is planned in advance</li>
-              <li><span className="sl-ba-icon sl-ba-icon-ok" aria-hidden="true">✓</span>Conversations continue instead of colliding with automated emails</li>
-              <li><span className="sl-ba-icon sl-ba-icon-ok" aria-hidden="true">✓</span>You always know what needs your attention today</li>
-            </ul>
-          </div>
-        </div>
-      </section>
-
-      <section className="sl-section sl-reveal sec-bg-lavender" id="how-it-works">
-        <div className="sl-center">
-          <span className="sl-eyebrow">How it works</span>
-          <h2>From lead list to reply in three steps.</h2>
-        </div>
-        <div className="sl-zig">
-          <div className="sl-zig-cols">
-            <div><h3>Import your leads</h3><p>CSV or Excel, duplicates removed.</p></div>
-            <div><h3>Approve the sequence</h3><p>Nothing sends without your OK.</p></div>
-            <div><h3>Track every reply</h3><p>Follow-ups stop on reply.</p></div>
-          </div>
-          <svg className="sl-zig-svg" viewBox="0 0 920 300" role="img" aria-label="Three steps: import leads, approve the sequence, track every reply">
-            <polyline points="20,110 160,270 300,110 460,270 620,110 760,270 900,110" fill="none" stroke="#111111" strokeWidth="36" strokeLinejoin="round" strokeLinecap="round" />
-            <circle cx="160" cy="238" r="40" fill="#ffffff" stroke="#C4B5FD" strokeWidth="2" />
-            <text x="160" y="250" textAnchor="middle" fontSize="30" fill="#6D28D9">⇪</text>
-            <circle cx="460" cy="238" r="40" fill="#ffffff" stroke="#C4B5FD" strokeWidth="2" />
-            <text x="460" y="250" textAnchor="middle" fontSize="30" fill="#6D28D9">✓</text>
-            <circle cx="760" cy="238" r="40" fill="#ffffff" stroke="#C4B5FD" strokeWidth="2" />
-            <text x="760" y="250" textAnchor="middle" fontSize="30" fill="#6D28D9">↩</text>
-            <text x="238" y="196" fill="#ffffff" fontSize="14" fontWeight="800" textAnchor="middle" transform="rotate(-49 238 196)">STEP 1</text>
-            <text x="538" y="196" fill="#ffffff" fontSize="14" fontWeight="800" textAnchor="middle" transform="rotate(-49 538 196)">STEP 2</text>
-            <text x="838" y="196" fill="#ffffff" fontSize="14" fontWeight="800" textAnchor="middle" transform="rotate(-49 838 196)">STEP 3</text>
-          </svg>
-          <div className="sl-zig-cols">
-            <div><h3>236 leads ready</h3><p>12 duplicates removed.</p></div>
-            <div><h3>Day 1 → 3 → 6</h3><p>On schedule, within limit.</p></div>
-            <div><h3>Reply received</h3><p>Sequence stopped.</p></div>
-          </div>
-          <p className="p4-sample">Sample data shown for illustration.</p>
-        </div>
-      </section>
-
-      <section className="sl-section sl-reveal sec-bg-white" id="features">
-        <div className="sl-center">
-          <span className="sl-eyebrow">CORE FEATURES</span>
-          <h2>Everything cold email outreach needs. Nothing it doesn&apos;t.</h2>
-          <p className="sl-sub">Four tools that cover the whole outreach workflow, without the clutter.</p>
-        </div>
-        <div className="p3-features">
-          {FEATURES.map((f) => (
-            <article className="p3-feature" key={f.title}>
-              <span className="p3-icon" aria-hidden="true">{f.icon}</span>
-              <h3>{f.title}</h3>
-              <p>{f.body}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="sl-section sl-reveal sec-bg-lavender">
-        <div className="p3-split">
-          <div className="p3-split-text">
-            <span className="sl-eyebrow">SEND FROM YOUR OWN GMAIL</span>
-            <h2 className="sl-left">Cold email from the mailbox your leads already trust.</h2>
-            <p className="p3-desc">Connect your Gmail and every outreach email sends from your own address — not a shared sending pool your leads have never seen.</p>
-            <div className="sl-row-item"><h4>Your mailbox, your address</h4><p>Replies and reputation stay with the account your leads already recognise.</p></div>
-            <div className="sl-row-item"><h4>Every member sends from their own Gmail</h4><p>Each team member connects their own mailbox, so outreach always comes from a real person.</p></div>
-            <div className="sl-row-item"><h4>Roles and brands</h4><p>Invite members by email, set admin or member roles, and keep separate brands in one workspace.</p></div>
-            <Link href="/register" className="sl-btn sl-btn-primary p3-cta">Create workspace</Link>
-          </div>
-          <div className="sl-panel sl-panel-flush sl-gmail-panel">
-            <div className="sl-gmail-approved">
-              <span className="sl-gmail-approved-check">✓</span>
-              <span><strong>Batch approved by you</strong><small>Nothing sends without your OK</small></span>
-            </div>
-            {/* Hard-coded inline SVG illustration — no external image file */}
-            <div className="sl-gmail-illustration">
-              <GmailIllustration />
-            </div>
-            <div className="sl-gmail-bottom">
-              <div className="sl-gmail-limit">
-                <strong>38/50</strong>
-                <span>sent today</span>
-                <span className="sl-gmail-bar"><i /></span>
-              </div>
-              <div className="sl-gmail-reply">
-                <span className="sl-gmail-avatar">DS</span>
-                <span>
-                  <strong>Daniel Smith · REPLY</strong>
-                  <span className="sl-gmail-quote">“Sounds good. Send me the details.”</span>
-                  <span className="sl-gmail-stopped">Follow-up sequence stopped automatically</span>
-                </span>
-              </div>
-            </div>
-            <p className="p4-sample">Sample data shown for illustration.</p>
-          </div>
-        </div>
-      </section>
-
-      <section className="sl-section sl-reveal sec-bg-white" id="safety">
-        <div className="sl-center">
-          <span className="sl-eyebrow">SAFETY &amp; SENDING CONTROLS</span>
-          <h2>Safety before sending.</h2>
-          <p className="sl-sub">Four controls protect your mailbox and your leads on every batch.</p>
-        </div>
-        <div className="p3-features">
-          <article className="p3-feature"><span className="p3-icon" aria-hidden="true">✓</span><h3>Batch approval</h3><p>Nothing sends until you review and approve the batch.</p></article>
-          <article className="p3-feature"><span className="p3-icon" aria-hidden="true">◉</span><h3>Daily sending limits</h3><p>Each sender has a daily sending limit to help control batch volume.</p></article>
-          <article className="p3-feature"><span className="p3-icon" aria-hidden="true">■</span><h3>Stop on reply</h3><p>The moment a lead replies, their follow-up sequence stops automatically. No awkward extra email.</p></article>
-          <article className="p3-feature"><span className="p3-icon" aria-hidden="true">⊘</span><h3>Unsubscribe protection</h3><p>Anyone who unsubscribes is added to your suppression list and removed from future sending.</p></article>
-        </div>
-      </section>
-
-      <section className="sl-section sl-reveal sec-bg-dark sec-tracking">
-        <div className="sl-center">
-          <span className="sl-eyebrow">COLD EMAIL TRACKING</span>
-          <h2>Know exactly what happened after you pressed send.</h2>
-          <p className="sl-sub">See opens, clicks and replies for every batch, and spot the leads who are warm enough for a personal email today.</p>
-        </div>
-        <div className="sl-grid3 p4-track-features">
-          <div className="sl-card"><h3>Open and click tracking</h3><p>Know who opened, who clicked, and which follow-up got the attention.</p></div>
-          <div className="sl-card"><h3>Reply statistics</h3><p>Filter Performance by batch to see how many leads replied.</p></div>
-          <div className="sl-card"><h3>Batch performance</h3><p>Compare sent, opened, clicked and replied across batches and team members.</p></div>
-        </div>
-        {/* TEMPORARY DEVELOPMENT PLACEHOLDER — replace with a genuine dashboard/performance screenshot from a test workspace. Do not replace with fabricated UI. */}
-        <div className="p2-shot p4-shot" role="img" aria-label="Temporary placeholder for a genuine TetraMagnet performance screenshot">
-          <div className="p2-shot-bar" aria-hidden="true"><span /><span /><span /><em>app.tetramagnet.com</em></div>
-          <div className="p2-shot-body p4-shot-body">
-            <strong>Performance screenshot coming here</strong>
-            <span>Temporary development placeholder — genuine screenshot to be added</span>
-          </div>
-        </div>
-        <div className="sl-kpis p4-kpis">
-          <div className="sl-kpi"><b>46%</b><span>Open rate</span></div>
-          <div className="sl-kpi"><b>14%</b><span>Click rate</span></div>
-          <div className="sl-kpi"><b>18</b><span>Replies</span></div>
-        </div>
-        <p className="p4-sample">Sample data shown for illustration.</p>
-      </section>
-
-
-      <section className="pricing-section sl-reveal" id="pricing">
-        <div className="pricing-inner">
-          <p className="pricing-eyebrow">PRICING</p>
-          <h2 className="pricing-title">One plan. Free while in early access.</h2>
-          <PricingCards />
-        </div>
-      </section>
-
-      <FAQ />
-
-      <FinalCTA />
-
+        </section>
+        <FAQ />
+        <FinalCTA />
+      </main>
       <Footer />
     </div>
   )

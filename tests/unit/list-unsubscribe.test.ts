@@ -14,6 +14,11 @@ import { createHarness, seedBasics, type Harness } from './helpers/service-harne
 
 const env = process.env as Record<string, string | undefined>
 const APP_URL = 'https://app.tetramagnet.com'
+function restoreAppUrl(saved: string | undefined) {
+  if (saved === undefined) delete env.NEXT_PUBLIC_APP_URL
+  else env.NEXT_PUBLIC_APP_URL = saved
+}
+
 const TOKEN = 'a'.repeat(64)
 
 // ── the header pair ─────────────────────────────────────────────────────────
@@ -29,7 +34,7 @@ test('both headers are built from the token and the configured base URL', () => 
     // RFC 2369 requires the angle brackets; a bare URL is ignored.
     assert.match(listUnsubscribeHeaders(TOKEN)!['List-Unsubscribe'], /^<https:\/\/.+>$/)
   } finally {
-    env.NEXT_PUBLIC_APP_URL = saved
+    restoreAppUrl(saved)
   }
 })
 
@@ -39,7 +44,7 @@ test('a trailing slash on the base URL does not produce a double slash', () => {
   try {
     assert.ok(listUnsubscribeHeaders(TOKEN)!['List-Unsubscribe'].startsWith(`<${APP_URL}/api/unsubscribe`))
   } finally {
-    env.NEXT_PUBLIC_APP_URL = saved
+    restoreAppUrl(saved)
   }
 })
 
@@ -55,7 +60,7 @@ test('no token and no configured base URL both mean no headers at all', () => {
     delete env.NEXT_PUBLIC_APP_URL
     assert.equal(listUnsubscribeHeaders(TOKEN), null)
   } finally {
-    env.NEXT_PUBLIC_APP_URL = saved
+    restoreAppUrl(saved)
   }
 })
 
@@ -83,7 +88,7 @@ test('dispatch hands the stored token to the provider, and it matches the log', 
     assert.ok(listUnsubscribeHeaders(call.unsubscribeToken)!['List-Unsubscribe']
       .includes(String(log['unsubscribeToken'])))
   } finally {
-    env.NEXT_PUBLIC_APP_URL = saved
+    restoreAppUrl(saved)
   }
 })
 
@@ -100,7 +105,7 @@ test('the headers stay out of the message body, both parts', async () => {
       assert.doesNotMatch(part, /List-Unsubscribe/i)
     }
   } finally {
-    env.NEXT_PUBLIC_APP_URL = saved
+    restoreAppUrl(saved)
   }
 })
 
@@ -126,10 +131,18 @@ test('a one-click POST unsubscribes the lead and answers 200', async () => {
     assert.equal((await post.POST(request)).status, 200)
     assert.equal(h.prisma.lead.rows.find((r) => r['id'] === 'lead1')!['unsubscribed'], true)
 
+    const browser = new NextRequest(request.url, {
+      method: 'POST',
+      body: new URLSearchParams({ confirm: '1' }),
+    })
+    const resultPage = await post.POST(browser)
+    assert.equal(resultPage.status, 303)
+    assert.equal(resultPage.headers.get('location'), APP_URL + '/unsubscribed?success=1')
+
     // Idempotent: a provider that retries must not get an error.
     assert.equal((await post.POST(request)).status, 200)
   } finally {
-    env.NEXT_PUBLIC_APP_URL = saved
+    restoreAppUrl(saved)
   }
 })
 
@@ -137,6 +150,13 @@ test('a missing or unknown token is refused without confirming anything', async 
   const h = createHarness()
   await seedBasics(h.prisma)
   const post = h.load<typeof import('@/app/api/unsubscribe/route')>('app/api/unsubscribe/route.js')
+
+  const browser = await post.POST(new NextRequest(APP_URL + '/api/unsubscribe', {
+    method: 'POST',
+    body: new URLSearchParams({ confirm: '1' }),
+  }))
+  assert.equal(browser.status, 303)
+  assert.equal(new URL(browser.headers.get('location')!).search, '?error=invalid')
 
   const none = new NextRequest(`${APP_URL}/api/unsubscribe`, { method: 'POST' })
   assert.equal((await post.POST(none)).status, 400)

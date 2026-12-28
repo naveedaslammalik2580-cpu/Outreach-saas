@@ -11,6 +11,9 @@
 import { LeadReplyPanel } from './LeadReplyPanel'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import useSWR, { unstable_serialize, useSWRConfig } from 'swr'
+import { getWorkspace } from '@/lib/client/workspace'
+import { SchedulePicker } from '@/components/batches/SchedulePicker'
+import { formatInZone, browserTimeZone, resolveScheduleZone } from '@/lib/time/zoned'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { listTemplates } from '@/lib/client/templates'
@@ -102,6 +105,11 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
   const [pauseSequence, setPauseSequence] = useState(false)
+  const [later, setLater] = useState(false)
+  const [scheduledAt, setScheduledAt] = useState('')
+  const { data: workspace } = useSWR(isOpen && later ? 'workspace' : null, getWorkspace)
+  const zone = resolveScheduleZone(workspace?.data?.timezone, browserTimeZone())
+  const validTime = !later || (!!scheduledAt && Date.parse(scheduledAt) > Date.now())
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
   // Set when the server refused an identical recent message: sending then
@@ -151,6 +159,8 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
   useEffect(() => {
     if (!isOpen) return
     setStep('compose')
+    setLater(false)
+    setScheduledAt('')
     setTemplateId('')
     setSubject('')
     setBody('')
@@ -207,6 +217,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
         body,
         pauseSequence,
         idempotencyNonce,
+        ...(later ? { scheduledAt } : {}),
         confirmDuplicate,
       })
 
@@ -224,6 +235,12 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
         if (/pause that sequence/i.test(err)) setPauseSequence(false)
         setError(err)
         setStep('compose')
+        return
+      }
+      if (data?.scheduledAt) {
+        toast.success('Scheduled for ' + formatInZone(new Date(data.scheduledAt), zone) + '. Manage in Outreach / Scheduled.')
+        onSuccess?.()
+        onClose()
         return
       }
       // 202 uncertain: the provider may already have accepted the message.
@@ -271,7 +288,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
   // message with real content. A template is genuinely optional here — the blank
   // email is a supported path — so the requirement is a valid *message*, which
   // is what choosing a template produces.
-  const canSend = Boolean(senderAccountId) && subject.trim().length > 0 && body.trim().length > 0
+  const canSend = validTime && Boolean(senderAccountId) && subject.trim().length > 0 && body.trim().length > 0
 
   return (
     <Modal
@@ -289,6 +306,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
         ) : blockedReason ? (
           <div role="alert" className="rounded-lg bg-[rgba(239,68,68,0.08)] border border-[rgba(239,68,68,0.25)] px-3 py-3 text-sm text-danger">
             {blockedReason}
+            {!actingForSomeoneElse && !suppressed && <a href="/resources?tab=senders" className="ml-2 font-medium underline">Manage Gmail</a>}
           </div>
         ) : step === 'compose' ? (
           <>
@@ -384,6 +402,17 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
               </div>
             )}
 
+            <div className="space-y-3">
+              <div role="group" aria-label="Delivery time" className="grid grid-cols-2 rounded-xl bg-bg p-1 border border-border">
+                {['Send now', 'Schedule for later'].map((name, i) =>
+                  <button key={name} type="button" aria-pressed={later === !!i} onClick={() => setLater(!!i)}
+                    className={`rounded-lg py-2 text-sm font-medium ${later === !!i ? 'bg-bg2 text-accent shadow-sm' : 'text-muted'}`}>{name}</button>)}
+              </div>
+              {later && <>
+                <SchedulePicker value={scheduledAt} onChange={setScheduledAt} timeZone={zone} />
+                <p className="text-xs text-muted">{scheduledAt && !validTime ? 'Choose a future time.' : 'Sending starts at or after this time, subject to mailbox limits.'}</p>
+              </>}
+            </div>
             <div className="flex gap-3">
               <Button variant="ghost" onClick={onClose} className="flex-1">Cancel</Button>
               <Button onClick={toReview} disabled={!canSend} className="flex-1">
@@ -394,7 +423,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
         ) : (
           <>
             <p className="text-xs text-muted">
-              Nothing has been sent yet. Check the message, then confirm.
+              {later ? 'Scheduled for ' + formatInZone(new Date(scheduledAt), zone) + ' (' + zone + ')' : 'Check the message before sending.'}
             </p>
 
             <div className="rounded-lg border border-border bg-bg2 p-4 space-y-2">
@@ -430,7 +459,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
                 onClick={() => void confirmSend(duplicateWarning)}
                 className="flex-1"
               >
-                {duplicateWarning ? 'Send it again anyway' : 'Send this email'}
+                {later ? 'Schedule email' : duplicateWarning ? 'Send it again anyway' : 'Send this email'}
               </Button>
             </div>
           </>

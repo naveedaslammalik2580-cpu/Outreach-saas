@@ -1,5 +1,7 @@
 'use client'
 
+import { AccountFrame } from '@/components/ui/AccountFrame'
+
 import { useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -46,71 +48,62 @@ export default function LoginForm() {
   }
 
   return (
-    <div className="min-h-screen bg-bg flex items-center justify-center p-4">
-      <div className="w-full max-w-sm">
-        <div className="text-center mb-8">
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">
-            Tetra<span className="text-accent">magnet</span>
-          </h1>
-          <p className="mt-2 text-sm text-muted">Sign in to your account</p>
-        </div>
-
-        <form
-          onSubmit={(e) => void handleSubmit(e)}
-          className="bg-bg2 border border-border rounded-[12px] p-6 space-y-4"
-        >
-          {error && (
-            <div className="px-3 py-2 bg-[rgba(239,68,68,0.1)] border border-[rgba(239,68,68,0.2)] rounded-lg text-sm text-danger">
-              {error}
-            </div>
-          )}
+    <AccountFrame title="Welcome back">
+      <form
+        onSubmit={(e) => void handleSubmit(e)}
+        className="space-y-4"
+      >
+        {error && (
+          <div role="alert" className="px-3 py-2 bg-[rgba(239,68,68,0.1)] border border-[rgba(239,68,68,0.2)] rounded-lg text-sm text-danger">
+            {error}
+          </div>
+        )}
+        <Input
+          label="Email"
+          type="email" autoComplete="username"
+          value={email}
+          onChange={setEmail}
+          placeholder="you@company.com"
+          required
+        />
+        <div>
           <Input
-            label="Email"
-            type="email"
-            value={email}
-            onChange={setEmail}
-            placeholder="you@company.com"
+            label="Password"
+            type="password" autoComplete="current-password"
+            revealable
+            value={password}
+            onChange={setPassword}
+            placeholder="••••••••"
             required
           />
-          <div>
-            <Input
-              label="Password"
-              type="password"
-              revealable
-              value={password}
-              onChange={setPassword}
-              placeholder="••••••••"
-              required
-            />
-            <div className="mt-1.5 text-right">
-              <Link href="/forgot-password" className="text-xs text-muted hover:text-accent">
-                Forgot password?
-              </Link>
-            </div>
+          <div className="mt-1.5 text-right">
+            <Link href="/forgot-password" className="text-xs text-muted hover:text-accent">
+              Forgot password?
+            </Link>
           </div>
-          <Button
-            type="submit"
-            loading={loading}
-            className="w-full mt-2"
-          >
-            {loading ? 'Signing in…' : 'Sign In'}
-          </Button>
-        </form>
+        </div>
+        <Button
+          type="submit"
+          loading={loading}
+          className="w-full mt-2"
+        >
+          {loading ? 'Signing in…' : 'Sign In'}
+        </Button>
+      </form>
 
-        <p className="mt-4 text-center text-sm text-muted">
-          No account?{' '}
-          <Link href="/register" className="text-accent hover:underline">
-            Create one
-          </Link>
-        </p>
-        <p className="mt-3 text-center text-xs text-muted">
-          <Link href="/" className="hover:text-accent">← Back to home</Link>
-          {' · '}
-          <Link href="/terms" className="hover:text-accent">Terms</Link>
-          {' · '}
-          <Link href="/privacy" className="hover:text-accent">Privacy</Link>
-        </p>
-      </div>
-    </div>
+      <p className="mt-4 text-center text-sm text-muted">
+        No account?{' '}
+        <Link href="/register" className="text-accent hover:underline">
+          Create one
+        </Link>
+      </p>
+      <p className="mt-3 text-center text-xs text-muted">
+        <Link href="/" className="hover:text-accent">← Back to home</Link>
+        {' · '}
+        <Link href="/terms" className="hover:text-accent">Terms</Link>
+        {' · '}
+        <Link href="/privacy" className="hover:text-accent">Privacy</Link>
+      </p>
+    </AccountFrame>
   )
 }

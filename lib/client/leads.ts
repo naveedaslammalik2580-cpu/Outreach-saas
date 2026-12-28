@@ -275,6 +275,7 @@ export function recordExternalReply(
 }
 
 export interface OneOffSendData extends SendLeadEmailData {
+  scheduledAt?: string
   /** Explicit confirmation to pause a running sequence for this lead. */
   pauseSequence?: boolean
   /**
@@ -289,6 +290,6 @@ export interface OneOffSendData extends SendLeadEmailData {
 export function sendOneOffEmail(
   id: string,
   data: OneOffSendData,
-): Promise<ApiResponse<SendLeadEmailResult & { sequencePaused?: boolean }>> {
+): Promise<ApiResponse<SendLeadEmailResult & { sequencePaused?: boolean; scheduledAt?: string }>> {
   return apiRequest('POST', `/api/leads/${id}/send`, data)
 }

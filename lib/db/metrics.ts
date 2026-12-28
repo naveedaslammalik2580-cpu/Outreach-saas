@@ -183,12 +183,12 @@ export async function getUserMetrics(userId: string, workspaceId: string, brandI
       _count: { _all: true },
     }),
     prisma.followUp.count({
-      where: { brandId: { in: brandIds }, userId, done: false, scheduledAt: { lte: now } },
+      where: { brandId: { in: brandIds }, lead: { workspaceId, ownerId: userId }, done: false, scheduledAt: { lte: now } },
     }),
     // Scheduled before the start of today. This compared against `now`, which
     // made "overdue" the same set as "due" for every member.
     prisma.followUp.count({
-      where: { brandId: { in: brandIds }, userId, done: false, scheduledAt: { lt: startOfToday } },
+      where: { brandId: { in: brandIds }, lead: { workspaceId, ownerId: userId }, done: false, scheduledAt: { lt: startOfToday } },
     }),
   ])
 

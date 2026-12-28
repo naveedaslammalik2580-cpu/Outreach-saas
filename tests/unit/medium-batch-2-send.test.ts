@@ -51,6 +51,13 @@ const message = {
   text: 'x',
 }
 
+async function disconnectOwner(mailbox: Mailbox) {
+  return mailbox.disconnectGmail({
+    senderAccountId: 'snd1', ownerId: 'owner1', workspaceId: 'ws1',
+    expectedVersion: await mailbox.currentMailboxVersion('snd1', 'ws1'),
+  })
+}
+
 async function seedMailbox(h: Harness, encryptedRefreshToken = encrypt('rt-1')) {
   await seedBasics(h.prisma)
   await h.prisma.mailboxConnection.create({
@@ -75,7 +82,7 @@ test('#17 disconnect clears local access before revoking at Google', async () =>
   }) as typeof fetch
 
   const mailbox = h.load<Mailbox>('lib/email/mailbox/gmail.js')
-  const result = await mailbox.disconnectGmail('snd1')
+  const result = await disconnectOwner(mailbox)
   assert.deepEqual(result, { disconnected: true, googleGrantRevoked: true })
   assert.equal(calls.length, 1)
   assert.equal(calls[0]!.url, 'https://oauth2.googleapis.com/revoke')
@@ -90,7 +97,7 @@ test('#17 revoke failure still clears the credential but is reported, not hidden
     new Response(JSON.stringify({ error: 'server_error' }), { status: 500 })) as typeof fetch
 
   const mailbox = h.load<Mailbox>('lib/email/mailbox/gmail.js')
-  const result = await mailbox.disconnectGmail('snd1')
+  const result = await disconnectOwner(mailbox)
   assert.equal(result.disconnected, true)
   assert.equal(result.googleGrantRevoked, false)
   assert.match(result.revokeError ?? '', /500/)
@@ -102,14 +109,14 @@ test('#17 network failure and undecryptable token are reported as not revoked', 
   await seedMailbox(h)
   globalThis.fetch = (async () => { throw new Error('fetch failed') }) as typeof fetch
   const mailbox = h.load<Mailbox>('lib/email/mailbox/gmail.js')
-  const net = await mailbox.disconnectGmail('snd1')
+  const net = await disconnectOwner(mailbox)
   assert.equal(net.googleGrantRevoked, false)
   assert.match(net.revokeError ?? '', /Google revoke request failed/)
 
   const h2 = createHarness()
   await seedMailbox(h2, 'not-encrypted')
   const mailbox2 = h2.load<Mailbox>('lib/email/mailbox/gmail.js')
-  const bad = await mailbox2.disconnectGmail('snd1')
+  const bad = await disconnectOwner(mailbox2)
   assert.equal(bad.disconnected, true)
   assert.equal(bad.googleGrantRevoked, false)
   assert.match(bad.revokeError ?? '', /could not be decrypted/)
@@ -122,11 +129,11 @@ test('#17 already-invalid token counts as revoked; no connection is a no-op', as
   globalThis.fetch = (async () =>
     new Response(JSON.stringify({ error: 'invalid_token' }), { status: 400 })) as typeof fetch
   const mailbox = h.load<Mailbox>('lib/email/mailbox/gmail.js')
-  assert.deepEqual(await mailbox.disconnectGmail('snd1'), {
+  assert.deepEqual(await disconnectOwner(mailbox), {
     disconnected: true,
     googleGrantRevoked: true,
   })
-  assert.deepEqual(await mailbox.disconnectGmail('snd1'), {
+  assert.deepEqual(await disconnectOwner(mailbox), {
     disconnected: false,
     googleGrantRevoked: false,
   })

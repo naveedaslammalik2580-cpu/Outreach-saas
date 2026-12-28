@@ -1,5 +1,7 @@
 'use client'
 
+import { LoadError } from '@/components/ui/LoadError'
+
 import { useState, useEffect } from 'react'
 import useSWR from 'swr'
 import { Button } from '@/components/ui/Button'
@@ -56,7 +58,7 @@ export function WorkspaceSettingsPanel() {
 
   return (
     <div className="max-w-lg space-y-5">
-      {workspaceError && <p role="alert" className="text-sm text-danger">Failed to load workspace settings.</p>}
+      {(workspaceError || workspaceData?.error) && <LoadError subject="workspace settings" retry={() => void mutateWorkspace()} />}
       {workspaceLoading && <p role="status" className="text-sm text-muted">Loading workspace settings…</p>}
       <Input
         label="Workspace Name"

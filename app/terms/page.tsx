@@ -69,7 +69,7 @@ export default function TermsPage() {
 
           <section>
             <h2 className="text-base font-bold text-ink mb-3">6. Ending Use</h2>
-            <p>You may stop using the Service at any time. Workspace admins can remove members, subject to the history safeguards in the Service. There is no self-service workspace deletion yet; contact us to request removal of workspace data.</p>
+            <p>You may stop using the Service at any time. Workspace admins can remove members, subject to the history safeguards in the Service. There is no self-service workspace deletion yet; <Link href="/contact" className="text-accent underline">contact us</Link> to request removal of workspace data.</p>
           </section>
 
           <section>

@@ -104,6 +104,22 @@ function wire() {
   return { h, metrics: h.load<MetricsModule>('lib/db/metrics.js') }
 }
 
+test('dashboard tasks follow current lead ownership after reassignment', async () => {
+  const { h, metrics } = wire()
+  const scheduledAt = new Date(Date.now() - 3 * 86_400_000)
+  h.prisma.followUp.rows = [
+    { id: 'assigned', brandId: BRAND_A, userId: 'other', leadId: 'l1', done: false, scheduledAt },
+    { id: 'moved', brandId: BRAND_A, userId: MEMBER, leadId: 'l4', done: false, scheduledAt },
+    { id: 'moved2', brandId: BRAND_A, userId: MEMBER, leadId: 'l4', done: false, scheduledAt },
+  ]
+  const member = await metrics.getUserMetrics(MEMBER, WS, [BRAND_A])
+  assert.equal(member.followUpsDue, 1)
+  assert.equal(member.followUpsOverdue, 1)
+  const newOwner = await metrics.getUserMetrics('other', WS, [BRAND_A])
+  assert.equal(newOwner.followUpsDue, 2)
+  assert.equal(newOwner.followUpsOverdue, 2)
+})
+
 test('getUserMetrics returns the same figures from one batched read', async () => {
   const { metrics } = wire()
   const m = await metrics.getUserMetrics(MEMBER, WS, [BRAND_A, BRAND_B])

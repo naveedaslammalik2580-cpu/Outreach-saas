@@ -1,4 +1,8 @@
 'use client'
+
+import { BrandSetup } from '@/components/brands/BrandSetup'
+
+import { LoadError } from '@/components/ui/LoadError'
 import { useBrands } from '@/lib/context/brand-context'
 
 import { useState, useEffect } from 'react'
@@ -58,7 +62,8 @@ function validateField(name: string, value: string): string {
 }
 
 export default function LeadsPage() {
-  const { activeBrand, selectedId, ready } = useBrands()
+  const { activeBrand, selectedId, ready, brands, select } = useBrands()
+  const availableBrands = brands.filter(b => b.status === 'ACTIVE')
   const router = useRouter()
   const [search, setSearch] = useState('')
   const [stageFilter, setStageFilter] = useState('')
@@ -104,6 +109,8 @@ export default function LeadsPage() {
     () => listLeads({ search: debouncedSearch || undefined, stage: stageFilter || undefined, page }),
   )
 
+  const loadError = error || data?.error
+  const filtered = Boolean(debouncedSearch || stageFilter)
   const blurField = (name: string, value: string) => {
     const err = validateField(name, value)
     setFieldErrors((prev) =>
@@ -237,6 +244,19 @@ export default function LeadsPage() {
         subtitle={`${data?.data?.pagination?.total ?? 0} total`}
       />
 
+      {ready && !activeBrand && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-bg2 p-4 text-sm">
+          {availableBrands.length ? (
+            <>
+              <label htmlFor="lead-brand" className="font-medium">Choose a brand to add or import leads</label>
+              <select id="lead-brand" className="min-w-0 max-w-full rounded-lg border border-border p-2" value="" onChange={e => select(e.target.value)}>
+                <option value="" disabled>Select brand</option>
+                {availableBrands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            </>
+          ) : <BrandSetup />}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-3 mb-5">
         <input
           placeholder="Search name, email, company…"
@@ -254,20 +274,19 @@ export default function LeadsPage() {
           <option value="">All Stages</option>
           {STAGES.map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
-        <div className="flex gap-2 shrink-0 ml-auto">
-          <Button variant="ghost" onClick={() => activeBrand ? setImportOpen(true) : toast.error('Select an active brand before importing')}>Import Leads</Button>
-          <Button onClick={openCreate}>
+        <div className="flex flex-wrap gap-2 ml-auto">
+          <Button disabled={!activeBrand} variant="ghost" onClick={() => setImportOpen(true)}>Import Leads</Button>
+          <Button disabled={!activeBrand} onClick={openCreate}>
             + New Lead
           </Button>
         </div>
       </div>
 
-      {error && <p className="text-danger text-sm mb-4">Failed to load leads.</p>}
-
-      {!isLoading && !error && tableRows.length === 0 ? (
+      {loadError ? <LoadError subject="leads" retry={() => void mutate()} /> : !isLoading && tableRows.length === 0 ? (
         <EmptyState
           icon="👤"
-          title="No leads yet"
+          title={filtered ? 'No leads match these filters' : 'No leads yet'}
+          action={filtered ? { label: 'Clear filters', onClick: () => { setSearch(''); setDebouncedSearch(''); setStageFilter(''); setPage(1) } } : undefined}
         />
       ) : (
         <Table

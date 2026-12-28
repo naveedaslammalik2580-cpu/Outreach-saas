@@ -20,10 +20,12 @@
  * they cannot coordinate across machines.
  */
 import { BatchState, RecipientStepState, SendOutcome, WorkItemState } from '@prisma/client'
+import { approvedWindow, nextWindow, type SendWindow } from '@/lib/time/sendWindow'
 import { prisma } from '@/lib/db/client'
 import { dispatchOutreach } from './dispatch'
 import { checkLeadSendable, checkSenderEligibility } from './senderPolicy'
-import { batchNeedsReapproval, enqueueDueWork, loadBatch, recordStepSent, settleBatchCompletion } from './batches'
+import { addressTag } from './scheduledMail'
+import { activeSequenceForLead, workerAttemptKey, batchNeedsReapproval, enqueueDueWork, loadBatch, recordStepSent, settleBatchCompletion } from './batches'
 import { createActivity } from '@/lib/db/activity'
 import { notifyOwnerAndAdmins, notifyUser } from './notifications'
 import { classifyFailure } from './retryPolicy'
@@ -137,7 +139,7 @@ async function releaseAfterException(id: string, workerId: string, error: unknow
     const item = await prisma.sendWorkItem.findUnique({
       where: { id },
       select: {
-        attempts: true, maxAttempts: true, idempotencyKey: true,
+        attempts: true, maxAttempts: true, idempotencyKey: true, emailLogId: true,
         batchId: true, batchStepNumber: true, leadId: true,
         workspaceId: true, ownerId: true, brandId: true,
       },
@@ -149,7 +151,7 @@ async function releaseAfterException(id: string, workerId: string, error: unknow
     // log, meaning dispatch never claimed) may retry.
     if (item) {
       const attemptLog = await prisma.emailLog.findUnique({
-        where: { idempotencyKey: `${item.idempotencyKey}:attempt:${item.attempts}` },
+        where: { idempotencyKey: workerAttemptKey(item) },
         select: { id: true, outcome: true },
       })
       if (attemptLog && attemptLog.outcome !== SendOutcome.FAILED) {
@@ -602,9 +604,25 @@ async function processClaimedItem(
 
   const finish = (state: WorkItemState, error?: string) =>
     transition({ state, lastError: error ?? null, claimedBy: null, leaseExpiresAt: null })
+  let approvedAddress: string | null = null
+  let sendWindow: SendWindow | null = null
   if (item.source === 'CAMPAIGN') {
     if (await finish(WorkItemState.CANCELLED, 'CAMPAIGN_RETIRED')) result.skipped += 1
     return
+  }
+
+  if (item.source === 'MANUAL' && !item.batchId && item.idempotencyKey.startsWith('scheduled:')) {
+    const lead = await prisma.lead.findFirst({
+      where: { id: item.leadId, workspaceId: item.workspaceId, ownerId: item.ownerId, brandId: item.brandId },
+      select: { email: true, repliedAt: true },
+    })
+    if (!lead?.email || !item.idempotencyKey.endsWith(':' + addressTag(lead.email)) ||
+        (lead.repliedAt && lead.repliedAt >= item.createdAt) ||
+        await activeSequenceForLead(item.leadId, item.workspaceId)) {
+      if (await finish(WorkItemState.CANCELLED, 'RECIPIENT_CHANGED_OR_IN_SEQUENCE')) result.skipped += 1
+      return
+    }
+    approvedAddress = lead.email
   }
 
   // Re-check batch approval, state and content version.
@@ -661,10 +679,13 @@ async function processClaimedItem(
       }
       return
     }
-    if (batch.scheduledAt && batch.scheduledAt.getTime() > Date.now()) {
+    sendWindow = approvedWindow(batch)
+    const now = new Date()
+    const allowedAt = nextWindow(batch.scheduledAt && batch.scheduledAt > now ? batch.scheduledAt : now, sendWindow)
+    if (allowedAt > now) {
       const deferred = await transition({
         state: WorkItemState.PENDING,
-        runAfter: batch.scheduledAt,
+        runAfter: allowedAt,
         claimedBy: null,
         leaseExpiresAt: null,
       })
@@ -677,9 +698,10 @@ async function processClaimedItem(
     if (item.batchStepNumber) {
       const recipient = await prisma.batchRecipient.findFirst({
         where: { batchId: item.batchId, leadId: item.leadId },
-        select: { id: true },
+        select: { id: true, leadEmail: true },
       })
       if (recipient) {
+        approvedAddress = recipient.leadEmail
         const stepRow = await prisma.batchRecipientStep.findFirst({
           where: { recipientId: recipient.id, stepNumber: item.batchStepNumber },
           select: { state: true },
@@ -695,7 +717,14 @@ async function processClaimedItem(
     // A reply stops the sequence (`stopSequencesForLead`), but work claimed
     // while that ran could still be in flight. Re-check at send time: a lead who
     // replied after this sequence was approved is never followed up.
-    const replied = await prisma.lead.findUnique({ where: { id: item.leadId }, select: { repliedAt: true } })
+    const replied = await prisma.lead.findUnique({ where: { id: item.leadId }, select: { repliedAt: true, email: true } })
+    if (approvedAddress && approvedAddress.trim().toLowerCase() !== replied?.email.trim().toLowerCase()) {
+      if (await finish(WorkItemState.CANCELLED, 'RECIPIENT_ADDRESS_CHANGED')) {
+        await markStepStopped(item, 'RECIPIENT_ADDRESS_CHANGED')
+        result.skipped += 1
+      }
+      return
+    }
     // #37: any recorded reply stops follow-up, even one that arrived before
     // this batch was approved (approving over a replied lead must not mail them).
     if (replied?.repliedAt) {
@@ -751,11 +780,11 @@ async function processClaimedItem(
       return
     }
     if (senderCheck.reason === 'SENDER_THRESHOLD_REACHED') {
-      // Not a failure: the batch pauses and the item waits for the next
+      // The batch stays active while this item waits for the next
       // workspace-local day instead of being reclaimed every tick.
       const deferred = await transition({
         state: WorkItemState.PENDING,
-        runAfter: quotaDeferralTime(id, nextWorkspaceMidnight(new Date(), workspace?.timezone ?? 'UTC')),
+        runAfter: nextWindow(quotaDeferralTime(id, nextWorkspaceMidnight(new Date(), workspace?.timezone ?? 'UTC')), sendWindow),
         lastError: senderCheck.reason,
         claimedBy: null,
         leaseExpiresAt: null,
@@ -785,6 +814,7 @@ async function processClaimedItem(
 
   // ── send ───────────────────────────────────────────────────────────────
   const dispatched = await dispatchOutreach({
+    workerClaim: { id, workerId, approvalVersion: item.approvalVersion, sendWindow, approvedAddress },
     workspaceId: item.workspaceId,
     brandId: item.brandId,
     ownerId: item.ownerId,
@@ -800,7 +830,7 @@ async function processClaimedItem(
     // (reusing the base key returned the FAILED log forever). An UNCERTAIN
     // attempt does not increment attempts, so a replay reuses the same key
     // and dispatch returns UNCERTAIN instead of duplicating the message.
-    idempotencyKey: `${item.idempotencyKey}:attempt:${item.attempts}`,
+    idempotencyKey: workerAttemptKey(item),
   })
 
   if (dispatched.outcome === SendOutcome.UNCERTAIN) {
@@ -865,6 +895,7 @@ async function processClaimedItem(
     const held = await transition({
       state: WorkItemState.PENDING,
       lastError: dispatched.reason,
+      emailLogId: dispatched.emailLogId ?? item.emailLogId,
       runAfter: new Date(Date.now() + 15 * 60_000),
       claimedBy: null,
       leaseExpiresAt: null,
@@ -883,7 +914,8 @@ async function processClaimedItem(
     const held = await transition({
       state: WorkItemState.PENDING,
       lastError: dispatched.reason,
-      runAfter: quotaDeferralTime(id, nextWorkspaceMidnight(new Date(), ws?.timezone ?? 'UTC')),
+      emailLogId: dispatched.emailLogId ?? item.emailLogId,
+      runAfter: nextWindow(quotaDeferralTime(id, nextWorkspaceMidnight(new Date(), ws?.timezone ?? 'UTC')), sendWindow),
       claimedBy: null,
       leaseExpiresAt: null,
     })

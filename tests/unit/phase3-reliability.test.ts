@@ -226,3 +226,79 @@ test('duplicate recipient email inside one batch blocks approval', async () => {
   assert.match(blocker ?? '', /duplicate/i)
   process.env['BACKGROUND_JOBS_ENABLED'] = 'false'
 })
+
+for (const reason of ['daily-limit', 'disconnected'] as const) {
+  test('a definite Gmail ' + reason + ' deferral can send after recovery without spending a retry', async () => {
+    const { h, worker } = await setup()
+    h.provider.behaviour = reason
+    await worker.runSequenceWorker({ workerId: 'first-worker' })
+    const item = h.prisma.sendWorkItem.rows[0]!
+    assert.equal(item['state'], 'PENDING')
+    assert.equal(item['attempts'], 0)
+    assert.equal(h.provider.calls.length, 1)
+    assert.ok((item['runAfter'] as Date).getTime() > Date.now())
+    h.provider.behaviour = 'accept'
+    item['runAfter'] = new Date(0)
+    await worker.runSequenceWorker({ workerId: 'replacement-worker' })
+    assert.equal(h.provider.calls.length, 2)
+    assert.equal(step(h, 'rs1')['state'], 'SENT')
+    assert.equal(h.prisma.senderAccountDayUsage.rows[0]!['count'], 1)
+    process.env['BACKGROUND_JOBS_ENABLED'] = 'false'
+  })
+}
+
+for (const change of ['lost lease', 'new approval', 'changed email', 'unchanged']) {
+  test('final Gmail eligibility check during refresh: ' + change, async () => {
+    const { h, worker } = await setup()
+    h.provider.onRefresh = () => {
+      if (change === 'lost lease') h.prisma.sendWorkItem.rows[0]!['claimedBy'] = 'new-owner'
+      if (change === 'new approval') batchRow(h)['approvalVersion'] = 2
+      if (change === 'changed email') h.prisma.lead.rows[0]!['email'] = 'changed@example.invalid'
+    }
+    await worker.runSequenceWorker({ workerId: 'original-worker', max: 1 })
+    assert.equal(h.provider.calls.length, change === 'unchanged' ? 1 : 0)
+    process.env['BACKGROUND_JOBS_ENABLED'] = 'false'
+  })
+}
+
+test('pause and resume preserve a Gmail quota delay even with local capacity', async () => {
+  const { h, worker, batches } = await setup()
+  h.provider.behaviour = 'daily-limit'
+  await worker.runSequenceWorker({ workerId: 'initial' })
+  const item = h.prisma.sendWorkItem.rows[0]!
+  const wake = item['runAfter']
+  const loaded = await batches.loadBatch('b1', 'ws1')
+  assert.ok(loaded)
+  const paused = await batches.pauseBatch(loaded)
+  assert.ok(paused.ok)
+  assert.ok((await batches.resumeBatch(paused.value)).ok)
+  h.provider.behaviour = 'accept'
+  await worker.runSequenceWorker({ workerId: 'after-resume' })
+  assert.equal(item['runAfter'], wake)
+  assert.equal(item['attempts'], 0)
+  assert.equal(h.provider.calls.length, 1)
+  process.env['BACKGROUND_JOBS_ENABLED'] = 'false'
+})
+
+test('the worker enforces the stored approval window on already queued work', async () => {
+  const { h, worker } = await setup()
+  const tomorrow = (new Date().getUTCDay() + 1) % 7
+  const sendWindow = { days: [tomorrow], zone: 'UTC', start: '09:00', end: '17:00' }
+  await h.prisma.batchApproval.create({ data: {
+    id: 'approval', batchId: 'b1', version: 1, sequenceJson: [{ sendWindow }],
+  } })
+  await h.prisma.sendWorkItem.create({ data: {
+    id: 'queued', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'owner1', leadId: 'lead1',
+    batchId: 'b1', batchStepNumber: 1, approvalVersion: 1, senderAccountId: 'snd1',
+    subject: 'Hello', body: 'First', state: 'PENDING', runAfter: new Date(0),
+    idempotencyKey: 'queued-before-approval',
+  } })
+  try {
+    await worker.runSendWorker({ workerId: 'scheduled' })
+    const item = h.prisma.sendWorkItem.rows[0]!
+    assert.equal(item['state'], 'PENDING')
+    assert.equal((item['runAfter'] as Date).getUTCDay(), tomorrow)
+    assert.equal((item['runAfter'] as Date).getUTCHours(), 9)
+    assert.equal(h.provider.calls.length, 0)
+  } finally { process.env['BACKGROUND_JOBS_ENABLED'] = 'false' }
+})

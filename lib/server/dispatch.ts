@@ -33,7 +33,8 @@
  * first. See `reconcileUncertain` below.
  */
 import crypto from 'crypto'
-import { EmailSource, SendOutcome } from '@prisma/client'
+import { nextWindow, type SendWindow } from '@/lib/time/sendWindow'
+import { EmailSource, SendOutcome, type Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/client'
 import { sendEmail as dispatchToProvider } from '@/lib/email/sendEmail'
 import type { Provider } from '@/lib/email/sendEmail'
@@ -102,6 +103,7 @@ export interface DispatchInput {
    * reopened compose dialog, or a lost response.
    */
   confirmDuplicate?: boolean
+  workerClaim?: { id: string; workerId: string; approvalVersion: number | null; sendWindow: SendWindow | null; approvedAddress: string | null }
 }
 
 export interface DispatchResult {
@@ -213,6 +215,10 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   // Belt and braces alongside the composite key on EmailLog: the write would
   // fail anyway, but a machine-readable refusal is better than a constraint
   // violation surfacing as an unexplained 500.
+  if (input.workerClaim?.approvedAddress &&
+      input.workerClaim.approvedAddress.trim().toLowerCase() !== lead.email.trim().toLowerCase()) {
+    return { ok: false, outcome: SendOutcome.FAILED, reason: 'SEND_STOPPED', error: 'Recipient address changed.' }
+  }
   if (lead.brandId !== input.brandId) {
     return {
       ok: false,
@@ -344,51 +350,36 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
     openPixelHtml(appUrl, rfcMessageId) +
     rewriteLinksForClickTracking(signatureHtml, appUrl, rfcMessageId)
 
-  // ── 2b. manual replay + identical-repeat guard, before any side effect ──
+  // ── 2b. manual replay and content verification ──
+  const replayResult = (prior: NonNullable<Awaited<ReturnType<typeof findExistingLog>>>): DispatchResult => {
+    const sameMessage =
+      prior.subject === renderedSubject &&
+      prior.body === renderedBody &&
+      prior.senderAccountId === sender.id &&
+      prior.to.trim().toLowerCase() === lead.email.trim().toLowerCase()
+    if (!sameMessage) {
+      return {
+        ok: false,
+        outcome: SendOutcome.FAILED,
+        reason: 'IDEMPOTENCY_KEY_REUSED',
+        error:
+          'This send operation was already used for a different message. ' +
+          'Nothing was sent; compose the new message and send it as its own operation.',
+      }
+    }
+    return existingResult(prior)
+  }
   if (input.source === EmailSource.MANUAL) {
     const prior = existing ?? (await findExistingLog(input))
     if (prior) {
-      const sameMessage =
-        prior.subject === renderedSubject &&
-        prior.body === renderedBody &&
-        prior.senderAccountId === sender.id &&
-        prior.to.trim().toLowerCase() === lead.email.trim().toLowerCase()
-      if (!sameMessage) {
-        return {
-          ok: false,
-          outcome: SendOutcome.FAILED,
-          reason: 'IDEMPOTENCY_KEY_REUSED',
-          error:
-            'This send operation was already used for a different message. ' +
-            'Nothing was sent; compose the new message and send it as its own operation.',
-        }
-      }
-      return existingResult(prior)
-    }
-    if (!input.confirmDuplicate) {
-      const duplicate = await findRecentIdenticalManualSend(input, {
-        subject: renderedSubject,
-        body: renderedBody,
-        senderAccountId: sender.id,
-        to: lead.email,
-      })
-      if (duplicate) {
-        return {
-          ok: false,
-          outcome: SendOutcome.FAILED,
-          emailLogId: duplicate.id,
-          reason: 'DUPLICATE_CONFIRMATION_REQUIRED',
-          error:
-            'An identical email was already sent to this lead recently. ' +
-            'Confirm explicitly if you really want to send it again.',
-        }
-      }
+      return replayResult(prior)
     }
   }
 
   // ── 3. reserve capacity before the provider is touched ──────────────────
   // Manual sends and batch steps share the mailbox limit and warmup ramp.
-  const day = workspaceDay(new Date(), workspace.timezone)
+  const reservedAt = new Date()
+  const day = workspaceDay(reservedAt, workspace.timezone)
   const quota: DispatchQuota = {
     sender: {
       workspaceId: input.workspaceId,
@@ -419,7 +410,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
   // recognisable and its List-Unsubscribe link still resolves.
   let claim: { id: string }
   try {
-    claim = await writeLog(input, {
+    const fields: LogFields = {
       to: lead.email,
       subject: renderedSubject,
       body: renderedBody,
@@ -434,31 +425,59 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
       provider: null,
       resolvedSignatureId,
       resolvedSignatureVersion,
-    })
+    }
+    // Different tabs use different nonces. Serialize comparison and insert
+    // on the lead row, then release the lock before contacting Gmail.
+    const result = input.source === EmailSource.MANUAL
+      ? await prisma.$transaction(async (tx) => {
+          const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Lead" WHERE "id" = ${input.leadId} AND "workspaceId" = ${input.workspaceId} FOR UPDATE`
+          if (!rows.length) throw new Error('Lead no longer available')
+          const replay = await findExistingLog(input, tx)
+          if (replay) return { replay }
+          if (!input.workerClaim && await tx.sendWorkItem.findFirst({
+            where: {
+              workspaceId: input.workspaceId, ownerId: input.ownerId, brandId: input.brandId,
+              leadId: input.leadId, source: 'MANUAL', state: { in: ['PENDING', 'CLAIMED'] },
+              OR: [{ subject: input.subject, body: input.body }, { idempotencyKey: { startsWith: 'scheduled:' + input.idempotencyKey + ':' } }],
+            },
+            select: { id: true },
+          })) return { queued: true } as const
+          const duplicate = await findRecentIdenticalManualSend(input, fields, tx)
+          if (duplicate) {
+            return { duplicate }
+          }
+          return writeLog(input, fields, reservedAt, tx)
+        }, { isolationLevel: 'ReadCommitted' })
+      : await writeLog(input, fields, reservedAt, prisma)
+    if ('queued' in result && result.queued) {
+      await releaseDispatchCapacity(quota)
+      return { ok: false, outcome: SendOutcome.FAILED, reason: 'ALREADY_QUEUED',
+        error: 'This email is already queued. Open Scheduled to review it.' }
+    }
+    if ('replay' in result && result.replay) {
+      await releaseDispatchCapacity(quota).catch(() => undefined)
+      return replayResult(result.replay)
+    }
+    if ('duplicate' in result) {
+      await releaseDispatchCapacity(quota).catch(() => undefined)
+      const pending = result.duplicate.outcome === SendOutcome.UNCERTAIN
+      return {
+        ok: false, emailLogId: result.duplicate.id,
+        outcome: pending ? SendOutcome.UNCERTAIN : SendOutcome.FAILED,
+        reason: pending ? 'PROVIDER_UNCERTAIN' : 'DUPLICATE_CONFIRMATION_REQUIRED',
+        error: pending
+          ? 'An identical send is in progress or unverified. Check Gmail Sent before taking further action.'
+          : 'An identical email was sent recently. Confirm if you want to send another copy.',
+      }
+    }
+    claim = result
   } catch (error) {
     // Nothing was sent. Give the capacity back either way; a release failure
     // must not mask why the claim failed.
     await releaseDispatchCapacity(quota).catch(() => undefined)
     if (!isUniqueViolation(error)) throw error
     const winner = await findExistingLog(input)
-    if (winner) {
-      if (
-        input.source === EmailSource.MANUAL &&
-        (winner.subject !== renderedSubject ||
-          winner.body !== renderedBody ||
-          winner.senderAccountId !== sender.id ||
-          winner.to.trim().toLowerCase() !== lead.email.trim().toLowerCase())
-      ) {
-        return {
-          ok: false,
-          outcome: SendOutcome.FAILED,
-          reason: 'IDEMPOTENCY_KEY_REUSED',
-          error:
-            'This send operation was already used for a different message. Nothing was sent again.',
-        }
-      }
-      return existingResult(winner)
-    }
+    if (winner) return input.source === EmailSource.MANUAL ? replayResult(winner) : existingResult(winner)
     // The key is claimed outside this workspace/brand/lead scope (the unique
     // index is global). Sending anyway could duplicate that message, so this
     // is reported as uncertain and nothing goes out.
@@ -500,7 +519,7 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
         const [leadNow, suppressedNow] = await Promise.all([
           prisma.lead.findFirst({
             where: { id: input.leadId, workspaceId: input.workspaceId },
-            select: { repliedAt: true, unsubscribed: true },
+            select: { repliedAt: true, unsubscribed: true, email: true, ownerId: true, brandId: true },
           }),
           prisma.emailSuppression.findUnique({
             where: {
@@ -512,7 +531,8 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
             select: { reason: true },
           }),
         ])
-        if (!leadNow || leadNow.unsubscribed || suppressedNow) {
+        if (!leadNow || leadNow.unsubscribed || suppressedNow || leadNow.email !== lead.email ||
+            leadNow.ownerId !== input.ownerId || leadNow.brandId !== input.brandId) {
           return false
         }
         if (input.batchId) {
@@ -520,13 +540,14 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
             where: { id: input.batchId, workspaceId: input.workspaceId },
             select: {
               state: true, brandId: true, ownerId: true,
-              senderAccountId: true, scheduledAt: true,
+              senderAccountId: true, scheduledAt: true, approvalVersion: true,
             },
           })
           if (leadNow.repliedAt) return false
           if (
             !batchNow ||
             (batchNow.state !== 'SCHEDULED' && batchNow.state !== 'SENDING') ||
+            (input.workerClaim && batchNow.approvalVersion !== input.workerClaim.approvalVersion) ||
             batchNow.brandId !== input.brandId ||
             batchNow.ownerId !== input.ownerId ||
             batchNow.senderAccountId !== sender.id ||
@@ -535,7 +556,28 @@ export async function dispatchOutreach(input: DispatchInput): Promise<DispatchRe
             return false
           }
         }
-        return true
+        if (input.workerClaim && input.source === EmailSource.MANUAL) {
+          const queued = await prisma.sendWorkItem.findUnique({
+            where: { id: input.workerClaim.id }, select: { createdAt: true },
+          })
+          if (!queued || (leadNow.repliedAt && leadNow.repliedAt >= queued.createdAt)) return false
+        }
+        if (input.workerClaim) {
+          const now = new Date()
+          if (nextWindow(now, input.workerClaim.sendWindow) > now) return false
+          const held = await prisma.sendWorkItem.findFirst({
+            where: {
+              id: input.workerClaim.id, workspaceId: input.workspaceId, state: 'CLAIMED',
+              claimedBy: input.workerClaim.workerId, leaseExpiresAt: { gt: new Date() },
+            },
+            select: { id: true },
+          })
+          if (!held) return false
+        }
+        return !!await prisma.emailLog.findFirst({
+          where: { id: claim.id, status: 'SCHEDULED', outcome: SendOutcome.UNCERTAIN },
+          select: { id: true },
+        })
       },
     })
   } catch (error) {
@@ -827,9 +869,10 @@ interface LogFields {
  * Creates the claimed EmailLog row. This insert is the atomic pre-send claim:
  * the unique `idempotencyKey` admits exactly one caller.
  */
-function writeLog(input: DispatchInput, fields: LogFields) {
-  return prisma.emailLog.create({
+function writeLog(input: DispatchInput, fields: LogFields, reservedAt: Date, db: Prisma.TransactionClient) {
+  return db.emailLog.create({
     data: {
+      createdAt: reservedAt,
       brandId: input.brandId,
       to: fields.to,
       subject: fields.subject,
@@ -903,8 +946,8 @@ async function finalizeLog(
 }
 
 /** The already-claimed/finalised row for this logical send, if one exists. */
-function findExistingLog(input: DispatchInput) {
-  return prisma.emailLog.findUnique({
+function findExistingLog(input: DispatchInput, db: Prisma.TransactionClient = prisma) {
+  return db.emailLog.findUnique({
     where: { idempotencyKey: input.idempotencyKey, workspaceId: input.workspaceId, brandId: input.brandId, leadId: input.leadId, ownerId: input.ownerId },
     select: {
       id: true, status: true, outcome: true, providerMessageId: true,
@@ -926,8 +969,9 @@ export const MANUAL_DUPLICATE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 function findRecentIdenticalManualSend(
   input: DispatchInput,
   message: { subject: string; body: string; senderAccountId: string; to: string },
+  db: Prisma.TransactionClient,
 ) {
-  return prisma.emailLog.findFirst({
+  return db.emailLog.findFirst({
     where: {
       workspaceId: input.workspaceId,
       brandId: input.brandId,
@@ -937,11 +981,13 @@ function findRecentIdenticalManualSend(
       subject: message.subject,
       body: message.body,
       to: message.to,
-      outcome: { in: [SendOutcome.ACCEPTED, SendOutcome.UNCERTAIN] },
-      createdAt: { gte: new Date(Date.now() - MANUAL_DUPLICATE_WINDOW_MS) },
+      OR: input.confirmDuplicate ? [{ outcome: SendOutcome.UNCERTAIN }] : [
+        { outcome: SendOutcome.UNCERTAIN },
+        { outcome: SendOutcome.ACCEPTED, createdAt: { gte: new Date(Date.now() - MANUAL_DUPLICATE_WINDOW_MS) } },
+      ],
       idempotencyKey: { not: input.idempotencyKey },
     },
-    select: { id: true },
+    select: { id: true, outcome: true },
     orderBy: { createdAt: 'desc' },
   })
 }

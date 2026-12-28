@@ -198,9 +198,9 @@ test('loading, empty, validation, and server-error states render', async ({ page
 
 test('public authentication and policy pages render', async ({ page }) => {
   for (const [path, text] of [
-    ['/forgot-password', 'Reset your password'], ['/reset-password', 'Set a new password'],
+    ['/forgot-password', 'Reset your password'], ['/reset-password', 'Choose a new password'],
     ['/verify-email', 'Verification failed'], ['/privacy', 'Privacy Policy'],
-    ['/terms', 'Terms of Service'], ['/unsubscribed', 'unsubscribed'],
+    ['/terms', 'Terms of Service'], ['/unsubscribed', 'Email preferences'],
   ]) {
     await page.goto(path)
     await expect(page.getByText(text, { exact: false }).first()).toBeVisible()
@@ -225,10 +225,10 @@ test('password recovery and verification interactions work in mock mode', async 
   await page.goto('/forgot-password')
   await page.getByLabel('Email').fill('ada.admin@example.com')
   await page.getByRole('button', { name: 'Send Reset Link' }).click()
-  await expect(page.getByText(/Check your inbox/)).toBeVisible()
+  await expect(page.getByText(/check your inbox/i)).toBeVisible()
   await page.goto('/reset-password?token=mock-reset-token')
-  await page.getByLabel('New Password').fill('new-password-123')
-  await page.getByLabel('Confirm Password').fill('new-password-123')
+  await page.getByLabel('New Password').fill('New-password-123')
+  await page.getByLabel('Confirm Password').fill('New-password-123')
   await page.getByRole('button', { name: 'Update Password' }).click()
   await expect(page.getByText(/Password updated/)).toBeVisible()
   await page.goto('/verify-email?token=mock-verify-token')

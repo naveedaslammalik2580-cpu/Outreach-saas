@@ -61,7 +61,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const appUrl = appBaseUrl()
   if (!token) {
     return browserConfirm
-      ? NextResponse.redirect(new URL('/unsubscribed?error=invalid', appUrl))
+      ? NextResponse.redirect(new URL('/unsubscribed?error=invalid', appUrl), 303)
       : new NextResponse(null, { status: 400 })
   }
 
@@ -72,24 +72,24 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     })
     if (!emailLog) {
       return browserConfirm
-        ? NextResponse.redirect(new URL('/unsubscribed?error=not-found', appUrl))
+        ? NextResponse.redirect(new URL('/unsubscribed?error=not-found', appUrl), 303)
         : new NextResponse(null, { status: 404 })
     }
 
     const lead = await unsubscribeLead(emailLog.leadId)
     if (!lead) {
       return browserConfirm
-        ? NextResponse.redirect(new URL('/unsubscribed?error=not-found', appUrl))
+        ? NextResponse.redirect(new URL('/unsubscribed?error=not-found', appUrl), 303)
         : new NextResponse(null, { status: 404 })
     }
     return browserConfirm
-      ? NextResponse.redirect(new URL('/unsubscribed', appUrl))
+      ? NextResponse.redirect(new URL('/unsubscribed?success=1', appUrl), 303)
       : new NextResponse(null, { status: 200 })
   } catch {
     // A 5xx tells the provider to try again, which is right: the reader asked
     // to stop hearing from us and we have not yet recorded it.
     return browserConfirm
-      ? NextResponse.redirect(new URL('/unsubscribed?error=server', appUrl))
+      ? NextResponse.redirect(new URL('/unsubscribed?error=server', appUrl), 303)
       : new NextResponse(null, { status: 503 })
   }
 }

@@ -112,6 +112,10 @@ export function EmailHistoryPanel() {
       */}
       <UncertainSends />
 
+      <div className="mb-5">
+        <h2 className="text-lg font-semibold tracking-tight text-ink">Email history</h2>
+        <p className="mt-1 text-sm text-muted">Search and counts cover the latest 200 emails for the selected user filter.</p>
+      </div>
       <div className="flex gap-2 flex-wrap items-center mb-4" role="group" aria-label="Filter email history">
         {FILTERS.map((f) => (
           <button

@@ -84,6 +84,8 @@ export async function scheduleFailedEmailRetries(): Promise<ScheduleRetriesResul
       provider: 'gmail',
       campaignId: null,
       batchId: null,
+      // Scheduled one-offs have their own durable worker and retry budget.
+      OR: [{ idempotencyKey: null }, { NOT: { idempotencyKey: { startsWith: 'scheduled:' } } }],
       source: { notIn: [EmailSource.SEQUENCE_INITIAL, EmailSource.SEQUENCE_FOLLOWUP, EmailSource.CAMPAIGN] },
       createdAt: { gte: new Date(Date.now() - SCHEDULE_MAX_AGE_MS) },
       deadLetter: { is: null },
@@ -198,6 +200,12 @@ export async function executePendingRetries(): Promise<ExecuteRetriesResult> {
         } catch (markErr) {
           console.error(`[retry:engine] markRetryFailed threw for retry ${retry.id}:`, markErr)
         }
+        result.failed++
+        continue
+      }
+
+      if (originalLog.idempotencyKey?.startsWith('scheduled:')) {
+        await markRetryFailed(retry.id, 'Scheduled send is managed by the sending worker')
         result.failed++
         continue
       }

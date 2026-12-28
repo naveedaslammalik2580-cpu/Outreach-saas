@@ -53,5 +53,6 @@ test('homepage has Organization and SoftwareApplication JSON-LD, no invented rat
 test('no Connect Gmail label links to /register', () => {
   const home = read('app/page.tsx')
   assert.doesNotMatch(home, /href="\/register"[^>]*>Connect/)
-  assert.match(home, /href="\/register" className="sl-btn sl-btn-primary p3-cta">Create workspace</)
+  assert.match(home, /href="\/register" className="tm-action">Create workspace/)
+  assert.match(read('components/marketing/Hero.tsx'), /href="\/register" className="tm-action">Get started free/)
 })

@@ -21,17 +21,20 @@ test('contact API validates with zod and rate limits', () => {
   assert.match(route, /SUPPORT_EMAIL/)
 })
 
-test('legal pages have effective date, brackets, no old email', () => {
+test('legal pages have effective dates and no unfinished copy', () => {
   for (const p of ['app/privacy/page.tsx', 'app/terms/page.tsx', 'app/refund/page.tsx']) {
     assert.match(read(p), /Effective date: 20 December 2026/)
     assert.doesNotMatch(read(p), /privacy@outreach\.app/)
   }
-  assert.match(read('app/refund/page.tsx'), /TO BE FILLED IN/)
+  for (const route of ['privacy', 'terms', 'refund', 'contact']) {
+    assert.doesNotMatch(read('app/' + route + '/page.tsx'), /TO BE FILLED IN/)
+  }
+  assert.match(read('app/contact/page.tsx'), /supportEmail && <ContactForm/)
 })
 
 test('footer links only existing pages', () => {
   const footer = read('components/marketing/Footer.tsx')
-  for (const href of ['/pricing', '/about', '/contact', '/terms', '/privacy', '/refund']) {
+  for (const href of ['/#features', '/#how-it-works', '/#safety', '/#faq', '/about', '/contact', '/terms', '/privacy', '/refund']) {
     assert.ok(footer.includes(`href="${href}"`), href)
   }
 })

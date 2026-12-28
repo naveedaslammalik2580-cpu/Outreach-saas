@@ -12,6 +12,7 @@ interface InputProps {
   onBlur?: () => void
   required?: boolean
   disabled?: boolean
+  autoComplete?: string
   name?: string
   id?: string
   min?: string | number
@@ -58,6 +59,7 @@ export function Input({
   required = false,
   disabled = false,
   name,
+  autoComplete,
   id,
   min,
   max,
@@ -84,6 +86,7 @@ export function Input({
       <input
         id={inputId}
         name={name}
+        autoComplete={autoComplete}
         type={effectiveType}
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -96,8 +99,8 @@ export function Input({
         aria-invalid={Boolean(error)}
         aria-describedby={errorId}
         className={`
-          w-full px-3 py-2.5 rounded-lg text-sm font-sans
-          bg-bg3 text-ink placeholder-muted
+          w-full px-3 py-2.5 rounded-lg text-base sm:text-sm font-sans
+          bg-bg2 text-ink placeholder-muted focus:ring-2 focus:ring-accent/15
           border outline-none transition-colors duration-150
           disabled:opacity-50 disabled:cursor-not-allowed
           ${showToggle ? 'pr-11' : ''}

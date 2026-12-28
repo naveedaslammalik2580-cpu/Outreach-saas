@@ -125,7 +125,7 @@ test('stored connection keeps the token encrypted and status view hides it', asy
   const mailbox = h.load<Mailbox>('lib/email/mailbox/gmail.js')
   const sender = (await mailbox.loadOwnedSender('s1', 'u1', 'ws1'))!
   await mailbox.storeGmailConnection({
-    sender, connectedEmail: 'ann@example.invalid', refreshToken: 'rt-123', scope: 'openid email',
+    sender, connectedEmail: 'ann@example.invalid', refreshToken: 'rt-123', scope: mailbox.GMAIL_SEND_SCOPE, expectedVersion: null,
   })
   const row = h.prisma.mailboxConnection.rows[0]!
   assert.notEqual(row['encryptedRefreshToken'], 'rt-123')
@@ -246,7 +246,8 @@ test('Gmail refuses other members, missing identity, and disconnected senders wi
   await seedSender(r.h)
   const mailbox = r.h.load<Mailbox>('lib/email/mailbox/gmail.js')
   const sender = (await mailbox.loadOwnedSender('s1', 'u1', 'ws1'))!
-  const connect = () => mailbox.storeGmailConnection({
+  const connect = async () => mailbox.storeGmailConnection({
+    expectedVersion: await mailbox.currentMailboxVersion(sender.id, sender.workspaceId),
     sender, connectedEmail: sender.email, refreshToken: 'rt', scope: mailbox.GMAIL_SEND_SCOPE,
   })
   await connect()
@@ -254,7 +255,10 @@ test('Gmail refuses other members, missing identity, and disconnected senders wi
   assert.equal((await r.send(input as Parameters<typeof r.send>[0])).success, false)
   assert.equal((await r.send({ ...input, mailboxOwnerId: 'admin' })).success, false)
   globalThis.fetch = async () => new Response(null, { status: 200 })
-  await mailbox.disconnectGmail(sender.id)
+  await mailbox.disconnectGmail({
+    senderAccountId: sender.id, ownerId: sender.ownerId, workspaceId: sender.workspaceId,
+    expectedVersion: await mailbox.currentMailboxVersion(sender.id, sender.workspaceId),
+  })
   assert.equal((await r.send({ ...input, mailboxOwnerId: 'u1' })).reason, 'GMAIL_DISCONNECTED')
   assert.deepEqual(r.calls, [])
   await connect()
@@ -282,7 +286,8 @@ test('a stale refresh cannot expire a replacement grant or send after disconnect
   await seedSender(h)
   const mailbox = h.load<Mailbox>('lib/email/mailbox/gmail.js')
   const sender = (await mailbox.loadOwnedSender('s1', 'u1', 'ws1'))!
-  const connect = (refreshToken: string) => mailbox.storeGmailConnection({
+  const connect = async (refreshToken: string) => mailbox.storeGmailConnection({
+    expectedVersion: await mailbox.currentMailboxVersion(sender.id, sender.workspaceId),
     sender, connectedEmail: sender.email, refreshToken, scope: mailbox.GMAIL_SEND_SCOPE,
   })
   await connect('old')

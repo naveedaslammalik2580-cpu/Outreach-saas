@@ -6,11 +6,14 @@ export function Footer() {
       <div className="site-footer-inner">
         <div>
           <Link href="/" className="site-footer-logo">Tetra<span>magnet</span></Link>
-          <p>Cold email for small teams who want control: send from your own Gmail, approve every batch, and never lose a reply.</p>
+          <p>Gmail outreach, scheduled follow-ups and reply tracking for small teams.</p>
         </div>
         <nav aria-label="Product">
           <h2>Product</h2>
-          <Link href="/pricing">Pricing</Link>
+          <Link href="/#features">Features</Link>
+          <Link href="/#how-it-works">How it works</Link>
+          <Link href="/#safety">Sending controls</Link>
+          <Link href="/#faq">FAQ</Link>
         </nav>
         <nav aria-label="Company">
           <h2>Company</h2>

@@ -7,6 +7,7 @@
  * The sender is never rotated automatically — the user must pick another
  * sender on the batch's brand, or wait for the daily reset.
  */
+import { windowLabel } from '@/lib/time/sendWindow'
 import { useCallback, useState } from 'react'
 import { useAuth } from '@/lib/context/auth-context'
 import useSWR from 'swr'
@@ -103,12 +104,13 @@ export function BatchControls({
   const terminal = TERMINAL_BATCH_STATES.includes(batch.state)
 
   return (
-    <div className="rounded-xl border border-border bg-bg2 p-4 space-y-4">
+    <div className="rounded-2xl border border-border bg-bg2 shadow-sm p-5 space-y-4">
       <div>
         <h2 className="text-lg font-semibold text-ink">Sending controls</h2>
         <p className="text-xs text-muted mt-1 leading-relaxed">
           {batch.statusMessage ?? batch.stateDescription}
         </p>
+        {batch.sendWindow && <p className="mt-3 rounded-lg px-3 py-2 bg-bg3 text-xs text-accent font-medium leading-relaxed">{windowLabel(batch.sendWindow)}</p>}
         {typeof batch.remainingCount === 'number' && batch.remainingCount > 0 && (
           <p className="text-xs text-muted mt-1">
             {batch.remainingCount} email{batch.remainingCount === 1 ? '' : 's'} remaining

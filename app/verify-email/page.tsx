@@ -1,5 +1,7 @@
 'use client'
 
+import { AccountFrame } from '@/components/ui/AccountFrame'
+
 import { clientFetch } from '@/lib/client/http'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -19,7 +21,7 @@ function VerifyEmailContent() {
     if (called.current || !token) {
       if (!token) {
         setStatus('error')
-        setMessage('No verification token found in the URL.')
+        setMessage('This link is incomplete. Open the full link from your verification email.')
       }
       return
     }
@@ -27,7 +29,7 @@ function VerifyEmailContent() {
 
     const verify = async () => {
       try {
-        const res = await clientFetch(`${API_ROUTES.auth.verifyEmail}?token=${token}`, {
+        const res = await clientFetch(`${API_ROUTES.auth.verifyEmail}?token=${encodeURIComponent(token)}`, {
           credentials: 'include',
         })
         const json = (await res.json()) as { success?: boolean; message?: string; error?: string }
@@ -48,55 +50,47 @@ function VerifyEmailContent() {
   }, [token])
 
   return (
-    <div className="min-h-screen bg-bg flex items-center justify-center p-4">
-      <div className="w-full max-w-sm">
-        <div className="text-center mb-8">
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">
-            Tetra<span className="text-accent">magnet</span>
-          </h1>
-        </div>
+    <AccountFrame title="Email verification">
+      <div aria-live="polite" className="text-center space-y-4">
+        {status === 'loading' && (
+          <>
+            <div className="flex justify-center">
+              <div className="w-8 h-8 border-2 border-accent border-t-transparent rounded-full animate-spin" />
+            </div>
+            <p className="text-sm text-muted">Verifying your email...</p>
+          </>
+        )}
 
-        <div className="bg-bg2 border border-border rounded-[12px] p-6 text-center space-y-4">
-          {status === 'loading' && (
-            <>
-              <div className="flex justify-center">
-                <div className="w-8 h-8 border-2 border-accent border-t-transparent rounded-full animate-spin" />
-              </div>
-              <p className="text-sm text-muted">Verifying your email...</p>
-            </>
-          )}
+        {status === 'success' && (
+          <>
+            <div className="text-4xl">✓</div>
+            <p className="text-sm font-semibold text-success">Email verified!</p>
+            <p className="text-xs text-muted">{message}</p>
+            <Link
+              href="/dashboard"
+              className="inline-block mt-2 px-4 py-2 bg-accent text-white text-sm font-semibold rounded-lg hover:bg-accent2 transition-colors"
+            >
+              Go to Dashboard
+            </Link>
+          </>
+        )}
 
-          {status === 'success' && (
-            <>
-              <div className="text-4xl">✓</div>
-              <p className="text-sm font-semibold text-success">Email verified!</p>
-              <p className="text-xs text-muted">{message}</p>
+        {status === 'error' && (
+          <>
+            <p className="text-sm font-semibold text-danger">Verification failed</p>
+            <p className="text-xs text-muted">{message}</p>
+            <div className="space-y-2 pt-2">
               <Link
                 href="/dashboard"
-                className="inline-block mt-2 px-4 py-2 bg-accent text-white text-sm font-semibold rounded-lg hover:bg-accent2 transition-colors"
+                className="block text-xs text-accent hover:underline"
               >
-                Go to Dashboard
+                Continue to Dashboard
               </Link>
-            </>
-          )}
-
-          {status === 'error' && (
-            <>
-              <p className="text-sm font-semibold text-danger">Verification failed</p>
-              <p className="text-xs text-muted">{message}</p>
-              <div className="space-y-2 pt-2">
-                <Link
-                  href="/dashboard"
-                  className="block text-xs text-accent hover:underline"
-                >
-                  Continue to Dashboard
-                </Link>
-              </div>
-            </>
-          )}
-        </div>
+            </div>
+          </>
+        )}
       </div>
-    </div>
+    </AccountFrame>
   )
 }
 

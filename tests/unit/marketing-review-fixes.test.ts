@@ -6,19 +6,23 @@ import { join } from 'node:path'
 const root = process.cwd()
 const read = (p: string) => readFileSync(join(root, p), 'utf8')
 
-test('sample numbers on homepage carry a sample label', () => {
+test('the interactive preview labels sample data and uses the product batch rows', () => {
   const home = read('app/page.tsx')
-  assert.match(home, /236 leads ready/)
-  assert.match(home, /38\/50/)
-  assert.match(home, /Daniel Smith/)
-  const labels = home.match(/Sample data shown for illustration\./g) ?? []
-  assert.ok(labels.length >= 3, `expected >=3 sample labels, got ${labels.length}`)
+  const tour = read('components/marketing/HomeInteractive.tsx')
+  assert.match(home, /<ProductTour \/>/)
+  assert.match(tour, /<BatchRows batches=\{samples\}/)
+  assert.match(tour, /Sample data shown for illustration\./)
+  assert.match(tour, /className="tm-demo">Sample data/)
+  assert.doesNotMatch(read('components/marketing/Hero.tsx'), /screenshot coming here/i)
 })
 
-test('mobile nav includes Pricing like desktop nav', () => {
-  const home = read('app/page.tsx')
-  const mobile = home.split('p2-mobile-nav')[1] ?? ''
-  assert.match(mobile, /href="\/pricing">Pricing</)
+test('desktop and mobile share the free product navigation', () => {
+  const nav = read('components/marketing/HomeInteractive.tsx')
+  assert.match(nav, /aria-controls="tm-links"/)
+  assert.match(nav, /<nav id="tm-links"/)
+  assert.match(nav, /links\.map/)
+  for (const id of ['features', 'how-it-works', 'safety', 'faq']) assert.ok(nav.includes('#' + id))
+  assert.doesNotMatch(nav + read('app/page.tsx'), /\/pricing|<PricingCards/)
 })
 
 test('pricing table has a horizontal scroll wrapper for small screens', () => {

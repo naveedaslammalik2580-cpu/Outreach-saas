@@ -12,6 +12,7 @@
  */
 import { BatchState, EmailSource, RecipientStepState, SendOutcome, WorkItemState } from '@prisma/client'
 import type { Prisma } from '@prisma/client'
+import { approvedWindow, nextWindow, type SendWindow } from '@/lib/time/sendWindow'
 import { prisma } from '@/lib/db/client'
 import { MAX_SEQUENCE_STEPS, dueAfter, sequenceSnapshot } from '@/lib/workflow/sequence'
 import { sequenceIdempotencyKey } from './dispatch'
@@ -19,7 +20,6 @@ import { notifyUser, notifyOwnerAndAdmins } from './notifications'
 import { checkSenderEligibility, resolveDefaultSender } from './senderPolicy'
 import { principalBrandAccessWithin } from './brandAccess'
 import { stripC0Controls } from '@/lib/security/sanitiser'
-import { readSenderUsage, workspaceDay, effectiveSenderDailyLimit } from './quota'
 import { captureServerError } from '@/lib/observability/capture'
 
 /** States from which a user may pause. */
@@ -116,7 +116,21 @@ export function batchNeedsReapproval(batch: {
   return currentSnapshot(batch) !== batch.approvedSnapshot
 }
 
-const batchInclude = {
+// A definite provider deferral leaves a FAILED log, but must not spend a
+// retry. Link the next key to that log so a restart replays the same attempt.
+export function workerAttemptKey(item: { idempotencyKey: string; attempts: number; emailLogId: string | null }) {
+  const base = `${item.idempotencyKey}:attempt:${item.attempts}`
+  return item.emailLogId ? `${base}:after:${item.emailLogId}` : base
+}
+
+export const batchInclude = {
+  approvals: { orderBy: { version: 'desc' }, take: 1, select: { version: true, sequenceJson: true } },
+  workItems: {
+    where: { state: WorkItemState.PENDING },
+    orderBy: { runAfter: 'asc' },
+    take: 1,
+    select: { runAfter: true, lastError: true },
+  },
   steps: { orderBy: { stepNumber: 'asc' } },
   recipients: { include: { steps: { orderBy: { stepNumber: 'asc' } } } },
   senderAccount: { select: { id: true, name: true, email: true, isActive: true, dailyLimit: true, warmupStatus: true, mailboxConnection: { select: { status: true } } } },
@@ -552,11 +566,16 @@ export async function approvalBlocker(
 export async function approveBatch(
   batch: BatchWithRelations,
   approvedById: string,
+  window?: SendWindow | null,
 ): Promise<ServiceResult<BatchWithRelations>> {
   if (approvedById !== batch.ownerId) return fail(403, 'Only the Gmail owner can approve this batch.')
   const unchanged =
     (batch.state === BatchState.APPROVED || batch.state === BatchState.SCHEDULED) &&
     !batchNeedsReapproval(batch)
+  const sendWindow = window === undefined ? approvedWindow(batch) : window
+  if (unchanged && JSON.stringify(sendWindow) !== JSON.stringify(approvedWindow(batch))) {
+    return fail(409, 'This batch is already approved. Review the existing schedule first.')
+  }
   if (unchanged) return { ok: true, value: batch }
 
   if (TERMINAL.includes(batch.state)) {
@@ -622,7 +641,8 @@ export async function approveBatch(
           version,
           snapshot,
           approvedById,
-          sequenceJson: batch.steps.map((s) => ({
+          sequenceJson: batch.steps.map((s, index) => ({
+            ...(index === 0 && sendWindow ? { sendWindow } : {}),
             stepNumber: s.stepNumber,
             delayDays: s.delayDays,
             subject: stripC0Controls(s.subject),
@@ -659,6 +679,7 @@ export async function approveBatch(
       current &&
       current.approvedSnapshot === snapshot &&
       current.approvalVersion === version &&
+      JSON.stringify(approvedWindow(current)) === JSON.stringify(sendWindow) &&
       !TERMINAL.includes(current.state)
     ) {
       await enqueueDueWork(current)
@@ -708,7 +729,7 @@ export async function pauseBatch(batch: BatchWithRelations): Promise<ServiceResu
       where: { batchId: batch.id, state: { in: [WorkItemState.PENDING, WorkItemState.CLAIMED] } },
       data: {
         state: WorkItemState.CANCELLED,
-        lastError: 'Batch paused by user',
+        // Preserve any existing provider backoff and its reason.
         claimedBy: null,
         leaseExpiresAt: null,
       },
@@ -901,6 +922,7 @@ export async function enqueueDueWork(batch: BatchWithRelations, at = new Date())
   if (batchNeedsReapproval(batch)) return 0
   if (!batch.senderAccountId) return 0
 
+  const sendWindow = approvedWindow(batch)
   const stepContent = new Map(batch.steps.map((s) => [s.stepNumber, s]))
   let due: Prisma.SendWorkItemCreateManyInput[] = []
   const dueRecipientIds: string[] = []
@@ -951,7 +973,7 @@ export async function enqueueDueWork(batch: BatchWithRelations, at = new Date())
           step.stepNumber === 1 ? EmailSource.SEQUENCE_INITIAL : EmailSource.SEQUENCE_FOLLOWUP,
         subject: content.subject,
         body: content.body,
-        runAfter: step.dueAt,
+        runAfter: nextWindow(step.dueAt, sendWindow),
         idempotencyKey: key,
       })
       dueRecipientIds.push(recipient.id)
@@ -1048,38 +1070,8 @@ export async function enqueueDueWork(batch: BatchWithRelations, at = new Date())
     if (due.length === 0) return 0
   }
 
-  // Quota-deferred items wake at their staggered reset time. If capacity
-  // has returned earlier (new workspace day, limit raised, reservation
-  // released), pull them forward so sending continues without waiting for
-  // the original wake time. Only threshold/daily-limit deferrals move;
-  // retry backoff and user pauses are untouched.
-  if (batch.senderAccount) {
-    const workspace = await prisma.workspace.findUnique({
-      where: { id: batch.workspaceId },
-      select: { timezone: true },
-    })
-    const limit = effectiveSenderDailyLimit(batch.senderAccount)
-    const usage = await readSenderUsage(
-      {
-        workspaceId: batch.workspaceId,
-        senderAccountId: batch.senderAccountId,
-        day: workspaceDay(at, workspace?.timezone ?? 'UTC'),
-      },
-      limit,
-    )
-    if (usage.used < limit) {
-      await prisma.sendWorkItem.updateMany({
-        where: {
-          idempotencyKey: { in: due.map((item) => item.idempotencyKey) },
-          state: WorkItemState.PENDING,
-          lastError: { in: ['SENDER_THRESHOLD_REACHED', 'GMAIL_DAILY_LIMIT'] },
-          runAfter: { gt: at },
-        },
-        data: { runAfter: at },
-      })
-    }
-  }
-
+  // Preserve the worker's runAfter. Local headroom cannot override a Gmail
+  // daily limit or the staggered wake times at the start of a new day.
   // Reactivate work cancelled while its step stayed PENDING and due — a
   // pause cancels PENDING/CLAIMED items, and an uncertain-not-sent requeue
   // does the same; without this, resume could never re-queue because the deterministic
@@ -1098,11 +1090,9 @@ export async function enqueueDueWork(batch: BatchWithRelations, at = new Date())
       idempotencyKey: { in: due.map((item) => item.idempotencyKey) },
       state: WorkItemState.CANCELLED,
     },
-    select: { idempotencyKey: true, attempts: true },
+    select: { idempotencyKey: true, attempts: true, emailLogId: true },
   })
-  const attemptKeys = cancelledItems.map(
-    (item: { idempotencyKey: string; attempts: number }) => `${item.idempotencyKey}:attempt:${item.attempts}`,
-  )
+  const attemptKeys = cancelledItems.map(workerAttemptKey)
   const attemptedLogs = attemptKeys.length
     ? await prisma.emailLog.findMany({
         where: { idempotencyKey: { in: attemptKeys } },
@@ -1116,7 +1106,7 @@ export async function enqueueDueWork(batch: BatchWithRelations, at = new Date())
   )
   const incrementKeys = new Set(
     cancelledItems
-      .filter((item: { idempotencyKey: string; attempts: number }) => attempted.has(`${item.idempotencyKey}:attempt:${item.attempts}`))
+      .filter((item) => attempted.has(workerAttemptKey(item)))
       .map((item: { idempotencyKey: string }) => item.idempotencyKey),
   )
   let reactivated = 0
@@ -1133,14 +1123,13 @@ export async function enqueueDueWork(batch: BatchWithRelations, at = new Date())
       where: { idempotencyKey: { in: keys }, state: WorkItemState.CANCELLED },
       data: {
         state: WorkItemState.PENDING,
-        runAfter: item.runAfter,
+        // Do not bypass a future quota wake or retry delay on resume.
         senderAccountId: item.senderAccountId,
         subject: item.subject,
         body: item.body,
         claimedBy: null,
         claimedAt: null,
         leaseExpiresAt: null,
-        lastError: null,
         ...(increment ? { attempts: { increment: 1 } } : {}),
       },
     })

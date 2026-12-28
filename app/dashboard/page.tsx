@@ -1,110 +1,106 @@
 'use client'
 
+import { useState } from 'react'
 import useSWR from 'swr'
 import Link from 'next/link'
 import { DashboardLayout } from '@/components/layout/DashboardLayout'
 import { PageHeader } from '@/components/ui/PageHeader'
-import { StatCard } from '@/components/ui/StatCard'
 import { StatCardSkeleton } from '@/components/ui/Skeleton'
 import { RecentActivity } from '@/components/activity/RecentActivity'
 import { MyPerformance } from '@/components/dashboard/MyPerformance'
 import { MyTasksPanel } from '@/components/followups/MyTasksPanel'
 import { useAuth } from '@/lib/context/auth-context'
+import { useBrands } from '@/lib/context/brand-context'
 import { getUserMetrics, getAdminMetrics } from '@/lib/client/metrics'
 import type { UserMetrics, AdminMetrics } from '@/lib/db/types'
 import { STATUS_POLLING } from '@/lib/client/polling'
 
-// Stage colors — brand-aware but semantically distinct
-const STAGE_COLORS: Record<string, string> = {
-  NEW: 'rgb(var(--color-gold))',
-  CONTACTED: 'rgb(var(--color-accent))',
-  REPLIED: 'rgb(var(--color-success))',
-  MEETING: 'rgb(var(--color-accent))',
-  CLOSED: 'rgb(var(--color-muted))',
+const stages = [
+  ['NEW', 'New', '#8462e5'],
+  ['CONTACTED', 'Contacted', '#4338ca'],
+  ['REPLIED', 'Replied', '#0d9488'],
+  ['MEETING', 'Meeting', '#e9a620'],
+  ['CLOSED', 'Closed', '#64748b'],
+] as const
+const number = new Intl.NumberFormat('en-US')
+const panel = 'min-w-0 rounded-2xl border border-border bg-bg2 p-5 shadow-sm'
+const shortcut = 'rounded-lg bg-white/10 px-3 py-2 text-sm font-medium ring-1 ring-inset ring-white/20 hover:bg-white/20 focus-visible:outline-white'
+
+function Rate({ label, value, color }: { label: string; value: number; color: string }) {
+  return (
+    <div>
+      <div className="flex justify-between text-sm text-muted">
+        {label}<span className="font-semibold tabular-nums text-ink">{value.toFixed(1)}%</span>
+      </div>
+      <div aria-hidden="true" className="mt-2 h-1.5 rounded-full bg-bg3">
+        <div className="h-full rounded-full" style={{ width: `${Math.min(value, 100)}%`, background: color }} />
+      </div>
+    </div>
+  )
 }
 
-function MetricsContent({ metrics, isAdmin, adminMetrics }: {
-  metrics: UserMetrics
-  isAdmin: boolean
-  adminMetrics?: AdminMetrics | null
-}) {
-  const leadsPerStage = Object.entries(metrics.leadsPerStage) as [string, number][]
-  const totalLeads = leadsPerStage.reduce((sum, [, v]) => sum + v, 0)
-
+function MetricsContent({ metrics, admin }: { metrics: UserMetrics; admin?: AdminMetrics }) {
+  const total = stages.reduce((sum, [key]) => sum + metrics.leadsPerStage[key], 0)
   return (
-    <div className="space-y-4">
-      {/* KPI cards, one row on desktop. */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-3">
-        <Link href="/leads" className="block h-full">
-          <StatCard label="Total Leads" value={metrics.totalLeads} accentColor="rgb(var(--color-gold))" compact />
-        </Link>
-        <Link href="/outreach?tab=batches" className="block h-full">
-          <StatCard label="Emails Sent" value={metrics.totalEmailsSent} accentColor="rgb(var(--color-gold))" compact />
-        </Link>
-        <StatCard label="Open Rate" value={`${metrics.openRate.toFixed(1)}%`} accentColor="rgb(var(--color-success))" compact />
-        <StatCard label="Click Rate" value={`${metrics.clickRate.toFixed(1)}%`} accentColor="rgb(var(--color-success))" compact />
-        <StatCard label="Reply Rate" value={`${metrics.replyRate.toFixed(1)}%`} accentColor="rgb(var(--color-success))" compact />
-        <Link href="/outreach?tab=follow-ups" className="block h-full">
-          <StatCard label="Follow-ups Due" value={metrics.followUpsDue ?? 0} accentColor="rgb(var(--color-gold))" compact />
-        </Link>
-        <Link href="/outreach?tab=follow-ups" className="block h-full">
-          <StatCard
-            label="Follow-ups Overdue"
-            value={metrics.followUpsOverdue ?? 0}
-            accentColor="rgb(var(--color-danger))"
-            trend={(metrics.followUpsOverdue ?? 0) > 0 ? 'down' : 'neutral'}
-            compact
-          />
-        </Link>
-      </div>
-
-      {/* Leads by Stage */}
-      <div className="bg-bg2 border border-border rounded-card p-4">
-        <h2 className="text-lg font-semibold tracking-tight text-ink mb-3">Leads by Stage</h2>
-        {totalLeads === 0 ? (
-          <p className="text-sm text-muted py-2 text-center">No leads yet</p>
-        ) : (
-          <div className="space-y-4">
-            {leadsPerStage.map(([stage, count]) => {
-              const pct = totalLeads > 0 ? (count / totalLeads) * 100 : 0
-              const color = STAGE_COLORS[stage] ?? 'rgb(var(--color-muted))'
-              return (
-                <div key={stage}>
-                  <div className="flex justify-between text-xs mb-1.5">
-                    <span className="text-muted uppercase tracking-wider font-mono">{stage}</span>
-                    <span className="font-mono text-ink">{count}</span>
-                  </div>
-                  <div className="h-1.5 rounded-full bg-bg3 overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all duration-500"
-                      style={{ width: `${pct}%`, backgroundColor: color }}
-                    />
-                  </div>
+    <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <section className={panel}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">Lead pipeline</h2>
+          <Link href="/leads" className="text-sm font-medium text-accent hover:underline">View leads →</Link>
+        </div>
+        <p className="my-4 text-sm text-muted"><strong className="mr-2 text-3xl tracking-tight text-ink">{number.format(metrics.totalLeads)}</strong>Total leads</p>
+        {total ? (
+          <>
+            <div aria-hidden="true" className="mb-5 flex h-3 overflow-hidden rounded-full">
+              {stages.map(([key, , color]) => (
+                <span key={key} style={{ flex: metrics.leadsPerStage[key], background: color }} />
+              ))}
+            </div>
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2">
+              {stages.map(([key, label, color]) => (
+                <div key={key} className="flex items-center justify-between gap-1">
+                  <dt className="flex items-center gap-2 text-muted"><span className="size-2 rounded-full" style={{ background: color }} />{label}</dt>
+                  <dd className="font-semibold tabular-nums">{number.format(metrics.leadsPerStage[key])}</dd>
                 </div>
-              )
-            })}
+              ))}
+            </dl>
+          </>
+        ) : (
+          <div className="rounded-xl bg-bg3 p-4 text-sm">
+            <p className="mb-3 font-medium">Start with one lead or import a list.</p>
+            <div className="flex flex-wrap gap-4 font-semibold text-accent">
+              <Link href="/leads" className="hover:underline">Add a lead →</Link>
+              <Link href="/outreach?tab=batches" className="hover:underline">Import leads →</Link>
+            </div>
           </div>
         )}
-      </div>
-
-      {/* Admin section */}
-      {isAdmin && adminMetrics && (
-        <div className="bg-bg2 border border-border rounded-card p-4">
-          <h2 className="text-lg font-semibold tracking-tight text-ink mb-3">Workspace (Admin)</h2>
-          <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
-            <StatCard label="Total Users" value={adminMetrics.totalUsers ?? 0} accentColor="rgb(var(--color-gold))" />
-            <StatCard label="Bounce Rate" value={`${(adminMetrics.bounceRate ?? 0).toFixed(1)}%`} accentColor="rgb(var(--color-danger))" />
-            <StatCard
-              label="Top Performer"
-              value={adminMetrics.topPerformer?.name ?? '—'}
-              subtext={
-                adminMetrics.topPerformer
-                  ? `${adminMetrics.topPerformer.emailCount} email${adminMetrics.topPerformer.emailCount === 1 ? '' : 's'}`
-                  : undefined
-              }
-              accentColor="rgb(var(--color-success))"
-            />
+      </section>
+      <section className={panel}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">Email engagement</h2>
+          <Link href="/outreach?tab=scheduled" className="text-sm font-medium text-accent hover:underline">Scheduled →</Link>
+        </div>
+        <p className="my-4 text-sm text-muted"><strong className="mr-2 text-3xl tracking-tight text-ink">{number.format(metrics.totalEmailsSent)}</strong>Emails sent</p>
+        {metrics.totalEmailsSent ? (
+          <div className="space-y-3">
+            <Rate label="Open Rate" value={metrics.openRate} color="#7040ce" />
+            <Rate label="Click Rate" value={metrics.clickRate} color="#4338ca" />
+            <Rate label="Reply Rate" value={metrics.replyRate} color="#0d9488" />
+            <p className="text-xs text-muted">Opens, clicks and unique replying leads per 100 delivered emails.</p>
           </div>
+        ) : (
+          <div className="rounded-xl bg-bg3 p-4 text-sm">
+            <p className="mb-3 font-medium">Check your sender before your first email.</p>
+            <Link href="/resources?tab=senders" className="font-semibold text-accent hover:underline">Manage mailboxes →</Link>
+          </div>
+        )}
+      </section>
+      {admin && (
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-border bg-bg2 px-5 py-3 text-sm text-muted lg:col-span-2">
+          <Link href="/settings?tab=performance" className="font-semibold text-accent hover:underline">Team performance →</Link>
+          <span>Workspace users <b className="text-ink">{admin.totalUsers}</b></span>
+          <span>Bounce rate <b className="text-ink">{admin.totalEmailsSent ? admin.bounceRate.toFixed(1) + '%' : '—'}</b></span>
+          {admin.topPerformer && <span className="break-all">Most emails sent <b className="text-ink">{admin.topPerformer.name} · {number.format(admin.topPerformer.emailCount)}</b></span>}
         </div>
       )}
     </div>
@@ -112,53 +108,53 @@ function MetricsContent({ metrics, isAdmin, adminMetrics }: {
 }
 
 export default function DashboardPage() {
-  const { isAdmin } = useAuth()
-
-  // One request, polled once a minute. `/api/metrics` already answers an admin
-  // with the admin figures (a superset of the member figures), so the page used
-  // to fetch — and poll — the same endpoint twice under two keys. The admin view
-  // now reads the same response.
-  const { data: metricsData, error: metricsError, isLoading } = useSWR(
+  const { user, isAdmin } = useAuth()
+  const { activeBrand, selectedId } = useBrands()
+  const [taskTab, setTaskTab] = useState<'pending' | 'completed'>('pending')
+  const { data: metricsData, error, isLoading, isValidating, mutate } = useSWR(
     ['metrics', isAdmin ? 'admin' : 'member'],
     () => (isAdmin ? getAdminMetrics() : getUserMetrics()),
     STATUS_POLLING,
   )
-  const adminData = isAdmin ? (metricsData as { data?: AdminMetrics | null } | undefined) : undefined
+  const metrics = metricsData?.data
+  const name = user?.name.trim().split(/\s+/)[0]
 
-  // The "please verify your email" banner that used to sit here has been
-  // removed at the product's request. Verification itself is untouched: the
-  // registration mail, the token, `/verify-email` and `/api/auth/verify-email`
-  // all still work, and any rule that gates an action on `emailVerified` still
-  // gates it. Only the persistent notice inside the signed-in app is gone.
   return (
     <DashboardLayout title="Dashboard">
-      <PageHeader title="Dashboard" subtitle={isAdmin ? 'Your workspace at a glance' : 'Your outreach at a glance'} />
-      {isLoading && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-3">
-          {Array.from({ length: 7 }).map((_, i) => <StatCardSkeleton key={i} />)}
-        </div>
-      )}
-      {metricsError && (
-        <div className="text-center py-20 text-danger text-sm">
-          Failed to load metrics. Please refresh.
-        </div>
-      )}
-      {metricsData?.error && (
-        <div className="text-center py-20 text-danger text-sm">{metricsData.error}</div>
-      )}
-      {metricsData?.data && (
-        <MetricsContent
-          metrics={metricsData.data}
-          isAdmin={isAdmin}
-          adminMetrics={adminData?.data}
-        />
-      )}
-      {/* Below the metrics, and independent of them: each has its own request,
-          so one failing does not hide the others. Members get their own
-          figures here; admins have the full team table in Settings. */}
-      <MyTasksPanel />
-      {!isAdmin && <MyPerformance />}
-      <RecentActivity />
+      <PageHeader title="Dashboard" />
+      <div className="mx-auto max-w-7xl">
+        <section className="relative isolate overflow-hidden rounded-2xl bg-gradient-to-r from-[#211d4d] to-[#503298] p-5 text-white shadow-sm sm:p-6">
+          <svg aria-hidden="true" viewBox="0 0 320 190" className="absolute -right-6 -top-3 -z-10 hidden h-52 opacity-70 xl:block">
+            <circle cx="210" cy="94" r="119" fill="none" stroke="#ffffff28" />
+            <circle cx="210" cy="94" r="83" fill="#ffffff08" stroke="#ffffff28" />
+            <path d="M0 164Q155 191 164 132C170 85 104 117 144 143Q177 163 209 95" fill="none" stroke="white" strokeDasharray="5 6" />
+            <path d="M157 74L262 36 224 130 207 91Z" fill="#ffc740" />
+            <path d="M207 91L262 36 195 86Z" fill="#fff1be" />
+          </svg>
+          <p className="truncate text-xs font-semibold uppercase tracking-widest text-amber-300">{isAdmin ? 'Team overview' : 'Personal overview'} · {selectedId === 'all' ? 'All brands' : activeBrand?.name || 'No brand selected'} · All time</p>
+          <h2 className="my-3 break-words text-2xl font-semibold tracking-tight sm:text-3xl xl:max-w-[70%]">Welcome back{name ? ', ' + name : ''}</h2>
+          <nav aria-label="Dashboard shortcuts" className="flex flex-wrap gap-2">
+            <Link href="/outreach?tab=batches" className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-[#211d4d] hover:bg-amber-300 focus-visible:outline-white">Open batches →</Link>
+            <Link href="/replies" className={shortcut}>Replies</Link>
+            <Link href="/resources?tab=senders" className={shortcut}>Mailboxes</Link>
+            <a href="#tasks" onClick={() => setTaskTab('pending')} className={shortcut}>Tasks{metrics ? ' · ' + number.format(metrics.followUpsDue) + ' due' : ''}</a>
+          </nav>
+          {metrics && metrics.followUpsOverdue > 0 && (
+            <p className="mt-3 text-sm text-amber-200">Includes {number.format(metrics.followUpsOverdue)} due before today.</p>
+          )}
+        </section>
+        {isLoading && <div aria-label="Loading overview" className="mt-4 grid gap-4 lg:grid-cols-2"><StatCardSkeleton /><StatCardSkeleton /></div>}
+        {(error || metricsData?.error) && (
+          <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-bg2 p-4 text-sm">
+            {metrics ? 'Could not refresh the overview. Showing previous figures.' : 'Could not load the overview.'}
+            <button type="button" disabled={isValidating} onClick={() => void mutate()} className="font-semibold text-accent hover:underline">Retry</button>
+          </div>
+        )}
+        {metrics && <MetricsContent metrics={metrics} admin={isAdmin ? metrics as AdminMetrics : undefined} />}
+        <MyTasksPanel tab={taskTab} setTab={setTaskTab} isAdmin={isAdmin} refreshMetrics={() => void mutate()} />
+        {!isAdmin && <MyPerformance />}
+        <RecentActivity />
+      </div>
     </DashboardLayout>
   )
 }

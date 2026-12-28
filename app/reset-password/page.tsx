@@ -1,5 +1,8 @@
 'use client'
 
+import { AccountFrame } from '@/components/ui/AccountFrame'
+import { validatePasswordComplexity } from '@/lib/auth/password-policy'
+
 import { Suspense, useState, useEffect, useRef } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -29,11 +32,13 @@ function ResetPasswordContent() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (loading) return
     setError('')
     if (!token) { setError('Invalid reset link — no token found.'); return }
     if (!password) { setError('Password is required'); return }
-    if (password.length < 8) { setError('Password must be at least 8 characters'); return }
     if (password !== confirm) { setError('Passwords do not match'); return }
+    const policy = validatePasswordComplexity(password)
+    if (!policy.valid) { setError(policy.message); return }
     setLoading(true)
     const { error: err } = await resetPassword(token, password)
     setLoading(false)
@@ -42,69 +47,63 @@ function ResetPasswordContent() {
   }
 
   return (
-    <div className="min-h-screen bg-bg flex items-center justify-center p-4">
-      <div className="w-full max-w-sm">
-        <div className="text-center mb-8">
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">
-            Tetra<span className="text-accent">magnet</span>
-          </h1>
-          <p className="mt-2 text-sm text-muted">Set a new password</p>
-        </div>
-
-        {success ? (
-          <div className="bg-bg2 border border-border rounded-[12px] p-6">
-            <div className="px-3 py-2 bg-[rgba(16,185,129,0.1)] border border-[rgba(16,185,129,0.2)] rounded-lg text-sm text-success">
-              Password updated! Redirecting to sign in...
-            </div>
+    <AccountFrame title="Choose a new password">
+      {!token ? (
+        <p role="alert" className="text-sm text-muted">This link is incomplete. <Link className="font-medium text-accent" href="/forgot-password">Request a new reset link</Link></p>
+      ) : success ? (
+        <div>
+          <div role="status" className="px-3 py-2 bg-[rgba(16,185,129,0.1)] border border-[rgba(16,185,129,0.2)] rounded-lg text-sm text-success">
+            Password updated! Redirecting to sign in...
           </div>
-        ) : (
-          <form
-            onSubmit={(e) => void handleSubmit(e)}
-            className="bg-bg2 border border-border rounded-[12px] p-6 space-y-4"
-          >
-            {error && (
-              <div className="px-3 py-2 bg-[rgba(239,68,68,0.1)] border border-[rgba(239,68,68,0.2)] rounded-lg text-sm text-danger">
-                {error}
-                {(error.includes('expired') || error.includes('Invalid')) && (
-                  <span className="block mt-1">
-                    <Link href="/forgot-password" className="text-accent hover:underline">
-                      Request a new reset link
-                    </Link>
-                  </span>
-                )}
-              </div>
-            )}
-            <Input
-              label="New Password"
-              type="password"
-              revealable
-              value={password}
-              onChange={setPassword}
-              placeholder="••••••••"
-              required
-            />
-            <Input
-              label="Confirm Password"
-              type="password"
-              revealable
-              value={confirm}
-              onChange={setConfirm}
-              placeholder="••••••••"
-              required
-            />
-            <Button type="submit" loading={loading} className="w-full mt-2">
-              Update Password
-            </Button>
-          </form>
-        )}
+        </div>
+      ) : (
+        <form
+          onSubmit={(e) => void handleSubmit(e)}
+          className="space-y-4"
+        >
+          {error && (
+            <div role="alert" className="px-3 py-2 bg-[rgba(239,68,68,0.1)] border border-[rgba(239,68,68,0.2)] rounded-lg text-sm text-danger">
+              {error}
+              {(error.includes('expired') || error.includes('Invalid')) && (
+                <span className="block mt-1">
+                  <Link href="/forgot-password" className="text-accent hover:underline">
+                    Request a new reset link
+                  </Link>
+                </span>
+              )}
+            </div>
+          )}
+          <Input
+            label="New Password"
+            type="password" autoComplete="new-password"
+            revealable
+            value={password}
+            onChange={setPassword}
+            placeholder="••••••••"
+            required
+          />
+          <p className="text-xs leading-relaxed text-muted">Use 8–128 characters, including an uppercase letter and a number.</p>
+          <Input
+            label="Confirm Password"
+            type="password" autoComplete="new-password"
+            revealable
+            value={confirm}
+            onChange={setConfirm}
+            placeholder="••••••••"
+            required
+          />
+          <Button type="submit" loading={loading} className="w-full mt-2">
+            Update Password
+          </Button>
+        </form>
+      )}
 
-        <p className="mt-4 text-center text-sm text-muted">
-          <Link href="/login" className="text-accent hover:underline">
-            Back to sign in
-          </Link>
-        </p>
-      </div>
-    </div>
+      <p className="mt-4 text-center text-sm text-muted">
+        <Link href="/login" className="text-accent hover:underline">
+          Back to sign in
+        </Link>
+      </p>
+    </AccountFrame>
   )
 }
 

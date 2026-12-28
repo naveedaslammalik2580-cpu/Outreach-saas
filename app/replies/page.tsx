@@ -1,5 +1,7 @@
 'use client'
 
+import { LoadError } from '@/components/ui/LoadError'
+
 import { useEffect, useState } from 'react'
 import { formatDistanceToNow } from 'date-fns'
 import useSWR from 'swr'
@@ -93,8 +95,8 @@ export default function RepliesPage() {
           : `${pagination?.total ?? 0} ${handled ? 'handled' : 'unhandled'} ${pagination?.total === 1 ? 'reply' : 'replies'}. Marking one handled records that you have dealt with it — it never sends anything.`}
       />
 
-      <div className="flex items-center justify-between gap-3 mb-4 border-b border-border">
-      <div role="tablist" aria-label="Reply views" className="flex gap-1 overflow-x-auto overflow-y-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4 border-b border-border">
+      <div role="tablist" aria-label="Reply views" className="flex max-w-full gap-1 overflow-x-auto overflow-y-hidden">
         {([
           { value: 'attention' as Tab, label: 'Needs attention' },
           { value: 'handled' as Tab, label: 'Handled' },
@@ -106,7 +108,7 @@ export default function RepliesPage() {
             role="tab"
             aria-selected={activeTab === item.value}
             onClick={() => { setTab(item.value); setPage(1) }}
-            className={`px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
+            className={`whitespace-nowrap px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
               activeTab === item.value ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-ink'
             }`}
           >
@@ -115,9 +117,9 @@ export default function RepliesPage() {
         ))}
       </div>
       {isAdmin && activeTab !== 'unmatched' && (
-        <label className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted shrink-0 pb-1.5">
+        <label className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted max-w-full flex-wrap pb-1.5">
           Responsible user
-          <select className="h-9 rounded-lg border border-border bg-bg2 px-2.5 text-sm normal-case tracking-normal text-ink"
+          <select className="max-w-full min-w-0 h-9 rounded-lg border border-border bg-bg2 px-2.5 text-sm normal-case tracking-normal text-ink"
             value={ownerId} onChange={(event) => { setOwnerId(event.target.value); setPage(1) }}>
             <option value="">All workspace users</option>
             {members?.data?.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
@@ -127,7 +129,7 @@ export default function RepliesPage() {
       </div>
 
       {activeTab === 'unmatched' ? <UnmatchedRepliesPanel /> : (<>
-      {loadError && <p className="text-danger text-sm mb-4">Failed to load replies.</p>}
+      {loadError && <LoadError subject="replies" retry={() => void mutate()} />}
 
       {!isLoading && !loadError && items.length === 0 ? (
         <EmptyState

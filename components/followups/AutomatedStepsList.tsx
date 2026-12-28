@@ -88,6 +88,10 @@ export function AutomatedStepsList() {
 
   return (
     <div>
+      <div className="mb-5">
+        <h2 className="text-lg font-semibold text-ink tracking-tight">Automated follow-ups</h2>
+        <p className="mt-1 text-sm text-muted">Review upcoming messages. Pausing a batch stops all its pending steps.</p>
+      </div>
       <div className="flex gap-2 flex-wrap items-center mb-4" role="group" aria-label="Filter automated emails">
         {FILTERS.map((f) => (
           <button
@@ -123,6 +127,7 @@ export function AutomatedStepsList() {
       ) : steps.length === 0 ? (
         <div className="rounded-xl border border-border bg-bg2 px-4 py-6 text-center">
           <p className="text-sm font-semibold text-ink">No follow-up emails here</p>
+          <p className="mt-2 text-sm text-muted">{filter !== 'all' || search ? 'Try another search or filter.' : 'Add a follow-up step when you review a batch.'}</p>
         </div>
       ) : (
         <ul className="flex flex-col gap-2">
@@ -135,7 +140,7 @@ export function AutomatedStepsList() {
             return (
               <li
                 key={step.id}
-                className="rounded-xl border border-border bg-bg2 px-4 py-3"
+                className="rounded-2xl border border-border bg-bg2 p-5 shadow-sm"
               >
                 <div className="flex flex-col lg:flex-row lg:items-start gap-3">
                   <div className="flex-1 min-w-0">

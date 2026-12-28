@@ -9,7 +9,7 @@ import {
   resolveBrandContext,
   scopedBrandIds,
 } from '@/lib/server/brandAccess'
-import { createBatch } from '@/lib/server/batches'
+import { batchInclude, createBatch } from '@/lib/server/batches'
 import { createSerializeContext, serializeBatch } from '@/lib/server/batchSerializer'
 
 export const dynamic = 'force-dynamic'
@@ -20,6 +20,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const params = new URL(req.url).searchParams
     const page = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1)
     const limit = Math.min(100, Math.max(1, Number.parseInt(params.get('limit') ?? '20', 10) || 20))
+    const search = params.get('search')?.trim().slice(0, 100)
     const stateFilter = params.get('state')
     const requestedUser = params.get('userId')
 
@@ -36,6 +37,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const where: Prisma.OutreachBatchWhereInput = {
       ...(ownershipScope(actor) as Prisma.OutreachBatchWhereInput),
       brandId: { in: scopedBrandIds(brandCtx) },
+      ...(search ? { name: { contains: search, mode: 'insensitive' as const } } : {}),
       ...(requestedUser ? { ownerId: requestedUser } : {}),
       ...(stateFilter && stateFilter in BatchState
         ? { state: stateFilter as BatchState }
@@ -52,15 +54,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const [rows, total] = await Promise.all([
       prisma.outreachBatch.findMany({
         where,
-        include: {
-          steps: { orderBy: { stepNumber: 'asc' } },
-          recipients: { include: { steps: { orderBy: { stepNumber: 'asc' } } } },
-          senderAccount: {
-            select: { id: true, name: true, email: true, isActive: true, dailyLimit: true, warmupStatus: true, mailboxConnection: { select: { status: true } } },
-          },
-          owner: { select: { id: true, name: true, defaultSenderAccountId: true } },
-          brand: { select: { id: true, name: true, slug: true, status: true } },
-        },
+        include: batchInclude,
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * limit,
         take: limit,

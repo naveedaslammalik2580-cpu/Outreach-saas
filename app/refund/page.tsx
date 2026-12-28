@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import type { Metadata } from 'next'
 import { pageMetadata } from '@/lib/marketing/metadata'
 import { Footer } from '@/components/marketing/Footer'
@@ -23,17 +24,7 @@ export default function RefundPage() {
               refund or cancel during early access.
             </p>
             <p>
-              When paid plans are introduced, this page will be updated before any
-              charge is made. The following details are still to be filled in:
-            </p>
-            <ul>
-              <li>[REFUND WINDOW — TO BE FILLED IN]</li>
-              <li>[HOW TO REQUEST A REFUND — TO BE FILLED IN]</li>
-              <li>[HOW CANCELLATION WORKS — TO BE FILLED IN]</li>
-              <li>[WHAT HAPPENS TO YOUR DATA AFTER CANCELLATION — TO BE FILLED IN]</li>
-            </ul>
-            <p>
-              Questions: [YOUR EMAIL — TO BE FILLED IN]
+              For account or data requests, <Link href="/contact">contact support</Link>.
             </p>
           </div>
         </div>

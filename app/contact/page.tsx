@@ -21,10 +21,10 @@ export default function ContactPage() {
             {supportEmail ? (
               <>Email us at <a href={`mailto:${supportEmail}`}>{supportEmail}</a>, or send a message below.</>
             ) : (
-              <>Support email: [SUPPORT EMAIL — TO BE FILLED IN]. You can also send a message below.</>
+              <>Support is temporarily unavailable. Please check back later.</>
             )}
           </p>
-          <ContactForm />
+          {supportEmail && <ContactForm />}
         </div>
       </main>
       <Footer />

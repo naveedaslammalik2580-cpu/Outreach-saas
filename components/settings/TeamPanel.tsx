@@ -1,5 +1,7 @@
 'use client'
 
+import { LoadError } from '@/components/ui/LoadError'
+
 import { useCallback, useMemo, useState } from 'react'
 import useSWR from 'swr'
 import { format } from 'date-fns'
@@ -70,12 +72,12 @@ export function TeamPanel() {
   )
   const senderAccounts = sendersData?.data?.items ?? []
 
-  const { data: membersData, isLoading: membersLoading, mutate: mutateMembers } = useSWR(
+  const { data: membersData, error: membersError, isLoading: membersLoading, mutate: mutateMembers } = useSWR(
     'workspace/members',
     getMembers,
   )
 
-  const { data: invitesData, mutate: mutateInvites } = useSWR(
+  const { data: invitesData, error: invitesError, mutate: mutateInvites } = useSWR(
     isAdmin ? 'workspace/invites' : null,
     getInvites,
   )
@@ -200,7 +202,9 @@ export function TeamPanel() {
         subtitle={`${membersData?.data?.length ?? 0} member${membersData?.data?.length !== 1 ? 's' : ''}`}
       />
 
-      {!membersLoading && memberRows.length === 0 ? (
+      {membersError || membersData?.error ? (
+        <LoadError subject="team members" retry={() => void mutateMembers()} />
+      ) : !membersLoading && memberRows.length === 0 ? (
         <EmptyState
           icon="👥"
           title="No team members yet"
@@ -214,6 +218,7 @@ export function TeamPanel() {
         />
       )}
 
+      {(invitesError || invitesData?.error) && <LoadError subject="invitations" retry={() => void mutateInvites()} />}
       {pendingInvites.length > 0 && (
         <div className="mt-6">
           <h3 className="text-sm font-semibold text-ink mb-2">Pending invites</h3>

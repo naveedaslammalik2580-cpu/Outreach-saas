@@ -709,6 +709,14 @@ test('the daily reset follows the workspace calendar day', async () => {
     'counter is scoped to the calendar day',
   )
   assert.equal((await callJson(resumeRoute.POST, 'POST', `/api/batches/${id}/resume`, undefined, { params: { id } })).status, 409, 'no manual resume needed after reset')
+  const early = await callJson(sendDue.POST, 'POST', `/api/batches/${id}/send-due`, undefined, { params: { id } })
+  assert.equal(early.payload.data.sent, 0, 'fresh capacity cannot bypass the staggered wake time')
+  // Advance the deferred work by the same calendar day as the usage fixture.
+  for (const item of h.prisma.sendWorkItem.rows) {
+    if (item['batchId'] === id && item['lastError'] === 'SENDER_THRESHOLD_REACHED') {
+      item['runAfter'] = new Date(0)
+    }
+  }
   const continued = await callJson(sendDue.POST, 'POST', `/api/batches/${id}/send-due`, undefined, { params: { id } })
   assert.ok(continued.payload.data.sent > 0, 'batch continues automatically after reset')
 })

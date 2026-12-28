@@ -1,6 +1,10 @@
 'use client'
 
-import { useCallback, useMemo, useState } from 'react'
+import { BrandSetup } from '@/components/brands/BrandSetup'
+
+import { LoadError } from '@/components/ui/LoadError'
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import useSWR from 'swr'
 import { useTabActions } from '@/components/ui/TabLayout'
 import { Button } from '@/components/ui/Button'
@@ -8,7 +12,6 @@ import { Input } from '@/components/ui/Input'
 import { Pagination } from '@/components/ui/Pagination'
 import { Modal } from '@/components/ui/Modal'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { EmptyState } from '@/components/ui/EmptyState'
 import {
   listSenderAccounts,
   createSenderAccount,
@@ -51,7 +54,8 @@ function validateField(name: string, value: string): string {
 /** The Senders tab of the Resources page. */
 export function SenderAccountsPanel() {
   const { user, isAdmin } = useAuth()
-  const { activeBrand, selectedId, ready } = useBrands()
+  const { activeBrand, selectedId, ready, brands } = useBrands()
+  const hasActiveBrand = brands.some(b => b.status === 'ACTIVE')
   const [page, setPage] = useState(1)
   const [modalOpen, setModalOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -68,6 +72,23 @@ export function SenderAccountsPanel() {
   const [menuId, setMenuId] = useState<string | null>(null)
   // Per-account in-flight test sends: a double-click must not send two test
   // emails (each now also reserves daily quota server-side).
+  const [disconnectId, setDisconnectId] = useState('')
+  const [disconnecting, setDisconnecting] = useState(false)
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    const status = url.searchParams.get('mailbox')
+    if (!status) return
+    url.searchParams.delete('mailbox')
+    window.history.replaceState(window.history.state, '', url)
+    if (status === 'connected') toast.success('Gmail connected. Enable the mailbox when you are ready to send.')
+    else if (status === 'cancelled') toast('Connection cancelled. No changes were made.')
+    else toast.error(({
+      'email-mismatch': 'Choose the Google account that matches your sender address.',
+      'scope-not-granted': 'Allow Gmail sending when you reconnect.',
+      'stale-consent': 'The mailbox changed. Refresh and reconnect if needed.',
+      'not-configured': 'Google sign-in is unavailable. Contact your workspace administrator.',
+    } as Record<string, string>)[status] ?? 'Gmail could not connect. Check the account and try again.')
+  }, [])
   const [testingIds, setTestingIds] = useState<ReadonlySet<string>>(new Set())
 
   // Keyed by the selected brand and gated on brand readiness: without the
@@ -103,10 +124,10 @@ export function SenderAccountsPanel() {
 
   // The button lives at the right end of the tabs row, not in its own row.
   const addSenderButton = useMemo(
-    () => <Button onClick={openCreateOwn}>Add my sender &amp; connect Gmail</Button>,
+    () => <Button onClick={openCreateOwn}>Connect Gmail</Button>,
     [openCreateOwn],
   )
-  useTabActions(addSenderButton)
+  useTabActions(hasActiveBrand && data?.data?.items.length ? addSenderButton : null)
 
   const openEdit = (account: SenderAccount) => {
     setEditingId(account.id)
@@ -219,25 +240,39 @@ export function SenderAccountsPanel() {
 
   return (
     <>
-      {loadError && <p className="text-danger text-sm mb-4">Failed to load sender accounts. Please reload.</p>}
+      {loadError && <LoadError subject="mailboxes" retry={() => void mutate()} />}
 
       {isLoading ? (
         <p className="text-muted text-sm">Loading sender accounts…</p>
       ) : !loadError && accounts.length === 0 ? (
-        <EmptyState icon="📧" title="No sender accounts" />
+        <div className="rounded-2xl bg-bg2 border border-border shadow-sm overflow-hidden">
+          <div className="bg-gradient-to-br from-bg3 to-bg2 p-5 sm:p-8">
+            <span className="inline-flex rounded-xl p-3 bg-bg2 text-accent border border-border shadow-sm">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="2" y="5" width="20" height="15" rx="4"/><path d="m3 7 9 7 9-7"/></svg>
+            </span>
+            <h2 className="text-xl font-semibold text-ink tracking-tight mt-4">{hasActiveBrand ? 'Connect your first mailbox' : 'Set up a brand first'}</h2>
+            <p className="mt-2 mb-5 text-sm leading-relaxed max-w-md text-muted">Send from your own Gmail address. Google handles sign-in. This connection only requests permission to send mail and identify your account.</p>
+            {hasActiveBrand ? <Button onClick={openCreateOwn}>Connect Gmail</Button> : <BrandSetup />}
+          </div>
+          <ol className="grid lg:grid-cols-3 gap-5 p-6 border-t border-border">
+            {['Enter your sender address', 'Allow sending in Google', 'Enable your mailbox'].map((label,i) =>
+              <li key={label} className="flex items-center gap-3 text-sm font-medium text-ink"><span className="rounded-full bg-bg3 text-accent text-xs px-2.5 py-1">{i+1}</span>{label}</li>)}
+          </ol>
+        </div>
       ) : (
         <div className="space-y-3">
           {accounts.map((a) => {
             const connected = a.mailboxConnection?.status === 'CONNECTED'
             const canManage = isAdmin || a.ownerId === user?.id
             return (
-              <div key={a.id} className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-2xl border border-border bg-surface px-5 py-4">
-                <div className="min-w-[200px]">
+              <div key={a.id} className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-2xl border border-border bg-bg2 px-5 py-4">
+                <div className="min-w-0 break-words flex-1 basis-48">
                   <div className="font-semibold text-ink">{a.name?.trim() || a.email}</div>
                   <div className="text-sm text-muted">{a.email}</div>
                 </div>
                 <div className="text-sm text-muted">
                   <span className="font-semibold text-ink">{a.dailySent}/{effectiveSenderDailyLimit(a)}</span> today
+                  <div className="mt-2 mb-1 h-1.5 w-32 bg-border rounded-full overflow-hidden"><div className="bg-accent h-full rounded-full" style={{ width: Math.min(100, 100 * a.dailySent / Math.max(1, effectiveSenderDailyLimit(a))) + '%' }} /></div>
                   {effectiveSenderDailyLimit(a) < a.dailyLimit && (
                     <span className="block text-xs">Daily sending limit while this mailbox warms up (configured {a.dailyLimit})</span>
                   )}
@@ -248,7 +283,8 @@ export function SenderAccountsPanel() {
                 {a.ownerId !== user?.id && !connected && <span className="text-xs text-muted">Owner connects their Gmail</span>}
                 {!a.isActive && <span className="text-xs font-semibold text-muted">Inactive</span>}
                 {canManage && (
-                  <div className="ml-auto flex items-center gap-2">
+                  <div className="ml-auto flex flex-wrap items-center gap-2">
+                    {connected && !a.isActive && <Button size="sm" loading={updating === a.id} onClick={() => void handleToggleActive(a)}>Enable sending</Button>}
                     {a.ownerId === user?.id && (connected ? (
                       <Button variant="secondary" size="sm" loading={testingIds.has(a.id)} disabled={testingIds.has(a.id)} onClick={() => void handleGmailTest(a.id)}>Send test</Button>
                     ) : (
@@ -259,11 +295,11 @@ export function SenderAccountsPanel() {
                     <div className="relative">
                       <Button variant="ghost" size="sm" aria-label="More actions" onClick={() => setMenuId(menuId === a.id ? null : a.id)}>⋯</Button>
                       {menuId === a.id && (
-                        <div className="absolute right-0 top-full z-20 mt-1 w-48 rounded-xl border border-border bg-surface p-1 shadow-lg">
+                        <div className="absolute right-0 top-full z-20 mt-1 w-48 rounded-xl border border-border bg-bg2 p-1 shadow-lg">
                           <button className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-bg3" onClick={() => { setMenuId(null); openEdit(a) }}>Edit</button>
                           <button className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-bg3" disabled={updating === a.id} onClick={() => { setMenuId(null); void handleToggleActive(a) }}>{a.isActive ? 'Disable' : 'Enable'}</button>
                           {a.ownerId === user?.id && a.mailboxConnection && a.mailboxConnection.status !== 'REVOKED' && (
-                            <button className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-bg3" onClick={() => { setMenuId(null); void handleGmailDisconnect(a.id) }}>Disconnect Gmail</button>
+                            <button className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-bg3" onClick={() => { setMenuId(null); setDisconnectId(a.id) }}>Disconnect Gmail</button>
                           )}
                           {(!a.mailboxConnection || a.ownerId === user?.id) && <button className="block w-full rounded-lg px-3 py-2 text-left text-sm text-danger hover:bg-bg3" onClick={() => { setMenuId(null); setConfirmState({ open: true, id: a.id, loading: false }) }}>Delete</button>}
                         </div>
@@ -322,19 +358,27 @@ export function SenderAccountsPanel() {
           <p className="text-xs text-muted leading-relaxed">
             {editingId
               ? 'Connect Gmail for this address before sending.'
-              : 'The account is added disabled and cold, and sends nothing until you enable it. Adding it contacts no email provider.'}
+              : 'Continue to Google using this exact email address. Sending stays off until you enable the mailbox.'}
           </p>
           <div className="flex gap-3 pt-2">
             <Button variant="ghost" disabled={saving} onClick={() => { setModalOpen(false); setConnectAfterCreate(false); setFieldErrors({}) }} className="flex-1">
               Cancel
             </Button>
             <Button loading={saving} onClick={() => void handleSave()} className="flex-1">
-              {editingId ? 'Save Changes' : 'Add Account'}
+              {editingId ? 'Save Changes' : 'Continue to Google'}
             </Button>
           </div>
         </div>
       </Modal>
 
+      <ConfirmDialog isOpen={!!disconnectId} onClose={() => setDisconnectId('')} loading={disconnecting}
+        title="Disconnect Gmail?" confirmLabel="Disconnect"
+        message="Pending emails cannot send from this mailbox until you reconnect. Messages already processing may still go out."
+        onConfirm={async () => {
+          setDisconnecting(true)
+          try { await handleGmailDisconnect(disconnectId) }
+          finally { setDisconnecting(false); setDisconnectId('') }
+        }} />
       <ConfirmDialog
         isOpen={confirmState.open}
         onClose={() => setConfirmState({ open: false, id: null, loading: false })}

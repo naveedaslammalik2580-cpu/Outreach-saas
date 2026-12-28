@@ -3,6 +3,8 @@ import type { AutomationBatch, BatchRecipient } from '@/lib/workflow/types'
 
 /** A batch as returned by the API, with display fields resolved server-side. */
 export interface BatchView extends AutomationBatch {
+  timezone?: string
+  sendWindow?: import('@/lib/time/sendWindow').SendWindow | null
   ownerName: string
   needsReapproval?: boolean
   senderName: string | null
@@ -31,6 +33,7 @@ export interface BatchView extends AutomationBatch {
 }
 
 export interface ListBatchesParams {
+  search?: string
   page?: number
   limit?: number
   /** Admin-only; a member may only pass their own id. */
@@ -98,8 +101,8 @@ export function listBatchRecipients(
 }
 
 /** The single explicit action that approves and schedules a batch. */
-export function approveBatch(id: string): Promise<ApiResponse<BatchView>> {
-  return apiRequest('POST', `/api/batches/${id}/approve`)
+export function approveBatch(id: string, sendWindow?: import('@/lib/time/sendWindow').SendWindow | null): Promise<ApiResponse<BatchView>> {
+  return apiRequest('POST', `/api/batches/${id}/approve`, { sendWindow })
 }
 
 export function pauseBatch(id: string): Promise<ApiResponse<BatchView>> {

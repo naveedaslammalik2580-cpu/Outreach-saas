@@ -22,7 +22,7 @@ import { parseFromHeader } from '@/lib/email/fromAddress'
 import { gmailConfig, emailMatchesSender } from '@/lib/email/mailbox/gmail'
 import { principalBrandAccessWithin } from '@/lib/server/brandAccess'
 import type { ProviderSendOptions, ProviderSendResult } from './types'
-import { captureServerError, captureServerMessage } from '@/lib/observability/capture'
+import { captureServerMessage } from '@/lib/observability/capture'
 
 export interface GmailMailboxBinding {
   workspaceId: string
@@ -164,8 +164,8 @@ async function markExpired(
       // Reason code only — raw provider text never lands in the database.
       data: { status: 'EXPIRED', lastError: 'GMAIL_AUTH_EXPIRED' },
     })
-  } catch (err) {
-    captureServerError(err, { area: 'gmail:markExpired', provider: 'gmail' })
+  } catch {
+    captureServerMessage('Gmail operation failed', { area: 'gmail:markExpired', provider: 'gmail' })
   }
 }
 
@@ -201,12 +201,12 @@ export async function refreshGmailAccessToken(
         grant_type: 'refresh_token',
       }),
     })
-  } catch (err) {
+  } catch {
     // The send call was never made, so this is a definite failure — the
     // message definitely did not go out, whatever the network did. It is a
     // pre-dispatch transient: the grant is not marked expired, because a
     // network failure says nothing about whether the grant is still valid.
-    captureServerError(err, { area: 'gmail:refreshAccessToken', provider: 'gmail' })
+    captureServerMessage('Gmail operation failed', { area: 'gmail:refreshAccessToken', provider: 'gmail' })
     return {
       error: 'Gmail connection could not be refreshed.',
       reason: 'GMAIL_TEMPORARY',
@@ -331,8 +331,8 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
   let connection: VerifiedMailbox | null
   try {
     connection = await verifyMailboxBinding(opts.mailboxConnectionId, binding)
-  } catch (err) {
-    captureServerError(err, { area: 'gmail:mailboxLookup', provider: 'gmail' })
+  } catch {
+    captureServerMessage('Gmail operation failed', { area: 'gmail:mailboxLookup', provider: 'gmail' })
     return {
       success: false,
       error: 'Gmail connection could not be verified, so the message was not sent.',
@@ -377,8 +377,8 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
       binding,
       connection.encryptedRefreshToken,
     )
-  } catch (err) {
-    captureServerError(err, { area: 'gmail:mailboxRecheck', provider: 'gmail' })
+  } catch {
+    captureServerMessage('Gmail operation failed', { area: 'gmail:mailboxRecheck', provider: 'gmail' })
     return {
       success: false,
       error: 'Gmail connection could not be verified, so the message was not sent.',
@@ -397,8 +397,8 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
     let allowed = false
     try {
       allowed = await opts.beforeSend()
-    } catch (err) {
-      captureServerError(err, { area: 'gmail:finalFence', provider: 'gmail' })
+    } catch {
+      captureServerMessage('Gmail operation failed', { area: 'gmail:finalFence', provider: 'gmail' })
     }
     if (!allowed) {
       return {
@@ -478,8 +478,8 @@ export async function sendViaGmail(opts: GmailSendOptions): Promise<ProviderSend
       }
     }
     return { success: true, providerMessageId: data.id }
-  } catch (err) {
-    captureServerError(err, { area: 'gmail:send', provider: 'gmail' })
+  } catch {
+    captureServerMessage('Gmail operation failed', { area: 'gmail:send', provider: 'gmail' })
     // The request was issued; an unrecognised transport error does not
     // prove non-acceptance. Default to uncertain — a blind retry of an
     // accepted message is the duplicate this phase exists to prevent.

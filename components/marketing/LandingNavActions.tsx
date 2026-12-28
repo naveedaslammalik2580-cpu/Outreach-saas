@@ -29,13 +29,13 @@ export function LandingNavActions() {
             href="/login"
             className="text-sm font-semibold px-3 sm:px-4 py-2 rounded-lg border border-border text-ink hover:border-accent hover:text-accent transition-colors"
           >
-            Sign In
+            Sign in
           </Link>
           <Link
             href="/register"
             className="text-sm font-semibold px-3 sm:px-4 py-2 rounded-lg bg-accent text-white hover:bg-accent2 transition-colors"
           >
-            Get Started
+            Get started free
           </Link>
         </>
       )}

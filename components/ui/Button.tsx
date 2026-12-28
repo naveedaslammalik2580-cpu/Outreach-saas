@@ -48,6 +48,7 @@ export function Button({
       type={type}
       onClick={onClick}
       disabled={disabled || loading}
+      aria-busy={loading}
       className={`
         inline-flex items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap
         transition-all duration-150 cursor-pointer disabled:bg-bg3 disabled:text-muted disabled:border disabled:border-border disabled:cursor-not-allowed

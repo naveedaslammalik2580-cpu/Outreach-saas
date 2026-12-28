@@ -5,12 +5,11 @@ import { resolveActor } from '@/lib/server/authz'
 import { appBaseUrl } from '@/lib/config/appUrl'
 import { prisma } from '@/lib/db/client'
 import { principalBrandAccessWithin } from '@/lib/server/brandAccess'
-import { captureServerError } from '@/lib/observability/capture'
+import { captureServerMessage } from '@/lib/observability/capture'
 import {
   GMAIL_OAUTH_COOKIE,
   GMAIL_OAUTH_COOKIE_PATH,
   StaleMailboxConnectionError,
-  decryptStoredToken,
   emailMatchesSender,
   exchangeCodeForTokens,
   fetchGoogleIdentity,
@@ -29,7 +28,7 @@ export const dynamic = 'force-dynamic'
 /** Every outcome clears the one-time OAuth cookie — success or refusal. */
 function back(status: string): NextResponse {
   const response = NextResponse.redirect(
-    `${appBaseUrl()}/resources?mailbox=${encodeURIComponent(status)}`,
+    `${appBaseUrl()}/resources?tab=senders&mailbox=${encodeURIComponent(status)}`,
   )
   response.cookies.set(GMAIL_OAUTH_COOKIE, '', {
     httpOnly: true,
@@ -87,7 +86,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     try {
       tokens = await exchangeCodeForTokens(config, code, cookie.codeVerifier)
     } catch (error) {
-      captureServerError(error, { area: 'mailbox:gmail:callback:exchange' })
+      captureServerMessage('Gmail authorization failed', { area: 'mailbox:gmail:callback:exchange' })
       return back('failed')
     }
 
@@ -100,6 +99,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const reject = async (status: string) => {
       if (tokens.refreshToken) {
         const revoke = await revokeGrantIfNotStored({ ...scope, refreshToken: tokens.refreshToken })
+          .catch(() => ({ revoked: false }))
         if (!revoke.revoked) {
           console.warn(`[mailbox:gmail:callback] rejected (${status}) but grant revoke failed`)
         }
@@ -109,8 +109,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         const existing = await prisma.mailboxConnection.findFirst({
           where: { ...scope, status: 'CONNECTED' },
           select: { id: true },
-        }).catch(() => null)
-        if (!existing) await revokeGoogleGrant(tokens.accessToken).catch(() => undefined)
+        }).catch(() => undefined)
+        if (existing === null) await revokeGoogleGrant(tokens.accessToken).catch(() => undefined)
       }
       return back(status)
     }
@@ -125,7 +125,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       try {
         identity = await fetchGoogleIdentity(tokens.accessToken)
       } catch (error) {
-        captureServerError(error, { area: 'mailbox:gmail:callback:userinfo' })
+        captureServerMessage('Gmail authorization failed', { area: 'mailbox:gmail:callback:userinfo' })
         return reject('failed')
       }
       if (!identity.emailVerified) return reject('email-not-verified')
@@ -150,28 +150,19 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       if (!brandOk) return reject('sender-not-found')
       if (!emailMatchesSender(identity.email, sender.email)) return reject('email-mismatch')
 
-      const stored = await storeGmailConnection({
+      await storeGmailConnection({
         sender,
         connectedEmail: identity.email,
         refreshToken: tokens.refreshToken,
         scope: tokens.scope,
         expectedVersion: binding.expectedVersion,
       })
-      // The replaced grant must not stay live at Google. Skip when Google
-      // reissued the identical token that is now stored.
-      if (stored.previousEncryptedRefreshToken) {
-        const previous = decryptStoredToken(stored.previousEncryptedRefreshToken)
-        if (previous && previous !== tokens.refreshToken) {
-          const revoke = await revokeGoogleGrant(previous)
-          if (!revoke.revoked) {
-            console.warn('[mailbox:gmail:callback] replaced grant revoke failed')
-          }
-        }
-      }
+      // Replacement tokens may share the same authorization. Discard the old
+      // ciphertext locally and reserve grant revocation for disconnection.
       return back('connected')
     } catch (error) {
       if (error instanceof StaleMailboxConnectionError) return reject('stale-consent')
-      captureServerError(error, { area: 'mailbox:gmail:callback:store' })
+      captureServerMessage('Gmail authorization failed', { area: 'mailbox:gmail:callback:store' })
       // The grant was issued but could not be stored; do not leave it live.
       return reject('failed')
     }
