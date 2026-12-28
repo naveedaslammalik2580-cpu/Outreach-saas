@@ -15,7 +15,10 @@ const read = (p: string) =>
 
 test('#32 worker retry uses attempt-scoped idempotency key', () => {
   const worker = read('lib/server/worker.ts')
-  assert.match(worker, /idempotencyKey: `\$\{item\.idempotencyKey\}:attempt:\$\{item\.attempts\}`/)
+  assert.match(worker, /idempotencyKey: workerAttemptKey\(item\)/)
+  const batches = read('lib/server/batches.ts')
+  assert.match(batches, /export function workerAttemptKey\(/)
+  assert.match(batches, /`\$\{item\.idempotencyKey\}:attempt:\$\{item\.attempts\}`/)
 })
 
 test('#32 retry engine excludes batch/campaign/sequence and uncertain logs', () => {
