@@ -9,10 +9,10 @@ export const dynamic = 'force-dynamic'
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
   return withActor(async (_req, actor) => {
-    const batch = await loadBatch(params.id, actor.workspaceId)
+    const batch = await loadBatch((await params).id, actor.workspaceId)
     if (!batch || !(await requireBrandRecordAccess(actor, batch, 'Batch')).ok) return notFoundResponse('Batch')
     return successResponse(
       batch.steps.map((s) => ({
@@ -37,10 +37,10 @@ export async function GET(
  */
 export async function PUT(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
   return withActor(async (req, actor) => {
-    const batch = await loadBatch(params.id, actor.workspaceId)
+    const batch = await loadBatch((await params).id, actor.workspaceId)
     if (!batch || !(await requireBrandRecordAccess(actor, batch, 'Batch')).ok) return notFoundResponse('Batch')
 
     const body = await readJson(req)

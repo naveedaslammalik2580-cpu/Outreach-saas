@@ -14,7 +14,7 @@
  * The redirect must happen at the edge — a client-side one renders the form
  * first, and the person sees it flash before being moved.
  */
-import test from 'node:test'
+import test, { before } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -26,9 +26,14 @@ env.JWT_ACCESS_SECRET ??= 'test-only-access-secret-not-a-real-key'
 env.JWT_REFRESH_SECRET ??= 'test-only-refresh-secret-not-a-real-key'
 env.NODE_ENV ??= 'test'
 
-// Required rather than imported: the module throws at load time unless the JWT
-// secrets above are already set, which a top-level import would not guarantee.
-const { middleware, config } = require('@/middleware') as typeof import('@/middleware')
+// Load after setting the test-only signing secrets.
+let proxy: typeof import('@/proxy').proxy
+let config: typeof import('@/proxy').config
+before(async () => {
+  const edge = await import('@/proxy')
+  proxy = edge.proxy
+  config = edge.config
+})
 
 const key = (name: 'JWT_ACCESS_SECRET' | 'JWT_REFRESH_SECRET') => new TextEncoder().encode(env[name]!)
 
@@ -49,7 +54,7 @@ function request(path: string, cookies: Record<string, string> = {}): NextReques
 
 /** Where the edge sends this request, or null when it serves the page. */
 async function destination(path: string, cookies: Record<string, string> = {}): Promise<string | null> {
-  const res = await middleware(request(path, cookies))
+  const res = await proxy(request(path, cookies))
   const location = res.headers.get('location')
   return location ? new URL(location).pathname : null
 }
@@ -110,7 +115,7 @@ test('when both tokens are expired the visitor is sent to login and the pair is 
     access_token: await token('access', { expired: true }),
     refresh_token: await token('refresh', { expired: true }),
   }
-  const res = await middleware(request('/dashboard', cookies))
+  const res = await proxy(request('/dashboard', cookies))
   assert.equal(new URL(res.headers.get('location')!).pathname, '/login')
   const cleared = res.cookies.getAll().filter((c) => c.name.endsWith('_token'))
   assert.equal(cleared.length, 2, 'both cookies must be cleared')
@@ -175,10 +180,10 @@ test('withAuth answers 503 and preserves cookies when the database is switched o
   const previous = env.DATABASE_OPERATIONS_ENABLED
   env.DATABASE_OPERATIONS_ENABLED = 'false'
   try {
-    const { generateAccessToken } = require('@/lib/auth/jwt') as typeof import('@/lib/auth/jwt')
+    const { generateAccessToken } = await import('@/lib/auth/jwt')
     let withAuth: typeof import('@/lib/auth/withAuth').withAuth
     try {
-      withAuth = (require('@/lib/auth/withAuth') as typeof import('@/lib/auth/withAuth')).withAuth
+      withAuth = (await import('@/lib/auth/withAuth')).withAuth
     } catch (error) {
       // Sandbox without a generated Prisma client: importing the db client
       // throws before withAuth can run. The source assertions below still

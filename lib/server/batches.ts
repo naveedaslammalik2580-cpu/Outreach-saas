@@ -461,13 +461,13 @@ export async function replaceSteps(
  * for the same person is caught too. Runs on the caller's client so
  * approveBatch can re-check inside its transaction.
  */
-async function crossBatchOverlapBlocker(
+export async function findBatchOverlaps(
   client: Prisma.TransactionClient | typeof prisma,
   batch: { id: string; workspaceId: string; brandId: string },
   recipients: Array<{ leadId: string; leadEmail: string | null }>,
-): Promise<string | null> {
-  if (recipients.length === 0) return null
-  const overlap = await client.batchRecipient.findFirst({
+) {
+  if (recipients.length === 0) return []
+  return client.batchRecipient.findMany({
     where: {
       brandId: batch.brandId,
       batchId: { not: batch.id },
@@ -494,17 +494,59 @@ async function crossBatchOverlapBlocker(
       ],
       steps: { some: { state: RecipientStepState.PENDING } },
     },
-    select: { leadEmail: true, batch: { select: { name: true } } },
+    select: { leadId: true, leadEmail: true, batch: { select: { id: true, name: true, ownerId: true } } },
   })
+}
+
+type Overlaps = Awaited<ReturnType<typeof findBatchOverlaps>>
+
+function overlapMessage(rows: Overlaps): string | null {
+  const overlap = rows[0]
   if (!overlap) return null
-  return `${overlap.leadEmail} is already in the active batch “${overlap.batch.name}”. Finish or cancel that batch before approving this one, so they do not receive duplicate outreach.`
+  return overlap.leadEmail + ' is already in the active batch “' + overlap.batch.name +
+    '”. Exclude overlapping recipients or finish their existing sequence before approving.'
+}
+
+export function conflictingIds(recipients: Array<{ id: string; leadId: string; leadEmail: string | null }>, rows: Overlaps) {
+  const leads = new Set(rows.map(r => r.leadId))
+  const emails = new Set(rows.map(r => normalizeEmail(r.leadEmail)).filter(Boolean))
+  return recipients.filter(r => leads.has(r.leadId) || emails.has(normalizeEmail(r.leadEmail))).map(r => r.id)
+}
+
+// Exclusion is a separate draft edit. Never change an approved sequence or
+// silently drop recipients that appeared after the owner reviewed the list.
+export async function excludeOverlaps(batch: BatchWithRelations, ownerId: string, expected: string[]) {
+  if (ownerId !== batch.ownerId) return fail(403, 'Only the batch owner can exclude recipients.')
+  if (!expected.length || new Set(expected).size !== expected.length) return fail(400, 'Review the conflicting recipients first.')
+  return prisma.$transaction(async tx => {
+    const touched = await tx.outreachBatch.updateMany({
+      where: { id: batch.id, workspaceId: batch.workspaceId, brandId: batch.brandId, ownerId,
+        approvalVersion: 0, state: { in: [BatchState.DRAFT, BatchState.READY_FOR_REVIEW] } },
+      data: { updatedAt: new Date() },
+    })
+    if (!touched.count) return fail(409, 'Only an unapproved draft can be edited.')
+    const current = await tx.batchRecipient.findMany({
+      where: { batchId: batch.id, brandId: batch.brandId },
+    })
+    const ids = conflictingIds(current, await findBatchOverlaps(tx, batch, current))
+    const reviewed = new Set(expected)
+    if (ids.length !== expected.length || ids.some(id => !reviewed.has(id))) {
+      return fail(409, 'Conflicts changed. Review this batch again.')
+    }
+    if (ids.length >= current.length) return fail(409, 'Add another recipient before removing all current recipients.')
+    const removed = await tx.batchRecipient.deleteMany({
+      where: { batchId: batch.id, brandId: batch.brandId, id: { in: ids } },
+    })
+    if (removed.count !== ids.length) throw new Error('Recipient list changed during exclusion')
+    return { ok: true as const, value: removed.count }
+  })
 }
 
 /** Why the batch cannot be approved, or null when it is ready. */
 export async function approvalBlocker(
   batch: BatchWithRelations,
-  /** Shares identical lookups across a list; see . */
   ctx?: { memo<T>(key: string, compute: () => Promise<T>): Promise<T> },
+  overlaps?: Overlaps,
 ): Promise<string | null> {
   const memo = <T,>(key: string, compute: () => Promise<T>) => (ctx ? ctx.memo(key, compute) : compute())
   if (!await memo(`brand-access:${batch.workspaceId}:${batch.ownerId}:${batch.brandId}`, () =>
@@ -525,7 +567,7 @@ export async function approvalBlocker(
     return `${duplicate} appears more than once in this batch. Remove the duplicate recipient before approving, so they do not receive duplicate outreach.`
   }
 
-  const overlapBlocker = await crossBatchOverlapBlocker(prisma, batch, batch.recipients)
+  const overlapBlocker = overlapMessage(overlaps ?? await findBatchOverlaps(prisma, batch, batch.recipients))
   if (overlapBlocker) return overlapBlocker
 
   const senderId = batch.senderAccountId ?? batch.owner.defaultSenderAccountId
@@ -608,7 +650,7 @@ export async function approveBatch(
       // Re-check cross-batch overlap inside the transaction, before any
       // write: another batch for the same person may have been approved
       // after approvalBlocker ran above (sequential double-approve).
-      overlapBlocker = await crossBatchOverlapBlocker(tx, batch, recipients)
+      overlapBlocker = overlapMessage(await findBatchOverlaps(tx, batch, recipients))
       if (overlapBlocker) return
       // Conditional on the approval version we read and a non-terminal state:
       // a concurrent approval (or a cancel/complete) since the load must not

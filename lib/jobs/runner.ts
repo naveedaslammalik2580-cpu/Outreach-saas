@@ -50,7 +50,17 @@ export async function runJob(
   // Everything below runs as `outreach_worker`, lock statements included.
   return runAsWorker(`job:${name}`, async (): Promise<JobResult> => {
   const lockTtlMs = options.lockTtlMs ?? DEFAULT_TTL_MS
-  const lock = await acquireJobLock(name, lockTtlMs)
+  let lock
+  try {
+    lock = await acquireJobLock(name, lockTtlMs)
+  } catch (error) {
+    captureServerError(error, { area: 'job:lock', job: name })
+    const finishedAt = new Date()
+    return {
+      jobName: name, startedAt, finishedAt, durationMs: finishedAt.getTime() - startedAt.getTime(),
+      success: false, error: 'Could not acquire the job lock',
+    }
+  }
   if (!lock) {
     console.warn(`[job:${name}] Skipping tick — another instance holds the lock`)
     return {
@@ -88,8 +98,10 @@ export async function runJob(
   }, Math.max(10_000, Math.floor(lockTtlMs / 3)))
   renewTimer.unref?.()
 
+  let completed = false
   try {
     const data = await fn(ctx)
+    completed = !lockLost
     const finishedAt = new Date()
     const durationMs = finishedAt.getTime() - startedAt.getTime()
 
@@ -100,7 +112,7 @@ export async function runJob(
       startedAt,
       finishedAt,
       durationMs,
-      success: true,
+      success: completed,
       data,
     }
   } catch (error) {
@@ -120,7 +132,7 @@ export async function runJob(
     }
   } finally {
     clearInterval(renewTimer)
-    await releaseJobLock(lock)
+    await releaseJobLock(lock, completed ? 'completed' : 'failed')
   }
   })
 }

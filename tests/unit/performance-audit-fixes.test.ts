@@ -6,7 +6,7 @@
  *     page instead of repeating them for every batch (34 queries for 3 batches).
  *   - `/api/workspace/members` reads brand assignments in one query, not one per
  *     member.
- *   - Signed-in screens that middleware did not cover now redirect at the edge.
+ *   - Signed-in screens that proxy did not cover now redirect at the edge.
  *   - The admin dashboard fetches and polls `/api/metrics` once, not twice.
  */
 import test from 'node:test'
@@ -28,7 +28,7 @@ test('Vercel functions are pinned to Mumbai, next to the Supabase database', () 
 
 test('a serialize context computes each key once, however many batches ask', async () => {
   createHarness()
-  const { createSerializeContext } = require(path.resolve(__dirname, '../../lib/server/batchSerializer.js')) as typeof import('@/lib/server/batchSerializer')
+  const { createSerializeContext } = await import('@/lib/server/batchSerializer')
   const ctx = createSerializeContext()
   let calls = 0
   const compute = async () => { calls++; return 'Asia/Karachi' }
@@ -41,7 +41,7 @@ test('a serialize context computes each key once, however many batches ask', asy
 
 test('separate requests never share a context', async () => {
   createHarness()
-  const { createSerializeContext } = require(path.resolve(__dirname, '../../lib/server/batchSerializer.js')) as typeof import('@/lib/server/batchSerializer')
+  const { createSerializeContext } = await import('@/lib/server/batchSerializer')
   let calls = 0
   const compute = async () => ++calls
   assert.equal(await createSerializeContext().memo('k', compute), 1)
@@ -81,23 +81,23 @@ test('member brand assignments come back per user from one query', async () => {
   }
 })
 
-// ── middleware coverage ─────────────────────────────────────────────────────
+// ── proxy coverage ─────────────────────────────────────────────────────
 
 process.env['JWT_ACCESS_SECRET'] ??= 'test-only-access-secret-not-a-real-key'
 process.env['JWT_REFRESH_SECRET'] ??= 'test-only-refresh-secret-not-a-real-key'
 
 for (const route of ['/batches', '/batches/abc', '/emails', '/notifications', '/team-performance', '/brands']) {
-  test(`a signed-out visitor to ${route} is redirected to /login by middleware`, async () => {
-    const { middleware, config } = require(path.resolve(__dirname, '..', '..', 'middleware.js')) as typeof import('../../middleware')
+  test(`a signed-out visitor to ${route} is redirected to /login by proxy`, async () => {
+    const { proxy, config } = await import('../../proxy')
     const base = '/' + route.split('/')[1]
-    assert.ok(config.matcher.includes(`${base}/:path*`), `${base} is not covered by the middleware matcher`)
-    const res = await middleware(new NextRequest(`http://localhost${route}`))
+    assert.ok(config.matcher.includes(`${base}/:path*`), `${base} is not covered by the proxy matcher`)
+    const res = await proxy(new NextRequest(`http://localhost${route}`))
     assert.equal(new URL(res.headers.get('location')!).pathname, '/login')
   })
 }
 
-test('every signed-in page directory is covered by middleware', () => {
-  const { config } = require(path.resolve(__dirname, '..', '..', 'middleware.js')) as typeof import('../../middleware')
+test('every signed-in page directory is covered by proxy', async () => {
+  const { config } = await import('../../proxy')
   const publicDirs = new Set(['api', 'login', 'register', 'forgot-password', 'reset-password', 'verify-email', 'accept-invite', 'terms', 'privacy', 'unsubscribed', 'about', 'contact', 'pricing', 'refund', 'resources'])
   const uncovered = fs.readdirSync(path.join(ROOT, 'app'), { withFileTypes: true })
     .filter((d) => d.isDirectory() && !publicDirs.has(d.name))

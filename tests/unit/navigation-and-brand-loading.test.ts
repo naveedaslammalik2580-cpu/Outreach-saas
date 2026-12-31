@@ -23,7 +23,7 @@ import { isPublicPath } from '@/lib/auth/publicPaths'
 /** Repository root (tests run from .test-build/tests/unit). */
 const ROOT = path.resolve(__dirname, '..', '..', '..')
 
-// ── middleware ──────────────────────────────────────────────────────────────
+// ── proxy ──────────────────────────────────────────────────────────────
 
 const ACCESS = 'test-only-access-secret-not-a-real-key'
 process.env['JWT_ACCESS_SECRET'] ??= ACCESS
@@ -37,24 +37,22 @@ async function signedInRequest(url: string): Promise<NextRequest> {
   return new NextRequest(url, { headers: { cookie: `access_token=${token}` } })
 }
 
-const loadMiddleware = () =>
-  require(path.resolve(__dirname, '..', '..', 'middleware.js')) as typeof import('../../middleware')
 
 test('a signed-in user can open the landing page', async () => {
-  const { middleware } = loadMiddleware()
-  const res = await middleware(await signedInRequest('http://localhost/'))
+  const { proxy } = await import('../../proxy')
+  const res = await proxy(await signedInRequest('http://localhost/'))
   assert.equal(res.headers.get('location'), null, 'the landing page redirected a signed-in user')
 })
 
 test('a signed-in user visiting /login is still sent to the dashboard', async () => {
-  const { middleware } = loadMiddleware()
-  const res = await middleware(await signedInRequest('http://localhost/login'))
+  const { proxy } = await import('../../proxy')
+  const res = await proxy(await signedInRequest('http://localhost/login'))
   assert.equal(new URL(res.headers.get('location')!).pathname, '/dashboard')
 })
 
 test('a dashboard route without any session still goes to /login', async () => {
-  const { middleware } = loadMiddleware()
-  const res = await middleware(new NextRequest('http://localhost/leads'))
+  const { proxy } = await import('../../proxy')
+  const res = await proxy(new NextRequest('http://localhost/leads'))
   assert.equal(new URL(res.headers.get('location')!).pathname, '/login')
 })
 

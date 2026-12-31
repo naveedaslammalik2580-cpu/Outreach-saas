@@ -102,3 +102,80 @@ test('the standalone retry scheduler cannot duplicate a scheduled worker attempt
   assert.equal((await engine.scheduleFailedEmailRetries()).scheduled, 0)
   assert.equal(h.prisma.emailRetry.rows.length, 0)
 })
+
+test('a batch preparation failure still drains due manual mail once and reports failure', async () => {
+  const { h, scheduler, input } = await fixture()
+  assert.ok('id' in await scheduler.scheduleManual(input))
+  h.prisma.sendWorkItem.rows[0]!['runAfter'] = new Date(0)
+  h.prisma.outreachBatch.updateMany = async () => { throw new Error('batch preparation unavailable') }
+  h.prisma.outreachBatch.findFirst = async () => null
+  const worker = h.load<typeof import('@/lib/server/worker')>('lib/server/worker.js')
+  const previous = process.env.BACKGROUND_JOBS_ENABLED
+  process.env.BACKGROUND_JOBS_ENABLED = 'true'
+  try {
+    for (const workerId of ['first', 'retry']) {
+      await assert.rejects(worker.runSequenceWorker({ workerId }), /Batch preparation failed/)
+    }
+    assert.equal(h.provider.calls.length, 1)
+    assert.equal(h.prisma.sendWorkItem.rows[0]!['state'], 'SUCCEEDED')
+  } finally {
+    if (previous === undefined) delete process.env.BACKGROUND_JOBS_ENABLED
+    else process.env.BACKGROUND_JOBS_ENABLED = previous
+  }
+})
+
+test('lock contention skips a tick but a database failure rejects it', async () => {
+  const h = createHarness()
+  const lock = h.load<typeof import('@/lib/jobs/lock')>('lib/jobs/lock.js')
+  h.prisma.$queryRaw = async () => []
+  assert.equal(await lock.acquireJobLock('sequence-worker'), null)
+  h.prisma.$queryRaw = async () => { throw new Error('sensitive database details') }
+  await assert.rejects(lock.acquireJobLock('sequence-worker'), /Job lock database operation failed/)
+})
+
+test('worker status distinguishes last acquisition from completion and protects raw errors', () => {
+  const h = createHarness()
+  const { workerStatus, scheduledReason } = h.load<typeof import('@/lib/server/scheduleStatus')>('lib/server/scheduleStatus.js')
+  const tick = { lockedAt: new Date(0), expiresAt: new Date(1000), lockedBy: 'private' }
+  assert.equal(workerStatus(null, 2000), 'unknown')
+  assert.equal(workerStatus(tick, 500), 'running')
+  assert.equal(workerStatus(tick, 2000), 'unconfirmed')
+  assert.equal(workerStatus({ ...tick, lockedBy: 'released:failed' }, 2000), 'failed')
+  assert.equal(workerStatus({ ...tick, lockedBy: 'released:completed' }, 2000), 'completed')
+  assert.equal(workerStatus(tick, 700000), 'late')
+  assert.match(scheduledReason('FAILED', 'GMAIL_DISCONNECTED')!, /reconnect/)
+  assert.doesNotMatch(scheduledReason('PENDING', 'private exception')!, /private/)
+})
+
+test('mailbox list uses the workspace day ledger even when the reset counter is stale', async () => {
+  const { h } = await fixture()
+  const quota = h.load<typeof import('@/lib/server/quota')>('lib/server/quota.js')
+  const workspace = h.prisma.workspace.rows[0]!
+  const day = quota.workspaceDay(new Date(), String(workspace['timezone'] ?? 'UTC'))
+  h.prisma.senderAccountDayUsage.rows.push({ workspaceId: 'ws1', senderAccountId: 'snd1', day, count: 4 })
+  const rows = await quota.withDailyUsage('ws1', [{ id: 'snd1', dailySent: 0 }, { id: 'snd2', dailySent: 9 }])
+  assert.deepEqual(rows.map(r => r.dailySent), [4, 0])
+})
+
+test('overlap removal only accepts the reviewed subset of an unapproved owned batch', async () => {
+  const { h } = await fixture()
+  const service = h.load<typeof import('@/lib/server/batches')>('lib/server/batches.js')
+  const batch = { id: 'draft', ownerId: 'owner1', workspaceId: 'ws1', brandId: 'brand1', state: 'DRAFT', approvalVersion: 0 }
+  h.prisma.outreachBatch.rows.push(batch)
+  h.prisma.batchRecipient.rows.push(
+    { id: 'r1', batchId: 'draft', brandId: 'brand1', leadId: 'l1', leadEmail: 'one@example.invalid' },
+    { id: 'r2', batchId: 'draft', brandId: 'brand1', leadId: 'l2', leadEmail: 'two@example.invalid' },
+  )
+  const original = h.prisma.batchRecipient.findMany.bind(h.prisma.batchRecipient)
+  h.prisma.batchRecipient.findMany = async args => args?.['select']
+    ? [{ leadId: 'other', leadEmail: 'ONE@example.invalid', batch: { name: 'Existing' } }]
+    : original(args)
+  const exclude = (owner: string, ids: string[]) => service.excludeOverlaps(batch as never, owner, ids)
+  assert.equal((await exclude('other', ['r1'])).ok, false)
+  assert.equal((await exclude('owner1', ['r2'])).ok, false)
+  batch.approvalVersion = 1
+  assert.equal((await exclude('owner1', ['r1'])).ok, false)
+  batch.approvalVersion = 0
+  assert.equal((await exclude('owner1', ['r1'])).ok, true)
+  assert.deepEqual(h.prisma.batchRecipient.rows.map(row => row['id']), ['r2'])
+})

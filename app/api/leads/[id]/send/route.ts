@@ -27,7 +27,7 @@ import {
  */
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
   if (!isEmailDeliveryEnabled()) {
     return errorResponse(EMAIL_DELIVERY_DISABLED_MESSAGE, 503)
@@ -35,7 +35,7 @@ export async function POST(
 
   return withActor(async (req, actor) => {
     const lead = await prisma.lead.findFirst({
-      where: { id: params.id, workspaceId: actor.workspaceId },
+      where: { id: (await params).id, workspaceId: actor.workspaceId },
       select: { id: true, ownerId: true, workspaceId: true, brandId: true },
     })
     if (!lead) return notFoundResponse('Lead')

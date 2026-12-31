@@ -1,3 +1,4 @@
+import { withDailyUsage } from '@/lib/server/quota'
 import { prisma } from './client'
 import { Stage } from '@prisma/client'
 import type { UserMetrics, AdminMetrics, AdminOverview } from './types'
@@ -286,7 +287,7 @@ export async function getAdminMetrics(workspaceId: string, brandIds: string[]): 
       },
     }),
   ])
-  const senderAccountStats = senderAccounts.map((sa) => ({
+  const senderAccountStats = (await withDailyUsage(workspaceId, senderAccounts)).map((sa) => ({
     accountId: sa.id,
     email: sa.email,
     warmupStatus: sa.warmupStatus,

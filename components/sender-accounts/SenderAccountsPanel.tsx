@@ -271,7 +271,7 @@ export function SenderAccountsPanel() {
                   <div className="text-sm text-muted">{a.email}</div>
                 </div>
                 <div className="text-sm text-muted">
-                  <span className="font-semibold text-ink">{a.dailySent}/{effectiveSenderDailyLimit(a)}</span> today
+                  <span className="font-semibold text-ink">{a.dailySent}/{effectiveSenderDailyLimit(a)}</span> used today
                   <div className="mt-2 mb-1 h-1.5 w-32 bg-border rounded-full overflow-hidden"><div className="bg-accent h-full rounded-full" style={{ width: Math.min(100, 100 * a.dailySent / Math.max(1, effectiveSenderDailyLimit(a))) + '%' }} /></div>
                   {effectiveSenderDailyLimit(a) < a.dailyLimit && (
                     <span className="block text-xs">Daily sending limit while this mailbox warms up (configured {a.dailyLimit})</span>

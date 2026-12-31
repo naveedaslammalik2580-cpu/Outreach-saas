@@ -152,7 +152,7 @@ async function routeSetup() {
   const { h } = await setup()
   installAuth()
   const route = h.load<SendDueRoute>('app/api/batches/[id]/send-due/route.js')
-  const post = () => route.POST(new NextRequest('http://localhost/x', { method: 'POST' }), { params: { id: 'b1' } })
+  const post = () => route.POST(new NextRequest('http://localhost/x', { method: 'POST' }), { params: Promise.resolve({ id: 'b1' }) })
   return { h, post }
 }
 

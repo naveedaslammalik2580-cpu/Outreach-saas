@@ -1,3 +1,4 @@
+import { withDailyUsage } from '@/lib/server/quota'
 import { principalBrandAccessWithin } from '@/lib/server/brandAccess'
 import { DatabaseUnavailableError, isDatabaseUnavailable } from './availability'
 import { prisma } from './client'
@@ -87,7 +88,7 @@ export async function getSenderAccountsPage(
       }),
       prisma.senderAccount.count({ where }),
     ])
-    return { items, total }
+    return { items: await withDailyUsage(workspaceId, items), total }
   } catch (error) {
     console.error('[senderAccounts:getSenderAccountsPage]', error)
     if (isDatabaseUnavailable(error)) throw new DatabaseUnavailableError()

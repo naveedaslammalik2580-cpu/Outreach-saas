@@ -104,11 +104,9 @@ export async function acquireJobLock(
     `
 
     return rows.length > 0 ? { name, token } : null
-  } catch (err) {
-    // A real failure (no permission, no connection) is not the same as losing
-    // the race, but both mean "do not run". Log and decline.
-    console.warn(`[job:lock] Could not acquire lock "${name}":`, err)
-    return null
+  } catch {
+    // Only an empty RETURNING result means another instance owns the lease.
+    throw new Error('Job lock database operation failed')
   }
 }
 
@@ -149,11 +147,12 @@ export async function renewJobLock(
  * swallowed: the TTL expires the lock anyway, so the worst case is a delayed
  * next tick rather than a stuck job.
  */
-export async function releaseJobLock(handle: JobLockHandle): Promise<boolean> {
+export async function releaseJobLock(handle: JobLockHandle, outcome: 'completed' | 'failed' = 'failed'): Promise<boolean> {
   try {
     const updated = await prisma.$executeRaw`
       UPDATE "JobLock"
-         SET "expiresAt" = now() - make_interval(secs => 1::double precision)
+         SET "expiresAt" = now() - make_interval(secs => 1::double precision),
+             "lockedBy" = ${'released:' + outcome}
        WHERE "name" = ${handle.name}
          AND "lockedBy" = ${handle.token}
     `

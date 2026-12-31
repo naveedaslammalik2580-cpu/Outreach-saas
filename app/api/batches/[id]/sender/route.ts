@@ -14,10 +14,10 @@ import { changeSender } from '@/lib/server/batches'
  */
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
   return withActor(async (req, actor) => {
-    const batch = await loadBatch(params.id, actor.workspaceId)
+    const batch = await loadBatch((await params).id, actor.workspaceId)
     if (!batch || !(await requireBrandRecordAccess(actor, batch, 'Batch')).ok) return notFoundResponse('Batch')
     const body = await readJson(req)
     const senderAccountId = str(body, 'senderAccountId')

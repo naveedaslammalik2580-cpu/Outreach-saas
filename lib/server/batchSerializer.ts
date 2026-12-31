@@ -11,7 +11,7 @@ import { BATCH_STATE_META, type BatchState } from '@/lib/workflow/types'
 import { approvedWindow, nextWindow } from '@/lib/time/sendWindow'
 import { prisma } from '@/lib/db/client'
 import { nextWorkspaceMidnight, readSenderUsage, workspaceDay } from './quota'
-import { approvalBlocker, batchNeedsReapproval, type BatchWithRelations } from './batches'
+import { conflictingIds, findBatchOverlaps, approvalBlocker, batchNeedsReapproval, type BatchWithRelations } from './batches'
 
 /**
  * Per-request memo for serializing several batches.
@@ -153,8 +153,17 @@ export async function serializeBatch(
                       : 'Scheduled'
                     : (meta?.label ?? batch.state)
 
+  const overlaps = options.approvalCheck === false ? [] : await findBatchOverlaps(prisma, batch, batch.recipients)
+  const conflictIds = conflictingIds(batch.recipients, overlaps)
   return {
     id: batch.id,
+    conflicts: overlaps.length ? {
+      ids: conflictIds,
+      canExclude: batch.approvalVersion === 0 && (state === 'DRAFT' || state === 'READY_FOR_REVIEW') &&
+        conflictIds.length > 0 && conflictIds.length < batch.recipients.length,
+      batches: Array.from(new Map(overlaps.filter(r => r.batch.ownerId === batch.ownerId)
+        .map(r => [r.batch.id, { id: r.batch.id, name: r.batch.name }])).values()),
+    } : null,
     sendWindow,
     timezone,
     name: batch.name,
@@ -198,7 +207,7 @@ export async function serializeBatch(
     nextEligibleAt: nextEligibleAt?.toISOString() ?? null,
     remainingCount,
     dailyRemaining,
-    approvalBlocker: options.approvalCheck === false ? null : await approvalBlocker(batch, ctx),
+    approvalBlocker: options.approvalCheck === false ? null : await approvalBlocker(batch, ctx, overlaps),
     stepCount: batch.steps.length,
     dueStepCount: waitingForWindow || thresholdWaiting ? 0 : countDueSteps(batch.recipients),
     totalRecipients: batch.recipients.length,

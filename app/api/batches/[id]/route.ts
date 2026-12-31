@@ -10,10 +10,10 @@ import { BatchState, WorkItemState } from '@prisma/client'
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
   return withActor(async (_req, actor) => {
-    const batch = await loadBatch(params.id, actor.workspaceId)
+    const batch = await loadBatch((await params).id, actor.workspaceId)
     // A batch that exists but belongs to somebody else reads as 404, so a
     // member cannot probe for other people's batches.
     if (!batch || !(await requireBrandRecordAccess(actor, batch, 'Batch')).ok) return notFoundResponse('Batch')
@@ -24,10 +24,10 @@ export async function GET(
 /** Edits schedule, name or sender while the batch is still editable. */
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
   return withActor(async (req, actor) => {
-    const batch = await loadBatch(params.id, actor.workspaceId)
+    const batch = await loadBatch((await params).id, actor.workspaceId)
     if (!batch || !(await requireBrandRecordAccess(actor, batch, 'Batch')).ok) return notFoundResponse('Batch')
 
     if (batch.state === BatchState.COMPLETED || batch.state === BatchState.CANCELLED) {

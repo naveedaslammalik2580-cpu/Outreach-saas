@@ -10,7 +10,7 @@
     "build": "next build",
     "start": "next start",
     "audit:unused": "node scripts/audit-unused.cjs",
-    "lint": "next lint --dir app --dir components --dir lib --dir scripts --dir tests --file instrumentation.ts --file middleware.ts --file sentry.client.config.ts --file sentry.server.config.ts",
+    "lint": "eslint .",
     "typecheck": "node node_modules/typescript/bin/tsc --noEmit --incremental false",
     "test:browser": "playwright test",
     "db:push": "node scripts/require-capability.cjs DATABASE_OPERATIONS_ENABLED && node scripts/with-migration-url.cjs db push",

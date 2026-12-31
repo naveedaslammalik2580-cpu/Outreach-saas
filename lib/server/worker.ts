@@ -162,7 +162,7 @@ export async function runSendWorker(options: {
     return { ...result, message: BACKGROUND_JOBS_DISABLED_MESSAGE }
   }
 
-  await claimAndProcess(mintWorkerId(options.workerId), options.max ?? 25, result, options.now)
+  await claimAndProcess(mintWorkerId(options.workerId), options.max ?? 25, result)
   return result
 }
 
@@ -171,7 +171,6 @@ async function claimAndProcess(
   workerId: string,
   max: number,
   result: WorkerResult,
-  _now: Date = new Date(),
 ): Promise<void> {
   const claimedByBatch = new Map<string, number>()
   // Fresh time per claim: a long pass must not claim against a stale clock.
@@ -240,7 +239,7 @@ export async function resumeThresholdPausedBatches(): Promise<number> {
   return resumed.count
 }
 
-export async function enqueueDueSequenceWork(now: Date = new Date()): Promise<number> {
+export async function enqueueDueSequenceWork(now: Date = new Date(), onBatchError?: (error: unknown) => void): Promise<number> {
   await resumeThresholdPausedBatches()
   // Active batches first: scanning due steps globally let paused/cancelled
   // batches' steps fill the window and starve batches that may actually send.
@@ -263,8 +262,13 @@ export async function enqueueDueSequenceWork(now: Date = new Date()): Promise<nu
 
   let enqueued = 0
   for (const ref of batches) {
-    const batch = await loadBatch(ref.id, ref.workspaceId)
-    if (batch) enqueued += await enqueueDueWork(batch, now)
+    try {
+      const batch = await loadBatch(ref.id, ref.workspaceId)
+      if (batch) enqueued += await enqueueDueWork(batch, now)
+    } catch (error) {
+      if (!onBatchError) throw error
+      onBatchError(error)
+    }
   }
   return enqueued
 }
@@ -290,9 +294,20 @@ export async function runSequenceWorker(options: {
   const max = options.max ?? 25
 
   for (let round = 0; round < SEND_DUE_ROUNDS && result.claimed < max; round++) {
-    result.enqueued += await enqueueDueSequenceWork()
+    let preparationFailed = false
+    const recordFailure = (error: unknown) => {
+      preparationFailed = true
+      captureServerError(error, { area: 'worker:prepare', job: 'sequence-worker' })
+    }
+    try {
+      result.enqueued += await enqueueDueSequenceWork(new Date(), recordFailure)
+    } catch (error) {
+      recordFailure(error)
+    }
     const before = result.claimed
     await claimAndProcess(workerId, max, result)
+    // Report the failed tick only after draining already queued work.
+    if (preparationFailed) throw new Error('Batch preparation failed after processing queued work')
     // Nothing was claimable (or everything due is deferred): stop here.
     if (result.claimed === before) break
   }

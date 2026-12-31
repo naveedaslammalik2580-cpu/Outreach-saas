@@ -10,6 +10,7 @@
  * Editing subject/body here changes the batch's own copy; the source template
  * is never modified.
  */
+import { useScheduleClock } from '@/lib/client/useScheduleClock'
 import { ReplyTrackingNotice } from '@/components/replies/ReplyTrackingNotice'
 import { useCallback, useMemo, useState } from 'react'
 import useSWR from 'swr'
@@ -18,6 +19,8 @@ import { Button } from '@/components/ui/Button'
 import { Spinner } from '@/components/ui/Spinner'
 import { listTemplates } from '@/lib/client/templates'
 import {
+  excludeBatchConflicts,
+  getBatch,
   listBatchRecipients,
   updateBatch,
   approveBatch,
@@ -100,9 +103,10 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
   const [end, setEnd] = useState(batch.sendWindow?.end ?? '17:00')
   const sendWindow = limited ? parseWindow({ days, start, end, zone: scheduleZone }) : null
   const validWindow = !limited || !!sendWindow
-  const firstEligible = scheduledAt ? nextWindow(new Date(Math.max(Date.now(), Date.parse(scheduledAt))), sendWindow) : null
+  const now = useScheduleClock()
+  const firstEligible = scheduledAt ? nextWindow(new Date(Math.max(now, Date.parse(scheduledAt))), sendWindow) : null
 
-  const { data: recipientsRes } = useSWR(`wizard-recipients-${batch.id}`, () =>
+  const { data: recipientsRes, mutate: refreshRecipients } = useSWR(`wizard-recipients-${batch.id}`, () =>
     listBatchRecipients(batch.id, 1, 200),
   )
   const recipients = useMemo(() => recipientsRes?.data?.items ?? [], [recipientsRes])
@@ -177,7 +181,33 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
     setStep((s) => Math.min(6, s + 1) as StepIndex)
   }, [step, save])
 
-  const approve = useCallback(async () => {
+  // The list response deliberately omits blockers. Check the saved draft
+  // again on the summary step, including after a concurrent approval.
+  const { data: review, isValidating, mutate: refreshReview } = useSWR(
+    step === 6 ? ['batch-review', batch.id] : null, () => getBatch(batch.id),
+    { revalidateOnMount: true, dedupingInterval: 0 },
+  )
+  const [excluding, setExcluding] = useState(false)
+  const conflicts = review?.data?.conflicts
+  const blocker = review?.data?.approvalBlocker ?? (review?.error || null)
+  const blocked = !review?.data || !!blocker || isValidating || excluding
+
+  async function excludeConflicts() {
+    if (!conflicts?.canExclude || excluding || !window.confirm(
+      'Remove ' + conflicts.ids.length + ' overlapping recipient(s) from this draft? Existing sequences will continue.'
+    )) return
+    setExcluding(true)
+    try {
+      const result = await excludeBatchConflicts(batch.id, conflicts.ids)
+      if (result.error) toast.error(result.error)
+      else toast.success('Overlapping recipients removed. Review the remaining batch before approving.')
+      await Promise.all([refreshRecipients(), refreshReview()])
+      onUpdated()
+    } finally { setExcluding(false) }
+  }
+
+  async function approve() {
+    if (blocked) return
     const okSaved = await save()
     if (!okSaved) return
     setApproving(true)
@@ -185,14 +215,15 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
     setApproving(false)
     if (error) {
       toast.error(error)
+      await refreshReview()
       return
     }
     toast.success('Batch approved and scheduled')
     onUpdated()
-  }, [batch.id, save, onUpdated, sendWindow])
+  }
 
   const chosenSender = senders.find((s) => s.id === senderAccountId)
-  const scheduleInPast = scheduledAt ? new Date(scheduledAt).getTime() < Date.now() : false
+  const scheduleInPast = scheduledAt ? new Date(scheduledAt).getTime() < now : false
 
   const canAdvance =
     step === 1 ? true
@@ -569,7 +600,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
               ))}
             </dl>
 
-            {batch.approvalBlocker && (
+            {blocker && (
               <div
                 role="alert"
                 className="px-3 py-2.5 rounded-lg text-xs"
@@ -579,7 +610,16 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
                   color: 'rgb(var(--color-warning))',
                 }}
               >
-                {batch.approvalBlocker}
+                <p>{blocker}</p>
+                <div className="mt-3 flex flex-wrap gap-3 items-center">
+                  {conflicts?.batches.map(other => (
+                    <a className="underline" key={other.id} href={'/batches/' + other.id}>View {other.name}</a>
+                  ))}
+                  {conflicts?.canExclude && <Button size="sm" variant="secondary" loading={excluding}
+                    onClick={() => void excludeConflicts()}>Exclude overlapping recipients ({conflicts.ids.length})</Button>}
+                  <Button size="sm" variant="ghost" disabled={isValidating || excluding}
+                    onClick={() => void refreshReview()}>Check again</Button>
+                </div>
               </div>
             )}
 
@@ -607,7 +647,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
             <Button
               onClick={() => void approve()}
               loading={approving || saving}
-              disabled={!subject.trim() || !body.trim() || !chosenSender?.isActive || !scheduledAt || !validWindow}
+              disabled={blocked || !subject.trim() || !body.trim() || !chosenSender?.isActive || !scheduledAt || !validWindow}
               className="w-full"
             >
               Approve and schedule

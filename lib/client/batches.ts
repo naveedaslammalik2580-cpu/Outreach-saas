@@ -21,6 +21,7 @@ export interface BatchView extends AutomationBatch {
    * Read it from a batch fetched by id.
    */
   approvalBlocker: string | null
+  conflicts?: { ids: string[]; canExclude: boolean; batches: { id: string; name: string }[] } | null
   dailySuccessCount: number
   dailyThreshold: number
   /** Pending steps already due; "Send due follow-ups" is offered only when > 0. */
@@ -58,6 +59,10 @@ export function listBatches(
 
 export function listBatchOptions(): Promise<ApiResponse<{ items: Array<{ id: string; name: string }> }>> {
   return apiRequest('GET', '/api/batches?view=options')
+}
+
+export function excludeBatchConflicts(id: string, recipientIds: string[]): Promise<ApiResponse<{ removed: number }>> {
+  return apiRequest('POST', '/api/batches/' + id + '/leads', { action: 'exclude-conflicts', recipientIds })
 }
 
 export function getBatch(id: string): Promise<ApiResponse<BatchView>> {

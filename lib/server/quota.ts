@@ -169,7 +169,7 @@ async function reserveSenderWithin(
  * explicitly, mirroring `releaseDispatchCapacity`.
  */
 export async function commitDispatchCapacity(_quota: DispatchQuota): Promise<void> {
-  // Intentionally empty: see above.
+  void _quota // The reservation already consumed capacity.
 }
 
 /**
@@ -218,4 +218,19 @@ export async function readSenderUsage(
   // includes in-flight and uncertain sends, which is the conservative
   // reading: they may all have been accepted.
   return { used, accepted: used, limit }
+}
+
+// Lists must use the same workspace day and in-flight reservations as dispatch.
+// One usage query per page, regardless of the number of mailboxes.
+export async function withDailyUsage<T extends { id: string }>(workspaceId: string, items: T[]) {
+  const workspace = items.length ? await prisma.workspace.findUnique({
+    where: { id: workspaceId }, select: { timezone: true },
+  }) : null
+  const day = workspaceDay(new Date(), workspace?.timezone ?? 'UTC')
+  const rows = items.length ? await prisma.senderAccountDayUsage.findMany({
+    where: { workspaceId, day, senderAccountId: { in: items.map(item => item.id) } },
+    select: { senderAccountId: true, count: true },
+  }) : []
+  const counts = new Map(rows.map(row => [row.senderAccountId, row.count]))
+  return items.map(item => ({ ...item, dailySent: counts.get(item.id) ?? 0 }))
 }

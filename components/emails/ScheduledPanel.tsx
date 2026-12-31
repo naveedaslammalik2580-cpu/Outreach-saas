@@ -1,5 +1,7 @@
 ﻿'use client'
 
+import Link from 'next/link'
+import { useScheduleClock } from '@/lib/client/useScheduleClock'
 import { useState } from 'react'
 import useSWR from 'swr'
 import toast from 'react-hot-toast'
@@ -17,10 +19,22 @@ type Item = {
   id: string; subject: string; runAfter: string; to: string; from: string
   state: 'PENDING' | 'CLAIMED' | 'CANCELLED' | 'FAILED' | 'UNCERTAIN'
   deferred: boolean
+  reason: string | null
+  overdueMinutes: number
+}
+const health = {
+  disabled: 'Automatic delivery is disabled. Contact your administrator.',
+  unknown: 'No worker check recorded. Ask an admin to verify the scheduler.',
+  late: 'No worker check in over 10 minutes. Check the scheduler before retrying.',
+  failed: 'The last worker run failed. Ask an admin to check the logs.',
+  running: 'Worker is processing the queue.',
+  completed: 'The last worker run completed.',
+  unconfirmed: 'The last worker run did not report completion.',
 }
 const labels = { PENDING: 'Scheduled', CLAIMED: 'Processing', CANCELLED: 'Cancelled', FAILED: 'Failed', UNCERTAIN: 'Check Gmail Sent before retrying' }
 
 export function ScheduledPanel() {
+  const now = useScheduleClock()
   const { user } = useAuth()
   const { selectedId, ready } = useBrands()
   const [page, setPage] = useState(1)
@@ -30,7 +44,7 @@ export function ScheduledPanel() {
   const { data: workspace } = useSWR('workspace', getWorkspace)
   const zone = resolveScheduleZone(workspace?.data?.timezone, browserTimeZone())
   const { data, mutate } = useSWR(ready && user ? ['scheduled', user.id, selectedId, page] : null,
-    () => apiRequest<{ items: Item[]; more: boolean }>('GET', '/api/emails/scheduled?page=' + page),
+    () => apiRequest<{ items: Item[]; more: boolean; worker: keyof typeof health; lastCheck: string | null }>('GET', '/api/emails/scheduled?page=' + page),
     { refreshInterval: 30000 })
   async function submit() {
     if (!action || busy) return
@@ -47,6 +61,11 @@ export function ScheduledPanel() {
     <header className="px-5 py-5 border-b border-border">
       <h2 className="font-semibold tracking-tight text-lg text-ink">Scheduled emails</h2>
       <p className="text-sm text-muted mt-1">Your individual emails in {zone}. Manage sequences under Batches.</p>
+      {data?.data && <p role="status" className={'mt-2 text-sm ' +
+        (['completed', 'running'].includes(data.data.worker) ? 'text-muted' : 'text-warning')}>
+        {health[data.data.worker]}
+        {data.data.lastCheck && ' Last check ' + formatInZone(new Date(data.data.lastCheck), zone) + '.'}
+      </p>}
     </header>
     {!data ? <p role="status" className="p-6 text-sm text-muted">Loading your schedule...</p> :
       data.error ? <p className="p-6 text-danger" role="alert">{data.error} <button onClick={() => void mutate()}>Retry</button></p> :
@@ -59,7 +78,8 @@ export function ScheduledPanel() {
           </div>
           <div className="basis-60 text-sm">
             <p className="font-medium text-ink">{formatInZone(new Date(item.runAfter), zone)}</p>
-            <p className={item.state === 'PENDING' ? 'text-accent' : 'text-muted'}>{item.deferred && item.state === 'PENDING' ? 'Waiting to retry' : labels[item.state]}</p>
+            <p className={item.state === 'PENDING' ? 'text-accent' : 'text-muted'}>{item.overdueMinutes >= 5 ? 'Overdue by ' + item.overdueMinutes + ' min' : item.deferred && item.state === 'PENDING' ? 'Waiting to retry' : labels[item.state]}</p>
+            {item.reason && <p className="mt-1 text-xs text-muted">{item.reason}</p>}
           </div>
           {item.state === 'PENDING' && <div className="flex gap-2">
             {!item.deferred && <Button size="sm" variant="secondary" onClick={() => { setTime(item.runAfter); setAction({ item, method: 'PATCH' }) }}>Reschedule</Button>}
@@ -68,7 +88,7 @@ export function ScheduledPanel() {
         </article>) :
         <div className="text-center px-6 py-14"><h3 className="font-semibold text-ink">No scheduled emails here</h3>
           <p className="text-sm text-muted mt-2">Open a deal, compose an email and choose Schedule for later.</p>
-          <a className="mt-4 inline-block text-accent font-medium text-sm" href="/leads">Browse deals &rarr;</a></div>}
+          <Link className="mt-4 inline-block text-accent font-medium text-sm" href="/leads">Browse deals &rarr;</Link></div>}
     {(page > 1 || data?.data?.more) && <div className="flex gap-3 justify-end p-4">
       <Button disabled={page === 1} variant="ghost" onClick={() => setPage(page - 1)}>Previous</Button>
       <Button disabled={!data?.data?.more} variant="ghost" onClick={() => setPage(page + 1)}>Next</Button>
@@ -76,7 +96,7 @@ export function ScheduledPanel() {
     <Modal isOpen={action?.method === 'PATCH'} onClose={() => setAction(null)} title="Reschedule email">
       <p className="mb-4 text-sm text-muted">{action?.item.subject}</p>
       <SchedulePicker value={time} timeZone={zone} onChange={setTime} />
-      <Button className="w-full mt-5" disabled={!(Date.parse(time) > Date.now())} loading={busy} onClick={() => void submit()}>Save new time</Button>
+      <Button className="w-full mt-5" disabled={!(Date.parse(time) > now)} loading={busy} onClick={() => void submit()}>Save new time</Button>
     </Modal>
     <ConfirmDialog isOpen={action?.method === 'DELETE'} title="Cancel scheduled email?" confirmLabel="Cancel email"
       message={'This will stop the pending message to ' + action?.item.to + '.'} loading={busy}

@@ -3,6 +3,8 @@ import { prisma } from '@/lib/db/client'
 import { withActor, readJson, str } from '@/lib/server/route'
 import { resolveBrandContext, scopedBrandIds } from '@/lib/server/brandAccess'
 import { errorResponse, successResponse } from '@/lib/api/response'
+import { isBackgroundJobsEnabled, isEmailDeliveryEnabled } from '@/lib/safety/controls'
+import { scheduledReason, workerStatus } from '@/lib/server/scheduleStatus'
 import { futureTime } from '@/lib/server/scheduledMail'
 
 export const dynamic = 'force-dynamic'
@@ -25,10 +27,17 @@ async function handle(request: NextRequest) {
           lead: { select: { email: true, ownerId: true } }, senderAccount: { select: { email: true, ownerId: true } },
         },
       })
-      return successResponse({ more: items.length > 20, items: items.slice(0, 20).map(item => ({
+      const tick = await prisma.jobLock.findUnique({
+        where: { name: 'sequence-worker' }, select: { lockedAt: true, expiresAt: true, lockedBy: true },
+      }).catch(() => null)
+      const now = Date.now()
+      const worker = isBackgroundJobsEnabled() && isEmailDeliveryEnabled() ? workerStatus(tick, now) : 'disabled'
+      return successResponse({ worker, lastCheck: tick?.lockedAt ?? null, more: items.length > 20, items: items.slice(0, 20).map(item => ({
         id: item.id, state: item.state, subject: item.subject, runAfter: item.runAfter,
         to: item.lead.ownerId === actor.userId ? item.lead.email : 'Recipient reassigned',
         from: item.senderAccount?.ownerId === actor.userId ? item.senderAccount.email : 'Mailbox unavailable',
+        reason: scheduledReason(item.state, item.lastError),
+        overdueMinutes: item.state === 'PENDING' ? Math.max(0, Math.floor((now - item.runAfter.getTime()) / 60000)) : 0,
         deferred: !!item.lastError || item.attempts > 0,
       })) })
     }

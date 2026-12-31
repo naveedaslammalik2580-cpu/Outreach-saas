@@ -253,7 +253,7 @@ function sourceFilesUnder(dir: string): string[] {
  */
 function requestTimeFiles(extraDirs: string[] = []): string[] {
   const files = ['app', 'components', ...extraDirs].flatMap(sourceFilesUnder)
-  const middleware = path.join(REPO_ROOT, 'middleware.ts')
+  const middleware = path.join(REPO_ROOT, 'proxy.ts')
   if (existsSync(middleware)) files.push(middleware)
   return files
 }
