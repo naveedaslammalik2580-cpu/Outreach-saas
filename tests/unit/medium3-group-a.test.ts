@@ -49,7 +49,7 @@ test('#35 sender change on approved batch requires re-approval, no silent resume
 })
 
 test('#37 reply stop cancels CLAIMED work and campaign enrolments; any repliedAt stops', () => {
-  const batches = read('lib/server/batches.ts')
+  const batches = read('lib/server/batchProgress.ts')
   assert.match(batches, /WorkItemState\.PENDING, WorkItemState\.CLAIMED/)
   assert.match(batches, /campaignLead\.updateMany/)
   assert.match(read('lib/server/worker.ts'), /if \(replied\?\.repliedAt\)/)

@@ -14,6 +14,7 @@
 import test, { afterEach, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 
+import { validateEnv } from '@/lib/config/validateEnv'
 import { sendPasswordResetEmail, sendVerificationEmail } from '@/lib/email/transactional'
 
 const env = process.env as Record<string, string | undefined>
@@ -45,7 +46,7 @@ beforeEach(() => {
   env.RESEND_API_KEY = 're_test_fake_key_not_real'
   env.RESEND_FROM_EMAIL = 'hello@tetramagnet.invalid'
   env.NEXT_PUBLIC_APP_URL = 'https://app.tetramagnet.invalid'
-  delete env.TRANSACTIONAL_EMAIL_ENABLED
+  env.TRANSACTIONAL_EMAIL_ENABLED = 'true'
 })
 
 afterEach(() => {
@@ -81,6 +82,45 @@ test('verification mail sends on the same terms', async () => {
     to: 'person@example.invalid', verifyUrl: 'https://app.tetramagnet.invalid/verify-email?token=x', name: 'Person',
   }), true)
   assert.equal(calls.length, 1)
+})
+
+test('missing or malformed account mail settings never contact the provider', async () => {
+  const calls = stubFetch()
+  captureLogs()
+  for (const value of [undefined, '', 'TRUE', 'true ', '1', 'flase']) {
+    if (value === undefined) delete env.TRANSACTIONAL_EMAIL_ENABLED
+    else env.TRANSACTIONAL_EMAIL_ENABLED = value
+    assert.equal(await sendPasswordResetEmail({
+      to: 'person@example.invalid', resetUrl: 'https://x.invalid/r', name: 'P',
+    }), false)
+  }
+  assert.equal(calls.length, 0)
+})
+
+test('production rejects ambiguous account mail settings and sandbox senders', () => {
+  const original = process.env
+  try {
+    process.env = {
+      NODE_ENV: 'production', DATABASE_URL: 'postgresql://outreach_app@localhost/offline',
+      JWT_ACCESS_SECRET: 'a'.repeat(32), JWT_REFRESH_SECRET: 'b'.repeat(32),
+      TRACKING_SECRET: 'c'.repeat(32), TRUSTED_PROXY: 'none',
+      NEXT_PUBLIC_APP_URL: 'https://app.example.invalid', INBOUND_REPLY_ADDRESS: 'reply@example.invalid',
+      RESEND_API_KEY: 'fixture', RESEND_FROM_EMAIL: 'team@example.invalid', RESEND_WEBHOOK_SECRET: 'fixture',
+    }
+    assert.throws(validateEnv, /TRANSACTIONAL_EMAIL_ENABLED/)
+    for (const value of ['', 'FALSE', 'true ']) {
+      process.env.TRANSACTIONAL_EMAIL_ENABLED = value
+      assert.throws(validateEnv, /TRANSACTIONAL_EMAIL_ENABLED/)
+    }
+    process.env.TRANSACTIONAL_EMAIL_ENABLED = 'false'
+    assert.doesNotThrow(validateEnv)
+    process.env.TRANSACTIONAL_EMAIL_ENABLED = 'true'
+    assert.doesNotThrow(validateEnv)
+    process.env.RESEND_FROM_EMAIL = 'Team <onboarding@resend.dev>'
+    assert.throws(validateEnv, /sandbox address/)
+  } finally {
+    process.env = original
+  }
 })
 
 test('account email can still be switched off deliberately', async () => {

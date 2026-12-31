@@ -6,22 +6,8 @@ export {
   WarmupStatus,
 } from '@prisma/client'
 
-import type { Role, Stage, WarmupStatus } from '@prisma/client'
+import type { Stage, WarmupStatus } from '@prisma/client'
 import type { TemplateSignatureConfig } from '@/lib/templates/signature'
-
-export type CreateUserInput = {
-  email: string
-  passwordHash: string
-  name: string
-  role: Role
-  workspaceId: string
-}
-
-export type UpdateUserInput = {
-  name?: string
-  email?: string
-  role?: Role
-}
 
 export type CreateLeadInput = {
   /** Required. A lead belongs to exactly one brand and there is no default:
@@ -128,22 +114,17 @@ export type UserMetrics = {
   followUpsOverdue: number
 }
 
-export type AdminMetrics = {
-  totalLeads: number
+export type AdminOverview = UserMetrics & {
   totalUsers: number
-  totalEmailsSent: number
-  openRate: number
-  replyRate: number
-  clickRate: number
   bounceRate: number
-  followUpsDue: number
-  followUpsOverdue: number
-  leadsPerStage: Record<Stage, number>
   topPerformer: {
     userId: string
     name: string
     emailCount: number
   } | null
+}
+
+export type AdminMetrics = AdminOverview & {
   senderAccountStats: Array<{
     accountId: string
     email: string

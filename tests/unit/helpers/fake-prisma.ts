@@ -38,8 +38,7 @@ function matches(row: Row, where: Row | undefined, model?: string): boolean {
     if (typeof condition === 'object' && !(condition instanceof Date)) {
       const c = condition as Row
 
-      // Relation filters cannot be evaluated here: this matcher only sees one
-      // row of one model, with no access to the rest of the fake database.
+      // Resolve the supported to-one filters through the fixture registry.
       //
       // Refusing loudly matters more than it looks. Every unrecognised key below
       // is simply skipped, so a `where` the fake does not understand silently
@@ -47,6 +46,11 @@ function matches(row: Row, where: Row | undefined, model?: string): boolean {
       // member sees one brand" would pass while the query actually returned
       // every brand in the workspace. That is the exact failure mode this guard
       // exists to prevent, and it was found by hitting it.
+      if (model === 'batchRecipientStep' && key === 'recipient' && !('is' in c || 'isNot' in c)) {
+        const recipient = registry['batchRecipient']?.rows.find(r => r['id'] === row['recipientId'])
+        if (!recipient || !matches(recipient, c, 'batchRecipient')) return false
+        continue
+      }
       if (model === 'followUp' && key === 'lead' && !('is' in c || 'isNot' in c)) {
         const lead = registry['lead']?.rows.find((r) => r['id'] === row['leadId'])
         if (!lead || !matches(lead, c, 'lead')) return false

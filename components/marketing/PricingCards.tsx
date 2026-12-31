@@ -1,11 +1,6 @@
 import Link from 'next/link'
 
-/**
- * Tetramagnet pricing — one plan, free while in early access (user
- * decision 2026-12-20). No "most popular" highlight, no discounts,
- * no invented limits. When paid plans exist, add them here and both
- * the homepage section and /pricing update together.
- */
+/** Free early access details for the standalone pricing page. */
 const INCLUDED = [
   'Send from your own Gmail',
   'Approve every batch before it sends',

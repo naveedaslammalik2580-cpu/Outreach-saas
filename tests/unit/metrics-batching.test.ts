@@ -3,16 +3,8 @@
  *
  * Exercise the reported figures independently of how the queries are grouped.
  *
- * Scope, and why it is split. `getUserMetrics` is covered here: the fake database
- * can model every query it makes. `getAdminMetrics` is covered in
- * `tests/db/metrics.test.ts` instead, because it relies on
- * `_count: { select: { relation } }` and relation-aware counting is not something
- * this fake can evaluate — and a fake that returned 0 for a relation it did not
- * understand would fabricate a passing test rather than fail, which is precisely
- * the hazard the last test in this file guards against.
- *
- * Neither function had any unit coverage before this change, because both use
- * `groupBy` and the fake did not implement it. It does now.
+ * The admin tests supply explicit per-user counts. Only the real database
+ * suite in tests/db/metrics.test.ts verifies Prisma's relation counts.
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -103,6 +95,37 @@ function wire() {
 
   return { h, metrics: h.load<MetricsModule>('lib/db/metrics.js') }
 }
+
+test('overview skips redundant counts and mailbox reads while the full API keeps mailbox stats', async () => {
+  const { h, metrics } = wire()
+  h.prisma.lead.count = async () => assert.fail('stage groups already count leads')
+  h.prisma.user.count = async () => assert.fail('the user query already covers the workspace')
+  h.prisma.user.findMany = async (args) => {
+    assert.deepEqual(args?.['where'], { workspaceId: WS })
+    return [
+      { id: MEMBER, name: 'Member', _count: { emailLogs: 4 } },
+      { id: 'admin', name: 'Administrator', _count: { emailLogs: 0 } },
+    ]
+  }
+  let mailboxReads = 0
+  h.prisma.senderAccount.findMany = async (args) => {
+    mailboxReads++
+    assert.deepEqual(args?.['where'], { workspaceId: WS, brandId: { in: [BRAND_A] } })
+    return [{ id: 'a', email: 'a@example.invalid', warmupStatus: 'COLD', dailySent: 2, dailyLimit: 10 }]
+  }
+  const summary = await metrics.getAdminOverview(WS, [BRAND_A])
+  assert.equal(summary.totalUsers, 2)
+  assert.equal(summary.totalLeads, 3)
+  assert.equal(summary.topPerformer?.userId, MEMBER)
+  assert.equal(mailboxReads, 0)
+  assert.ok(!('senderAccountStats' in summary))
+  const { senderAccountStats, ...full } = await metrics.getAdminMetrics(WS, [BRAND_A])
+  assert.deepEqual(full, summary)
+  assert.equal(senderAccountStats[0]?.accountId, 'a')
+  assert.equal(mailboxReads, 1)
+  const member = await metrics.getUserMetrics(MEMBER, WS, [BRAND_A])
+  assert.equal(member.totalLeads, 2)
+})
 
 test('dashboard tasks follow current lead ownership after reassignment', async () => {
   const { h, metrics } = wire()

@@ -13,6 +13,7 @@
  * claim, both directly and when the reclaim lands mid-processing.
  */
 import test from 'node:test'
+import { JOB_SCHEDULE } from '@/lib/jobs/schedule'
 import assert from 'node:assert/strict'
 
 import { createHarness, seedBasics, type Harness } from './helpers/service-harness'
@@ -55,18 +56,11 @@ async function setup(backgroundJobs: 'true' | 'false') {
 
 // ── external scheduling ────────────────────────────────────────────────────
 
-test('in-process scheduler registers nothing; jobs are triggered externally', async () => {
-  const h = createHarness()
-  await seedBasics(h.prisma)
-  const scheduler = h.load<typeof import('@/lib/jobs/scheduler')>('lib/jobs/scheduler.js')
-  // No-op by design: Vercel has no long-lived process for node-cron, so
-  // Supabase pg_cron triggers POST /api/cron/run per job instead. Calling
-  // it must not throw or register timers, whatever the flag says.
-  process.env['BACKGROUND_JOBS_ENABLED'] = 'false'
-  scheduler.startScheduler()
-  process.env['BACKGROUND_JOBS_ENABLED'] = 'true'
-  scheduler.startScheduler()
-  process.env['BACKGROUND_JOBS_ENABLED'] = 'false'
+test('external schedule includes the sequence worker exactly once and has no duplicate jobs', () => {
+  const names = JOB_SCHEDULE.map(job => job.name)
+  assert.ok(names.includes('sequence-worker'))
+  assert.equal(new Set(names).size, names.length)
+  for (const job of JOB_SCHEDULE) assert.equal(job.schedule.trim().split(/\s+/).length, 5)
 })
 
 // ── scheduled pass ─────────────────────────────────────────────────────────

@@ -9,47 +9,6 @@ export interface LeadReplyRow {
   createdAt: Date
 }
 
-interface CreateLeadReplyInput {
-  workspaceId: string
-  /** The brand the original message was sent as. */
-  brandId: string
-  leadId: string
-  fromEmail: string
-  subject: string | null
-  bodyText: string
-  receivedAt: Date
-  providerMessageId: string
-}
-
-/**
- * Upsert a LeadReply row idempotently.
- * If the same providerMessageId arrives twice (webhook retry), the existing
- * row is returned unchanged — no duplicate is created.
- */
-export async function createLeadReplyIdempotent(
-  input: CreateLeadReplyInput,
-): Promise<void> {
-  try {
-    await prisma.leadReply.upsert({
-      where: { providerMessageId: input.providerMessageId },
-      create: {
-        workspaceId: input.workspaceId,
-        brandId: input.brandId,
-        leadId: input.leadId,
-        fromEmail: input.fromEmail,
-        subject: input.subject,
-        bodyText: input.bodyText,
-        receivedAt: input.receivedAt,
-        providerMessageId: input.providerMessageId,
-      },
-      update: {}, // already stored — no-op
-    })
-  } catch (err) {
-    console.error('[leadReplies:createLeadReplyIdempotent]', err)
-    // Non-fatal: flag (markLeadReplied) already fired; body storage is best-effort
-  }
-}
-
 /**
  * Fetch all stored reply bodies for a given lead, newest first.
  * Call only after workspace and lead ownership authorization.

@@ -7,6 +7,7 @@
  * The sender is never rotated automatically — the user must pick another
  * sender on the batch's brand, or wait for the daily reset.
  */
+import { ReplyTrackingNotice } from '@/components/replies/ReplyTrackingNotice'
 import { windowLabel } from '@/lib/time/sendWindow'
 import { useCallback, useState } from 'react'
 import { useAuth } from '@/lib/context/auth-context'
@@ -121,6 +122,7 @@ export function BatchControls({
         )}
       </div>
 
+      {!terminal && isOwner && <ReplyTrackingNotice senderId={batch.senderAccountId} />}
       {!terminal && !isOwner && <p className="text-sm text-muted">Only {batch.ownerName} can approve or send from their Gmail mailbox.</p>}
       {!terminal && isOwner && batch.needsReapproval && (
         <div className="space-y-2">

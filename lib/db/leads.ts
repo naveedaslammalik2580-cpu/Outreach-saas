@@ -3,7 +3,6 @@ import { DatabaseUnavailableError, isDatabaseUnavailable } from './availability'
 import { settleBatchCompletion } from '@/lib/server/batches'
 import { prisma } from './client'
 import { normalizeLeadEmail } from '@/lib/server/leadEmail'
-import { createActivity } from './activity'
 import type { CreateLeadInput, UpdateLeadInput } from './types'
 import type { Prisma, Stage } from '@prisma/client'
 import { stripC0Controls } from '@/lib/security/sanitiser'
@@ -19,40 +18,6 @@ export async function getLeadById(id: string) {
     })
   } catch (error) {
     console.error('[leads:getLeadById]', error)
-    return null
-  }
-}
-
-// H-07: all list functions cap at `take` rows (default 500) to prevent loading
-// the entire leads table when a workspace has tens of thousands of records.
-// Callers that need full iteration should switch to getLeadsPage() instead.
-
-export async function getLeadsByOwner(ownerId: string, take = 500, skip = 0) {
-  try {
-    return await prisma.lead.findMany({
-      where: { ownerId },
-      include: { _count: { select: { emailLogs: true } } },
-      orderBy: { createdAt: 'desc' },
-      take,
-      skip,
-    })
-  } catch (error) {
-    console.error('[leads:getLeadsByOwner]', error)
-    return null
-  }
-}
-
-export async function getLeadsByWorkspace(workspaceId: string, take = 500, skip = 0) {
-  try {
-    return await prisma.lead.findMany({
-      where: { workspaceId },
-      include: { owner: { select: { name: true } } },
-      orderBy: { createdAt: 'desc' },
-      take,
-      skip,
-    })
-  } catch (error) {
-    console.error('[leads:getLeadsByWorkspace]', error)
     return null
   }
 }
@@ -138,69 +103,11 @@ function isUniqueViolation(error: unknown): boolean {
   )
 }
 
-export async function updateLeadStage(id: string, stage: Stage) {
-  try {
-    const lead = await prisma.lead.update({
-      where: { id },
-      data: { stage },
-    })
-
-    await createActivity({
-      action: 'lead_stage_updated',
-      description: `Lead moved to ${stage}`,
-      userId: lead.ownerId,
-      workspaceId: lead.workspaceId,
-      leadId: id,
-    })
-
-    return lead
-  } catch (error) {
-    console.error('[leads:updateLeadStage]', error)
-    return null
-  }
-}
-
 export async function deleteLead(id: string) {
   try {
     return await prisma.lead.delete({ where: { id } })
   } catch (error) {
     console.error('[leads:deleteLead]', error)
-    return null
-  }
-}
-
-export async function searchLeads(workspaceId: string, query: string, take = 100, skip = 0) {
-  try {
-    return await prisma.lead.findMany({
-      where: {
-        workspaceId,
-        OR: [
-          { firstName: { contains: query, mode: 'insensitive' } },
-          { lastName: { contains: query, mode: 'insensitive' } },
-          { email: { contains: query, mode: 'insensitive' } },
-          { company: { contains: query, mode: 'insensitive' } },
-        ],
-      },
-      orderBy: { createdAt: 'desc' },
-      take,
-      skip,
-    })
-  } catch (error) {
-    console.error('[leads:searchLeads]', error)
-    return null
-  }
-}
-
-export async function getLeadsByStage(workspaceId: string, stage: Stage, take = 500, skip = 0) {
-  try {
-    return await prisma.lead.findMany({
-      where: { workspaceId, stage },
-      orderBy: { createdAt: 'desc' },
-      take,
-      skip,
-    })
-  } catch (error) {
-    console.error('[leads:getLeadsByStage]', error)
     return null
   }
 }
@@ -445,18 +352,6 @@ export async function markLeadReplied(id: string) {
     })
   } catch (error) {
     console.error('[leads:markLeadReplied]', error)
-    return null
-  }
-}
-
-export async function markLeadHandled(id: string) {
-  try {
-    return await prisma.lead.update({
-      where: { id },
-      data: { replyHandled: true },
-    })
-  } catch (error) {
-    console.error('[leads:markLeadHandled]', error)
     return null
   }
 }

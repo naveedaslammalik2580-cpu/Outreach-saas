@@ -136,6 +136,7 @@ export async function createPreview(input: {
       otherUserEmails: others,
     })
 
+    await purgeExpiredPreviews(tx, input)
     const expiresAt = new Date(Date.now() + PREVIEW_TTL_MS)
     const fileHash = crypto.createHash('sha256').update(input.bytes).digest('hex')
 
@@ -246,9 +247,22 @@ export async function confirmPreview(input: {
   })
 }
 
-/** Removes expired, unconfirmed previews. Safe to call from a maintenance job. */
-export function purgeExpiredPreviews(): Promise<{ count: number }> {
-  return prisma.leadImportPreview.deleteMany({
-    where: { confirmedAt: null, expiresAt: { lt: new Date() } },
+// Amortize cleanup over imports without starting a job. Leave a day after
+// expiry for concurrent confirmation attempts and the expired-link response.
+async function purgeExpiredPreviews(
+  tx: Prisma.TransactionClient,
+  { workspaceId, brandId, createdById }: { workspaceId: string; brandId: string; createdById: string },
+) {
+  const stale = {
+    workspaceId, brandId, createdById, confirmedAt: null,
+    expiresAt: { lt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+  }
+  const rows = await tx.leadImportPreview.findMany({
+    where: stale, select: { id: true }, orderBy: { expiresAt: 'asc' }, take: 20,
+  })
+  if (!rows.length) return
+  // Recheck eligibility on the write so confirmed imports remain idempotent.
+  await tx.leadImportPreview.deleteMany({
+    where: { ...stale, id: { in: rows.map(row => row.id) } },
   })
 }

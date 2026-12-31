@@ -721,31 +721,26 @@ test('the daily reset follows the workspace calendar day', async () => {
   assert.ok(continued.payload.data.sent > 0, 'batch continues automatically after reset')
 })
 
-test('a day rollover does not silently override a manual pause', async () => {
+test('a day rollover does not silently override a manual pause', async (t) => {
   const h = createHarness()
-  const clock = h.load<typeof import('@/lib/workflow/clock')>('lib/workflow/clock.js')
-  const restore = clock.setClockForTesting(new Date('2026-03-10T23:30:00Z'))
-  try {
-    await seedWorkflowFixture(h)
-    setActor('owner1')
-    const sender = await freshSender(h, 'owner1')
-    const id = await makeBatch(h, 'owner1', sender, 5, '2026-03-10T00:00:00.000Z')
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-03-10T23:30:00Z') })
+  await seedWorkflowFixture(h)
+  setActor('owner1')
+  const sender = await freshSender(h, 'owner1')
+  const id = await makeBatch(h, 'owner1', sender, 5, '2026-03-10T00:00:00.000Z')
 
-    const approveRoute = h.load<typeof import('@/app/api/batches/[id]/approve/route')>('app/api/batches/[id]/approve/route.js')
-    const pauseRoute = h.load<typeof import('@/app/api/batches/[id]/pause/route')>('app/api/batches/[id]/pause/route.js')
-    const batchItem = h.load<typeof import('@/app/api/batches/[id]/route')>('app/api/batches/[id]/route.js')
-    const sendDue = h.load<typeof import('@/app/api/batches/[id]/send-due/route')>('app/api/batches/[id]/send-due/route.js')
+  const approveRoute = h.load<typeof import('@/app/api/batches/[id]/approve/route')>('app/api/batches/[id]/approve/route.js')
+  const pauseRoute = h.load<typeof import('@/app/api/batches/[id]/pause/route')>('app/api/batches/[id]/pause/route.js')
+  const batchItem = h.load<typeof import('@/app/api/batches/[id]/route')>('app/api/batches/[id]/route.js')
+  const sendDue = h.load<typeof import('@/app/api/batches/[id]/send-due/route')>('app/api/batches/[id]/send-due/route.js')
 
-    await callJson(approveRoute.POST, 'POST', `/api/batches/${id}/approve`, undefined, { params: { id } })
-    await callJson(pauseRoute.POST, 'POST', `/api/batches/${id}/pause`, undefined, { params: { id } })
+  await callJson(approveRoute.POST, 'POST', `/api/batches/${id}/approve`, undefined, { params: { id } })
+  await callJson(pauseRoute.POST, 'POST', `/api/batches/${id}/pause`, undefined, { params: { id } })
 
-    clock.setClockForTesting(new Date('2026-03-11T00:30:00Z'))
-    const batch = (await callJson(batchItem.GET, 'GET', `/api/batches/${id}`, undefined, { params: { id } })).payload.data
-    assert.equal(batch.state, 'PAUSED_BY_USER', 'still paused by its owner')
-    assert.equal((await callJson(sendDue.POST, 'POST', `/api/batches/${id}/send-due`, undefined, { params: { id } })).status, 409)
-  } finally {
-    restore()
-  }
+  t.mock.timers.setTime(Date.parse('2026-03-11T00:30:00Z'))
+  const batch = (await callJson(batchItem.GET, 'GET', `/api/batches/${id}`, undefined, { params: { id } })).payload.data
+  assert.equal(batch.state, 'PAUSED_BY_USER', 'still paused by its owner')
+  assert.equal((await callJson(sendDue.POST, 'POST', `/api/batches/${id}/send-due`, undefined, { params: { id } })).status, 409)
 })
 
 // ── stop conditions ─────────────────────────────────────────────────────────

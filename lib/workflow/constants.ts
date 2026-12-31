@@ -74,8 +74,6 @@ export const WARMUP_DAILY_CAPS = {
   WARM: Number.POSITIVE_INFINITY,
 } as const
 
-export type WarmupStatusName = keyof typeof WARMUP_DAILY_CAPS
-
 /** Ramp cap for a warmup status. Unknown/missing status fails safe to COLD. */
 export function warmupDailyCap(status: string | null | undefined): number {
   return status === 'WARMING' || status === 'WARM'

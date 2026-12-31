@@ -174,6 +174,33 @@ test('another user cannot confirm somebody else’s preview', async () => {
   assert.equal(stolen.status, 404, 'reported missing rather than forbidden')
 })
 
+test('a new preview prunes only old unconfirmed previews for this uploader, brand and workspace', async () => {
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  actorId = 'owner1'
+  installAuth()
+  const base = {
+    workspaceId: 'ws1', brandId: 'brand1', createdById: actorId, confirmedAt: null,
+    expiresAt: new Date(Date.now() - 2 * 86_400_000),
+  }
+  const keep = [
+    { id: 'confirmed', confirmedAt: new Date() },
+    { id: 'fresh', expiresAt: new Date(Date.now() + 60_000) },
+    { id: 'recent', expiresAt: new Date(Date.now() - 60_000) },
+    { id: 'other-owner', createdById: 'owner2' },
+    { id: 'other-brand', brandId: 'brand2' },
+    { id: 'other-workspace', workspaceId: 'ws2' },
+  ]
+  const rows = h.prisma.leadImportPreview.rows
+  for (const item of keep) rows.push({ ...base, ...item })
+  for (let i = 0; i < 21; i++) rows.push({ ...base, id: 'old-' + i })
+  const result = await preview(h, [['fresh@example.invalid', 'Fresh']])
+  const ids = h.prisma.leadImportPreview.rows.map(r => r['id'])
+  assert.ok(ids.includes(result.payload.data.previewId))
+  for (const item of keep) assert.ok(ids.includes(item.id), item.id)
+  assert.equal(ids.filter(id => String(id).startsWith('old-')).length, 1)
+})
+
 test('an expired preview is refused', async () => {
   const h = createHarness()
   await seedBasics(h.prisma)

@@ -242,58 +242,6 @@ export function listBrandMembers(brandId: string, workspaceId: string) {
 }
 
 /**
- * Replaces a member's brand assignments, atomically.
- *
- * The whole set is written in one transaction: a partial assignment would
- * leave a member able to see some brands an admin thought they had removed, or
- * unable to see brands an admin thought they had granted.
- *
- * Every id is re-validated against the workspace *inside* the transaction, so
- * a brand deleted or moved between the request and the write cannot slip
- * through. Ids that do not resolve are reported, not silently dropped.
- */
-export async function setMemberBrands(input: {
-  workspaceId: string
-  userId: string
-  brandIds: string[]
-}): Promise<{ ok: true; assigned: string[] } | { ok: false; invalid: string[] }> {
-  const requested = input.brandIds
-  if (new Set(requested).size !== requested.length) return { ok: false, invalid: requested }
-
-  return prisma.$transaction(async (tx) => {
-    const member = await tx.user.findFirst({
-      where: { id: input.userId, workspaceId: input.workspaceId },
-      select: { id: true },
-    })
-    if (!member) return { ok: false as const, invalid: requested }
-
-    const valid = await tx.brand.findMany({
-      where: { id: { in: requested }, workspaceId: input.workspaceId, status: BrandStatus.ACTIVE },
-      select: { id: true },
-    })
-    const validIds = new Set(valid.map((b) => b.id))
-    const invalid = requested.filter((id) => !validIds.has(id))
-    // A cross-workspace or unknown brand id fails the whole assignment. Partial
-    // success here would mean an admin believes they granted access they did not.
-    if (invalid.length > 0) return { ok: false as const, invalid }
-
-    await tx.brandMembership.deleteMany({
-      where: { userId: input.userId, workspaceId: input.workspaceId },
-    })
-    if (requested.length > 0) {
-      await tx.brandMembership.createMany({
-        data: requested.map((brandId) => ({
-          workspaceId: input.workspaceId,
-          brandId,
-          userId: input.userId,
-        })),
-      })
-    }
-    return { ok: true as const, assigned: requested }
-  })
-}
-
-/**
  * Grants one brand to one member, idempotently.
  *
  * `skipDuplicates` makes a repeated assignment a no-op rather than a unique

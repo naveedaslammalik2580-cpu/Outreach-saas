@@ -16,15 +16,6 @@ export async function createEmailRetry(data: CreateEmailRetryInput): Promise<Ema
   }
 }
 
-export async function getRetryById(id: string): Promise<EmailRetry | null> {
-  try {
-    return await prisma.emailRetry.findUnique({ where: { id } })
-  } catch (error) {
-    console.error('[retries:getRetryById]', error)
-    return null
-  }
-}
-
 /**
  * Every due retry, across every workspace.
  *
@@ -47,19 +38,6 @@ export async function getPendingRetriesForWorker(limit = 50): Promise<EmailRetry
     })
   } catch (error) {
     console.error('[retries:getPendingRetriesForWorker]', error)
-    return []
-  }
-}
-
-/** The retry history of one message, for the same worker. Unscoped; see above. */
-export async function getRetriesByEmailLogForWorker(emailLogId: string): Promise<EmailRetry[]> {
-  try {
-    return await prisma.emailRetry.findMany({
-      where: { emailLogId },
-      orderBy: { attemptNumber: 'asc' },
-    })
-  } catch (error) {
-    console.error('[retries:getRetriesByEmailLogForWorker]', error)
     return []
   }
 }
@@ -203,24 +181,5 @@ export async function markRetryFailed(id: string, errorMessage: string): Promise
   } catch (error) {
     console.error('[retries:markRetryFailed]', error)
     return null
-  }
-}
-
-export async function getRetryCount(emailLogId: string): Promise<number> {
-  try {
-    return await prisma.emailRetry.count({ where: { emailLogId } })
-  } catch (error) {
-    console.error('[retries:getRetryCount]', error)
-    return 0
-  }
-}
-
-export async function deleteRetriesForEmail(emailLogId: string): Promise<number> {
-  try {
-    const result = await prisma.emailRetry.deleteMany({ where: { emailLogId } })
-    return result.count
-  } catch (error) {
-    console.error('[retries:deleteRetriesForEmail]', error)
-    return 0
   }
 }

@@ -14,8 +14,6 @@ export type JobContext = {
   userId?: string
 }
 
-export type JobFunction = (ctx: JobContext) => Promise<JobResult>
-
 /** Last completed sequence-worker pass, for the jobs status endpoint. */
 export type SequenceWorkerLastRun = {
   startedAt: string

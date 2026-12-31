@@ -1,6 +1,6 @@
 import { prisma } from './client'
 import { Stage } from '@prisma/client'
-import type { UserMetrics, AdminMetrics } from './types'
+import type { UserMetrics, AdminMetrics, AdminOverview } from './types'
 
 /**
  * The two instants the follow-up counts compare against.
@@ -13,24 +13,6 @@ import type { UserMetrics, AdminMetrics } from './types'
  * midnight. Returning two separate values removes the ordering dependency, and
  * `now` is never mutated.
  */
-/**
- * How many reads this module keeps in flight at once.
- *
- * `DATABASE_URL` carries `connection_limit=5`. The admin figures used to be
- * issued as thirteen reads in a single `Promise.all`, so eight of them queued
- * for a connection immediately. Next to the database that is survivable; across
- * a region boundary it is much less so, because every read costs a couple of
- * hundred milliseconds and a cold serverless function is opening its pool for
- * the first time at the same moment. The queue can then drain slowly enough to
- * reach Prisma's pool timeout, which surfaces as `P2024` — and, before this
- * pass, as an opaque "Failed to fetch metrics" with nothing in the logs.
- *
- * The reads below are therefore grouped into waves of four rather than fired all
- * at once. They stay parallel, so the round-trip saving that made batching worth
- * doing is kept; what changes is that the batch can no longer outrun the pool it
- * shares with every other request on the instance.
- */
-
 export function followUpWindows(now: Date = new Date(), timeZone?: string): { due: Date; overdue: Date } {
   if (timeZone) return { due: new Date(now.getTime()), overdue: startOfDayInTimeZone(now, timeZone) }
   const overdue = new Date(now.getTime())
@@ -143,40 +125,39 @@ async function workspaceTimeZone(workspaceId: string): Promise<string> {
   return row?.timezone || 'UTC'
 }
 
-/**
- * Dashboard figures for one member.
- *
- * Every read below is independent of the others, so they are issued together
- * rather than one after another. Against a remote database the round trip is the
- * dominant cost, so seven sequential reads cost seven round trips while one
- * batch costs roughly one — nothing about *what* is read has changed.
- */
-export async function getUserMetrics(userId: string, workspaceId: string, brandIds: string[]): Promise<UserMetrics> {
-  // Both follow-up windows come from one instant, captured before any query runs
-  // so the two counts cannot disagree about "now"; "today" is the workspace's.
-  const { due: now, overdue: startOfToday } = followUpWindows(new Date(), await workspaceTimeZone(workspaceId))
+// Every lead has a stage. Derive both figures from the same scoped snapshot.
+function leadTotals(stageGroups: Array<{ stage: Stage; _count: { _all: number } }>) {
+  const leadsPerStage: Record<Stage, number> = {
+    [Stage.NEW]: 0,
+    [Stage.CONTACTED]: 0,
+    [Stage.REPLIED]: 0,
+    [Stage.MEETING]: 0,
+    [Stage.CLOSED]: 0,
+  }
+  for (const group of stageGroups) {
+    leadsPerStage[group.stage] = group._count._all
+  }
+  return { leadsPerStage, totalLeads: Object.values(leadsPerStage).reduce((sum, count) => sum + count, 0) }
+}
 
+export async function getUserMetrics(userId: string, workspaceId: string, brandIds: string[]): Promise<UserMetrics> {
   const sentByUser = {
     workspaceId,
     brandId: { in: brandIds },
     sentById: userId,
   } as const
 
-  const [
-    totalLeads,
-    { sent: totalEmailsSent, delivered, opened, clicked },
-    repliedLeadCount,
-    stageGroups,
-    followUpsDue,
-    followUpsOverdue,
-  ] = await Promise.all([
-    prisma.lead.count({ where: { ownerId: userId, workspaceId, brandId: { in: brandIds } } }),
+  const [zone, { sent: totalEmailsSent, delivered, opened, clicked }, repliedLeadCount] = await Promise.all([
+    workspaceTimeZone(workspaceId),
     emailCounts(sentByUser),
     // Cohort numerator: replied leads who were actually delivered mail
     // from this user in scope (manual records included only then).
     cohortRepliedLeadCount(sentByUser, {
       workspaceId, brandId: { in: brandIds }, lead: { ownerId: userId },
     }),
+  ])
+  const { due: now, overdue: startOfToday } = followUpWindows(new Date(), zone)
+  const [stageGroups, followUpsDue, followUpsOverdue] = await Promise.all([
     prisma.lead.groupBy({
       by: ['stage'],
       where: { ownerId: userId, workspaceId, brandId: { in: brandIds } },
@@ -199,53 +180,33 @@ export async function getUserMetrics(userId: string, workspaceId: string, brandI
   const replyRate = percent(repliedLeadCount, delivered)
   const clickRate = percent(clicked, delivered)
 
-  const leadsPerStage: Record<Stage, number> = {
-    [Stage.NEW]: 0,
-    [Stage.CONTACTED]: 0,
-    [Stage.REPLIED]: 0,
-    [Stage.MEETING]: 0,
-    [Stage.CLOSED]: 0,
-  }
-  for (const group of stageGroups) {
-    leadsPerStage[group.stage] = group._count._all
-  }
-
   return {
-    totalLeads,
+    ...leadTotals(stageGroups),
     totalEmailsSent,
     openRate,
     replyRate,
     clickRate,
-    leadsPerStage,
     followUpsDue,
     followUpsOverdue,
   }
 }
 
-/**
- * Dashboard figures for an admin.
- *
- * **Everything independent is read together.** These reads do not depend
- * on one another, so they are issued in two waves (see the concurrency note
- * above). Against a remote database the round trip dominates.
- */
-export async function getAdminMetrics(workspaceId: string, brandIds: string[]): Promise<AdminMetrics> {
+/** Admin dashboard totals without the full API’s per-mailbox details. */
+export async function getAdminOverview(workspaceId: string, brandIds: string[]): Promise<AdminOverview> {
   const scope = { workspaceId, brandId: { in: brandIds } } as const
 
   // The workspace timezone read runs alongside the first wave instead of
   // before it: only the follow-up windows need it, so it should not add a
   // sequential round trip in front of every other figure.
-  const [timeZone, totalLeads, totalUsers, email, repliedLeadCount] = await Promise.all([
+  const [timeZone, email, repliedLeadCount] = await Promise.all([
     workspaceTimeZone(workspaceId),
-    prisma.lead.count({ where: scope }),
-    prisma.user.count({ where: { workspaceId } }),
     emailCounts(scope),
     cohortRepliedLeadCount(scope, { workspaceId, brandId: { in: brandIds } }),
   ])
   const { sent: totalEmailsSent, delivered, opened, clicked, bounced } = email
   const { due: now, overdue: startOfToday } = followUpWindows(new Date(), timeZone)
 
-  const [followUpsDue, followUpsOverdue, stageGroups, users, senderAccounts] = await Promise.all([
+  const [followUpsDue, followUpsOverdue, stageGroups, users] = await Promise.all([
     prisma.followUp.count({
       where: { lead: { workspaceId }, brandId: { in: brandIds }, done: false, scheduledAt: { lte: now } },
     }),
@@ -278,6 +239,42 @@ export async function getAdminMetrics(workspaceId: string, brandIds: string[]): 
         },
       },
     }),
+  ])
+
+  // Same definitions as the member figures. Bounce rate is over everything sent,
+  // since a bounced email is by definition not in the delivered set.
+  const openRate = percent(opened, delivered)
+  const replyRate = percent(repliedLeadCount, delivered)
+  const clickRate = percent(clicked, delivered)
+  const bounceRate = percent(bounced, totalEmailsSent)
+
+  let topPerformer: { userId: string; name: string; emailCount: number } | null = null
+  for (const u of users) {
+    if (!topPerformer || u._count.emailLogs > topPerformer.emailCount) {
+      topPerformer = { userId: u.id, name: u.name, emailCount: u._count.emailLogs }
+    }
+  }
+  if (topPerformer && topPerformer.emailCount === 0) topPerformer = null
+
+  return {
+    totalUsers: users.length,
+    ...leadTotals(stageGroups),
+    totalEmailsSent,
+    openRate,
+    replyRate,
+    clickRate,
+    bounceRate,
+    followUpsDue,
+    followUpsOverdue,
+    topPerformer,
+  }
+}
+
+// Keep the full API response for clients that consume per-mailbox statistics.
+export async function getAdminMetrics(workspaceId: string, brandIds: string[]): Promise<AdminMetrics> {
+  const scope = { workspaceId, brandId: { in: brandIds } }
+  const [overview, senderAccounts] = await Promise.all([
+    getAdminOverview(workspaceId, brandIds),
     prisma.senderAccount.findMany({
       where: scope,
       select: {
@@ -289,33 +286,6 @@ export async function getAdminMetrics(workspaceId: string, brandIds: string[]): 
       },
     }),
   ])
-
-  // Same definitions as the member figures. Bounce rate is over everything sent,
-  // since a bounced email is by definition not in the delivered set.
-  const openRate = percent(opened, delivered)
-  const replyRate = percent(repliedLeadCount, delivered)
-  const clickRate = percent(clicked, delivered)
-  const bounceRate = percent(bounced, totalEmailsSent)
-
-  const leadsPerStage: Record<Stage, number> = {
-    [Stage.NEW]: 0,
-    [Stage.CONTACTED]: 0,
-    [Stage.REPLIED]: 0,
-    [Stage.MEETING]: 0,
-    [Stage.CLOSED]: 0,
-  }
-  for (const group of stageGroups) {
-    leadsPerStage[group.stage] = group._count._all
-  }
-
-  let topPerformer: { userId: string; name: string; emailCount: number } | null = null
-  for (const u of users) {
-    if (!topPerformer || u._count.emailLogs > topPerformer.emailCount) {
-      topPerformer = { userId: u.id, name: u.name, emailCount: u._count.emailLogs }
-    }
-  }
-  if (topPerformer && topPerformer.emailCount === 0) topPerformer = null
-
   const senderAccountStats = senderAccounts.map((sa) => ({
     accountId: sa.id,
     email: sa.email,
@@ -323,19 +293,5 @@ export async function getAdminMetrics(workspaceId: string, brandIds: string[]): 
     dailySent: sa.dailySent,
     dailyLimit: sa.dailyLimit,
   }))
-
-  return {
-    totalLeads,
-    totalUsers,
-    totalEmailsSent,
-    openRate,
-    replyRate,
-    clickRate,
-    bounceRate,
-    followUpsDue,
-    followUpsOverdue,
-    leadsPerStage,
-    topPerformer,
-    senderAccountStats,
-  }
+  return { ...overview, senderAccountStats }
 }

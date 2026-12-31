@@ -443,7 +443,7 @@ provider:
 | --- | --- |
 | `npm run test:unit` | Service/route handlers and the import pipeline: parsing (.xlsx and .csv), limits, duplicates, ownership, batch states, sender threshold, notifications, performance, Gmail routing, tracking tokens. Uses genuine .xlsx fixtures built in `tests/fixtures/xlsx.ts`. |
 | `npm run test:db` | Real-database behaviour (`tests/db/`). |
-| `npx playwright test` | Browser specs (`tests/browser/`) — manual only, no CI. |
+| `npx playwright test` | Browser specs (`tests/browser/`) — run separately from CI. |
 
 Point the browser suite at a dev server with `PLAYWRIGHT_BASE_URL`. See
 [TESTING.md](TESTING.md) for what each layer does and does not prove.

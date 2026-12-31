@@ -18,7 +18,7 @@ import { isDatabaseUnavailable } from '@/lib/db/availability'
  * credential (so a thief replaying that fast gains nothing either); outside
  * it, the family is revoked and the session generation bumped.
  */
-export const REFRESH_REUSE_GRACE_MS = 30_000
+const REFRESH_REUSE_GRACE_MS = 30_000
 
 /**
  * Clears the auth pair.

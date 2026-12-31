@@ -12,8 +12,6 @@ import { NextRequest } from 'next/server'
 
 import { createHarness, seedBasics, type Harness } from './helpers/service-harness'
 import { buildSimpleWorkbook, workbookFile } from '../fixtures/xlsx'
-import { setClockForTesting } from '@/lib/workflow/clock'
-import { isRecipientComplete } from '@/lib/workflow/sequence'
 import { WARMUP_DAILY_CAPS } from '@/lib/workflow/constants'
 
 let actorId = 'owner1'
@@ -682,89 +680,73 @@ test('approving a batch strips C0 controls from saved steps and approval snapsho
 })
 
 test('a sequence sends step one, then waits for the follow-up to fall due', async () => {
-  const restore = setClockForTesting(new Date())
-  try {
-    const h = createHarness()
-    await seedAutomationFixture(h)
-    const approved = await approvedBatchWithSteps(h)
-    assert.equal(approved.status, 200)
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  const approved = await approvedBatchWithSteps(h)
+  assert.equal(approved.status, 200)
 
-    const sendDue = h.load<typeof import('@/app/api/batches/[id]/send-due/route')>(
-      'app/api/batches/[id]/send-due/route.js',
-    )
-    const first = (await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })).payload.data
-    assert.ok(first.sent > 0, 'step one went out')
+  const sendDue = h.load<typeof import('@/app/api/batches/[id]/send-due/route')>(
+    'app/api/batches/[id]/send-due/route.js',
+  )
+  const first = (await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })).payload.data
+  assert.ok(first.sent > 0, 'step one went out')
 
-    const second = (await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })).payload.data
-    assert.equal(second.sent, 0, 'the follow-up waits for its delay')
+  const second = (await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })).payload.data
+  assert.equal(second.sent, 0, 'the follow-up waits for its delay')
 
-    const stepTwo = h.prisma.batchRecipientStep.rows.find(
-      (s) => s['recipientId'] === 'br-o-1' && s['stepNumber'] === 2,
-    )!
-    assert.equal(stepTwo['state'], 'PENDING')
-    assert.ok(stepTwo['dueAt'], 'due time is measured from the accepted send')
-  } finally {
-    restore()
-  }
+  const stepTwo = h.prisma.batchRecipientStep.rows.find(
+    (s) => s['recipientId'] === 'br-o-1' && s['stepNumber'] === 2,
+  )!
+  assert.equal(stepTwo['state'], 'PENDING')
+  assert.ok(stepTwo['dueAt'], 'due time is measured from the accepted send')
 })
 
 test('repeated send-due calls never send the same step twice', async () => {
-  const restore = setClockForTesting(new Date())
-  try {
-    const h = createHarness()
-    await seedAutomationFixture(h)
-    await approvedBatchWithSteps(h)
-    const sendDue = h.load<typeof import('@/app/api/batches/[id]/send-due/route')>(
-      'app/api/batches/[id]/send-due/route.js',
-    )
-    await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
-    await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
-    await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  await approvedBatchWithSteps(h)
+  const sendDue = h.load<typeof import('@/app/api/batches/[id]/send-due/route')>(
+    'app/api/batches/[id]/send-due/route.js',
+  )
+  await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
+  await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
+  await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
 
-    const sentSteps = h.prisma.batchRecipientStep.rows.filter(
-      (s) => s['recipientId'] === 'br-o-1' && s['state'] === 'SENT',
-    )
-    const stepNumbers = sentSteps.map((s) => s['stepNumber'])
-    assert.equal(new Set(stepNumbers).size, stepNumbers.length, 'no duplicate step sends')
+  const sentSteps = h.prisma.batchRecipientStep.rows.filter(
+    (s) => s['recipientId'] === 'br-o-1' && s['state'] === 'SENT',
+  )
+  const stepNumbers = sentSteps.map((s) => s['stepNumber'])
+  assert.equal(new Set(stepNumbers).size, stepNumbers.length, 'no duplicate step sends')
 
-    const emails = h.prisma.emailLog.rows.filter((e) => e['batchId'] === 'bat-owner')
-    const perLeadStep = emails.map((e) => `${e['leadId']}|${e['subject']}`)
-    assert.equal(new Set(perLeadStep).size, perLeadStep.length, 'no duplicate emails')
-  } finally {
-    restore()
-  }
+  const emails = h.prisma.emailLog.rows.filter((e) => e['batchId'] === 'bat-owner')
+  const perLeadStep = emails.map((e) => `${e['leadId']}|${e['subject']}`)
+  assert.equal(new Set(perLeadStep).size, perLeadStep.length, 'no duplicate emails')
 })
 
-test('a batch only completes when every recipient sequence is terminal', async () => {
-  const base = new Date()
-  let current = base
-  const restore = setClockForTesting(() => current)
-  try {
-    const h = createHarness()
-    await seedAutomationFixture(h)
-    await approvedBatchWithSteps(h)
-    const sendDue = h.load<typeof import('@/app/api/batches/[id]/send-due/route')>(
-      'app/api/batches/[id]/send-due/route.js',
-    )
-    await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
+test('a batch only completes when every recipient sequence is terminal', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const h = createHarness()
+  await seedAutomationFixture(h)
+  await approvedBatchWithSteps(h)
+  const sendDue = h.load<typeof import('@/app/api/batches/[id]/send-due/route')>(
+    'app/api/batches/[id]/send-due/route.js',
+  )
+  await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
 
-    assert.notEqual(
-      h.prisma.outreachBatch.rows.find((b) => b['id'] === 'bat-owner')!['state'],
-      'COMPLETED',
-      'initial emails alone do not complete the batch',
-    )
+  assert.notEqual(
+    h.prisma.outreachBatch.rows.find((b) => b['id'] === 'bat-owner')!['state'],
+    'COMPLETED',
+    'initial emails alone do not complete the batch',
+  )
 
-    current = new Date(base.getTime() + 10 * 24 * 60 * 60 * 1000)
-    await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
-    await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
+  t.mock.timers.tick(10 * 24 * 60 * 60 * 1000)
+  await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
+  await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
 
-    const steps = h.prisma.batchRecipientStep.rows.filter((s) => s['recipientId'] === 'br-o-1')
-    if (isRecipientComplete({ steps } as any)) {
-      assert.equal(h.prisma.outreachBatch.rows.find((b) => b['id'] === 'bat-owner')!['state'], 'COMPLETED')
-    }
-  } finally {
-    restore()
-  }
+  const steps = h.prisma.batchRecipientStep.rows.filter((s) => s['recipientId'] === 'br-o-1')
+  assert.deepEqual(steps.map(step => step['state']), ['SENT', 'SENT'])
+  assert.equal(h.prisma.batchRecipientStep.rows.find(step => step['id'] === 'brs-a-1')?.['state'], 'PENDING')
+  assert.equal(h.prisma.outreachBatch.rows.find((b) => b['id'] === 'bat-owner')!['state'], 'COMPLETED')
 })
 
 test('a sequence cannot exceed the documented step limit', async () => {
@@ -913,31 +895,23 @@ test('metrics separate emails sent from unique leads contacted', async () => {
   const h = createHarness()
   await seedAutomationFixture(h)
   await approvedBatchWithSteps(h)
-  // Pin the clock only after approval: approval stamps the first step due at
-  // the batch's scheduledAt (real now − 60s), so a clock frozen before a slow
-  // seed/approve can sit before that due time and nothing sends at all.
-  const restore = setClockForTesting(new Date())
-  try {
-    const sendDue = h.load<typeof import('@/app/api/batches/[id]/send-due/route')>('app/api/batches/[id]/send-due/route.js')
-    const perfRoute = h.load<typeof import('@/app/api/performance/route')>('app/api/performance/route.js')
-    const sent = await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
-    assert.equal(sent.status, 200)
-    assert.ok(sent.payload.data.sent > 0, 'step one went out, so the metrics below have something to count')
+  const sendDue = h.load<typeof import('@/app/api/batches/[id]/send-due/route')>('app/api/batches/[id]/send-due/route.js')
+  const perfRoute = h.load<typeof import('@/app/api/performance/route')>('app/api/performance/route.js')
+  const sent = await callJson(sendDue.POST, 'POST', '/api/batches/bat-owner/send-due', undefined, { params: { id: 'bat-owner' } })
+  assert.equal(sent.status, 200)
+  assert.ok(sent.payload.data.sent > 0, 'step one went out, so the metrics below have something to count')
 
-    const rows = (await callJson(perfRoute.GET, 'GET', '/api/performance')).payload.data.rows as Array<{
-      userId: string
-      emailsAccepted: number
-      uniqueLeadsContacted: number
-    }>
-    const row = rows.find((r) => r.userId === 'owner1')!
-    assert.ok(row.emailsAccepted > 0)
-    assert.ok(
-      row.uniqueLeadsContacted <= row.emailsAccepted,
-      'a multi-step sequence sends more emails than it contacts leads',
-    )
-  } finally {
-    restore()
-  }
+  const rows = (await callJson(perfRoute.GET, 'GET', '/api/performance')).payload.data.rows as Array<{
+    userId: string
+    emailsAccepted: number
+    uniqueLeadsContacted: number
+  }>
+  const row = rows.find((r) => r.userId === 'owner1')!
+  assert.ok(row.emailsAccepted > 0)
+  assert.ok(
+    row.uniqueLeadsContacted <= row.emailsAccepted,
+    'a multi-step sequence sends more emails than it contacts leads',
+  )
 })
 
 test('handling or qualifying a reply does not change how many replies exist', async () => {

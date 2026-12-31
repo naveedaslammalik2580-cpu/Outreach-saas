@@ -34,20 +34,14 @@ export function isEmailDeliveryEnabled(): boolean {
  * asserted the outreach control and threw, and the caller swallowed the error to
  * avoid revealing whether an address exists.
  *
- * It still has a kill switch, but an opt-out one: set
- * `TRANSACTIONAL_EMAIL_ENABLED=false` to suppress account email deliberately.
- * Anything else — including unset — sends at runtime, so a missing variable
- * can never silently lock users out; instead `validateEnv` refuses to start
- * in production until the operator sets the variable explicitly to `true`
- * or `false` (finding 56). The decision is required, the failure mode is not
- * a silent one.
+ * Require a separate, explicit opt-in for account mail.
  */
 export function isTransactionalEmailEnabled(): boolean {
-  return process.env['TRANSACTIONAL_EMAIL_ENABLED'] !== 'false'
+  return isExplicitlyEnabled('TRANSACTIONAL_EMAIL_ENABLED')
 }
 
 export const TRANSACTIONAL_EMAIL_DISABLED_MESSAGE =
-  'Account email is disabled by TRANSACTIONAL_EMAIL_ENABLED=false'
+  'Account email requires TRANSACTIONAL_EMAIL_ENABLED=true'
 
 export function isBackgroundJobsEnabled(): boolean {
   return isExplicitlyEnabled('BACKGROUND_JOBS_ENABLED')

@@ -54,12 +54,12 @@ test('registry covers the four remaining jobs and every job runs under the JobLo
   assert.doesNotMatch(schedule, /name: 'send-campaigns'/, 'send-campaigns is not scheduled')
 })
 
-test('node-cron startup is retired: scheduler and init register no timers', () => {
-  for (const file of ['scheduler.ts', 'init.ts']) {
-    const src = readFileSync(path.join(process.cwd(), 'lib', 'jobs', file), 'utf8')
-    assert.doesNotMatch(src, /node-cron/, `${file} does not import node-cron`)
-    assert.doesNotMatch(src, /cron\.schedule/, `${file} registers no timers`)
-  }
+test('server startup validates the environment without registering jobs or timers', () => {
+  const startup = readFileSync(path.join(process.cwd(), 'instrumentation.ts'), 'utf8')
+  assert.match(startup, /validateEnv\(\)/)
+  assert.doesNotMatch(startup, /lib\/jobs\/|node-cron|cron\.schedule|setInterval\(/)
+  const manifest = JSON.parse(readFileSync(path.join(process.cwd(), 'package.json'), 'utf8'))
+  assert.equal(manifest.dependencies['node-cron'], undefined)
 })
 
 test('jobs status reports last run per job from JobLock rows', () => {

@@ -53,10 +53,6 @@ export function listEmails(
   return apiRequest('GET', `${API_ROUTES.emails.list}?${params.toString()}`)
 }
 
-export function getEmail(id: string): Promise<ApiResponse<EmailLog>> {
-  return apiRequest<EmailLog>('GET', API_ROUTES.emails.get(id))
-}
-
 /** One send whose provider outcome was never resolved. */
 export interface UncertainSend {
   id: string

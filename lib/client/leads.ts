@@ -107,30 +107,10 @@ export function unsubscribeLead(id: string): Promise<ApiResponse<Lead>> {
   return apiRequest<Lead>('POST', API_ROUTES.leads.unsubscribe(id))
 }
 
-/** One normalized row sent to the import endpoint. */
+/** Summary returned when an import preview is confirmed. */
 export interface ImportLeadsResult extends ImportSummary {
   importId: string
   targetUserId: string
-}
-
-/**
- * Duplicate context for the user an import targets.
- *
- * `ownedEmails` are that user's existing lead addresses, so the workbook can be
- * classified before anything is written. `otherUserEmails` is populated for
- * admins only and drives a non-blocking warning — it carries addresses alone
- * and never another user's lead details.
- */
-export interface ImportContext {
-  targetUserId: string
-  ownedEmails: string[]
-  otherUserEmails: string[]
-}
-
-export function getImportContext(
-  targetUserId?: string,
-): Promise<ApiResponse<ImportContext>> {
-  return apiRequest<ImportContext>('POST', '/api/leads/import/context', { targetUserId })
 }
 
 /** A server-validated preview, awaiting confirmation. */
@@ -176,11 +156,6 @@ export function confirmImport(previewId: string): Promise<ApiResponse<ImportLead
   return apiRequest<ImportLeadsResult>('POST', '/api/leads/import/confirm', { previewId })
 }
 
-/** Admin-only reassignment; blocked when it would duplicate for the target. */
-export function reassignLead(id: string, ownerId: string): Promise<ApiResponse<Lead>> {
-  return apiRequest<Lead>('PATCH', API_ROUTES.leads.update(id), { ownerId })
-}
-
 export interface SendLeadEmailData {
   senderAccountId: string
   subject: string
@@ -194,10 +169,6 @@ export interface SendLeadEmailResult {
   /** Present on a 202 uncertain outcome: delivery is unknown, do not resend. */
   outcome?: string
   message?: string
-}
-
-export function markReplied(id: string): Promise<ApiResponse<Lead>> {
-  return apiRequest<Lead>('POST', `/api/leads/${id}/mark-replied`)
 }
 
 export function markHandled(id: string): Promise<ApiResponse<Lead>> {

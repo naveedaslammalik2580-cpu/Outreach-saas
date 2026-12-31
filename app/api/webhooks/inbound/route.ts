@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { scopedIssue } from '@/lib/server/replyTracking'
+import { forwardReplyCopy } from '@/lib/server/replyCopy'
 import { prisma } from '@/lib/db/client'
 import { verifyResendWebhook } from '@/lib/email/inbound/verifyResend'
 import { fetchReceivedEmail } from '@/lib/email/inbound/resendReceiving'
@@ -108,6 +110,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   const data = payload.data ?? {}
+  const recipients = [...asStringList(data.to), ...asStringList(data.cc), ...asStringList(data.received_for)]
   const emailId = typeof data.email_id === 'string' ? data.email_id : null
   const fromEmail = parseAddress(typeof data.from === 'string' ? data.from : '')
 
@@ -199,7 +202,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         received.reason === 'network-error' || status === 429 || (status !== null && status >= 500)
       const hasPayloadFallback = Boolean(data.headers || data.text || data.html)
       if (!hasPayloadFallback && transient) {
-        await finaliseLog(logId, false, `received-fetch-failed:${received.reason}`, t0)
+        await finaliseLog(logId, false, await scopedIssue('processing', recipients), t0)
         return NextResponse.json({ ok: false, error: 'transient_fetch_failure' }, { status: 503 })
       }
     }
@@ -213,9 +216,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // own recipient lists, which need no API call, so a reply still resolves
     // when the fetch above failed; the fetched headers add To/Cc as delivered.
     const replyTokens = extractReplyTokens([
-      ...asStringList(data.to),
-      ...asStringList(data.cc),
-      ...asStringList(data.received_for),
+      ...recipients,
       ...splitAddressHeader(headers['to']),
       ...splitAddressHeader(headers['cc']),
       ...splitAddressHeader(headers['delivered-to']),
@@ -247,7 +248,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         reason,
       })
       console.info('[webhook/inbound] Unmatched reply retained for review', { reason, emailId })
-      await finaliseLog(logId, true, reason, t0)
+      await finaliseLog(logId, true, received && !received.ok ? await scopedIssue('content', recipients) : reason, t0)
       return NextResponse.json({ ok: true, unmatched: true, reason })
     }
 
@@ -284,7 +285,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       { leadId: result.leadId, emailLogId: result.emailLogId },
     )
 
-    await finaliseLog(logId, true, null, t0)
+    // Never copy a duplicate, an ignored message or a reply without a stable ID.
+    const copy = result.created && emailId
+      ? await forwardReplyCopy({ emailId, emailLogId: result.emailLogId, fromEmail, bodyText })
+      : 'skipped'
+    const issue = copy === 'failed' ? 'copy' : received && !received.ok ? 'content' : null
+    await finaliseLog(logId, true, issue ? await scopedIssue(issue, recipients, result.emailLogId) : null, t0)
     return NextResponse.json({ ok: true })
   } catch (err) {
     // Processing error — return 503 so the provider redelivers. The log row
@@ -295,7 +301,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // Deliberately no from-address here: a failure path is exactly where a
     // customer's address would otherwise end up in the logs.
     captureServerError(err, { area: 'webhook/inbound:process', provider: 'resend' })
-    await finaliseLog(logId, false, String(err), t0)
+    await finaliseLog(logId, false, await scopedIssue('processing', recipients), t0)
     return NextResponse.json({ ok: false, error: 'processing_error' }, { status: 503 })
   }
 }

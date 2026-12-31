@@ -16,24 +16,6 @@ export async function getTemplateById(id: string) {
   }
 }
 
-export async function getTemplatesByOwner(ownerId: string) {
-  try {
-    return await prisma.emailTemplate.findMany({ where: { ownerId } })
-  } catch (error) {
-    console.error('[templates:getTemplatesByOwner]', error)
-    return null
-  }
-}
-
-export async function getTemplatesByWorkspace(workspaceId: string) {
-  try {
-    return await prisma.emailTemplate.findMany({ where: { workspaceId } })
-  } catch (error) {
-    console.error('[templates:getTemplatesByWorkspace]', error)
-    return null
-  }
-}
-
 /**
  * `brandIds` is the caller's *already-authorized* set, produced by
  * `listAccessibleBrandIds`. It is applied as `brandId: { in: … }`, so an empty

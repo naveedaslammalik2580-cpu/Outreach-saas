@@ -63,30 +63,6 @@ export async function getSenderAccountById(id: string) {
   }
 }
 
-export async function getSenderAccountsByOwner(ownerId: string) {
-  try {
-    return await prisma.senderAccount.findMany({
-      where: { ownerId },
-      select: SENDER_SAFE_SELECT,
-    })
-  } catch (error) {
-    console.error('[senderAccounts:getSenderAccountsByOwner]', error)
-    return null
-  }
-}
-
-export async function getSenderAccountsByWorkspace(workspaceId: string) {
-  try {
-    return await prisma.senderAccount.findMany({
-      where: { workspaceId },
-      select: SENDER_SAFE_SELECT,
-    })
-  } catch (error) {
-    console.error('[senderAccounts:getSenderAccountsByWorkspace]', error)
-    return null
-  }
-}
-
 /**
  * `brandIds` is the caller's *already-authorized* set, produced by
  * `listAccessibleBrandIds`. It is applied as `brandId: { in: … }`, so an empty
@@ -177,19 +153,6 @@ export async function updateWarmupStatus(id: string, status: WarmupStatus) {
     })
   } catch (error) {
     console.error('[senderAccounts:updateWarmupStatus]', error)
-    return null
-  }
-}
-
-export async function incrementDailySent(id: string) {
-  try {
-    return await prisma.senderAccount.update({
-      where: { id },
-      data: { dailySent: { increment: 1 } },
-      select: SENDER_SAFE_SELECT,
-    })
-  } catch (error) {
-    console.error('[senderAccounts:incrementDailySent]', error)
     return null
   }
 }

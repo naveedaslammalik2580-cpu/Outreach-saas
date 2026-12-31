@@ -273,5 +273,5 @@ test('manual follow-up tasks are reminders and have no email-sending path', () =
   for (const f of ['lib/email/followup-dispatcher.ts', 'lib/jobs/send-followups.ts', 'app/api/followups/dispatch/route.ts']) {
     assert.equal(existsSync(path.join(REPO_ROOT, f)), false, `${f} must not come back: tasks never send email`)
   }
-  assert.doesNotMatch(read('lib/jobs/scheduler.ts'), /send-followups|sendFollowUps/)
+  assert.doesNotMatch(read('lib/jobs/registry.ts'), /send-followups|sendFollowUps/)
 })

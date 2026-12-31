@@ -280,7 +280,7 @@ async function seedRefresh(h: ReturnType<typeof createHarness>) {
         headers: { cookie: `refresh_token=${token}` },
       }),
     )
-  return { raw, post, refresh }
+  return { raw, post }
 }
 
 test('#6 refresh is cookie-only; #10 rotation tombstones and continues the family', async () => {
@@ -315,10 +315,10 @@ test('#10 replay inside the grace window is a race (409), family untouched', asy
 
 test('#10 replay after the grace window revokes the family and bumps session version', async () => {
   const h = createHarness()
-  const { raw, post, refresh } = await seedRefresh(h)
+  const { raw, post } = await seedRefresh(h)
   assert.equal((await post(raw)).status, 200)
   const tombstone = h.prisma.refreshToken.rows.find((r) => r['token'] === hashAuthToken(raw))!
-  tombstone['revokedAt'] = new Date(Date.now() - refresh.REFRESH_REUSE_GRACE_MS - 1000)
+  tombstone['revokedAt'] = new Date(Date.now() - 31_000)
   const replay = await post(raw)
   assert.equal(replay.status, 401)
   // Whole family gone (tombstone and the live successor), generation bumped

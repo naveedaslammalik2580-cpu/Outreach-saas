@@ -10,6 +10,7 @@
  * Editing subject/body here changes the batch's own copy; the source template
  * is never modified.
  */
+import { ReplyTrackingNotice } from '@/components/replies/ReplyTrackingNotice'
 import { useCallback, useMemo, useState } from 'react'
 import useSWR from 'swr'
 import toast from 'react-hot-toast'
@@ -602,6 +603,7 @@ export function BatchReviewWizard({ batch, onUpdated }: BatchReviewWizardProps) 
               afterwards requires approving it again before any unsent step goes out.
             </p>
 
+            <ReplyTrackingNotice senderId={senderAccountId} />
             <Button
               onClick={() => void approve()}
               loading={approving || saving}

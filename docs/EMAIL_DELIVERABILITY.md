@@ -133,3 +133,31 @@ needs a verified Resend domain.
 **Inbound replies** need Resend inbound configured (receiving domain + webhook
 to `/api/webhooks/inbound` + `RESEND_INBOUND_*` env). Until then, replies are
 recorded manually in the UI.
+
+## Reply tracking and optional Gmail copies
+
+Check **Replies** before activating an outreach batch. Configuration checks
+only confirm that settings are present. Verify receiving DNS, a signed
+`email.received` delivery to `/api/webhooks/inbound`, and a matched reply from
+a controlled recipient. Confirm that pending steps stop. A direct email to the
+Gmail address bypasses this route. Use **Record external reply** on the lead.
+
+The last 24 hours of attributable processing, content and copy errors appear
+on Replies. Members see their own errors and admins see workspace errors.
+Check the provider delivery log for invalid signatures, events without a
+matching token, or events that never reached the app. After correcting
+configuration, inspect failed events before replaying them. Reviewing an
+unmatched message alone does not stop follow-ups.
+
+Copies are off by default. For consenting owners only, the deployment operator
+can set `REPLY_FORWARDING_CONNECTION_IDS` to a comma-separated list of
+`MailboxConnection.id` values from the intended workspace and set
+`REPLY_FORWARDING_ENABLED=true`. Verify each connection's owner, address and
+workspace before enrolling it. Remove the ID to revoke consent. Redeploy after
+configuration changes. Account mail must also be enabled and Resend configured.
+Keep receiving and mailbox domains separate to avoid forwarding loops.
+
+Only new matched human replies with text are eligible. Copies are best-effort,
+plain text (up to 20,000 characters), without attachments, and sent only to
+the still-connected original Gmail address. Use Replies to respond. There is
+no retry queue for copies. A copy failure does not undo the recorded reply.

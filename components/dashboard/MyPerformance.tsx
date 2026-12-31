@@ -4,7 +4,7 @@ import useSWR from 'swr'
 import { StatCard } from '@/components/ui/StatCard'
 import { StatCardSkeleton } from '@/components/ui/Skeleton'
 import { getMyPerformance } from '@/lib/client/performance'
-import { STATUS_POLLING } from '@/lib/client/polling'
+import { OVERVIEW_POLLING } from '@/lib/client/polling'
 
 const pct = (value: number) => `${value.toFixed(1)}%`
 
@@ -22,7 +22,7 @@ export function MyPerformance() {
   const { data, error, isLoading } = useSWR(
     'my-performance',
     getMyPerformance,
-    STATUS_POLLING,
+    OVERVIEW_POLLING,
   )
   const figures = data?.data
   const loadError = error ? 'Failed to load your performance.' : data?.error ?? null

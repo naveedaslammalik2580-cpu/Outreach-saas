@@ -4,51 +4,6 @@ import { prisma } from './client'
 import { createActivity } from './activity'
 import type { CreateFollowUpInput } from './types'
 
-export async function getFollowUpsByUser(userId: string) {
-  try {
-    return await prisma.followUp.findMany({
-      where: { userId },
-      include: {
-        lead: { select: { firstName: true, lastName: true, company: true } },
-      },
-      orderBy: { scheduledAt: 'asc' },
-    })
-  } catch (error) {
-    console.error('[followups:getFollowUpsByUser]', error)
-    return null
-  }
-}
-
-export async function getPendingFollowUps(userId: string) {
-  try {
-    return await prisma.followUp.findMany({
-      where: { userId, done: false },
-      include: {
-        lead: { select: { firstName: true, lastName: true, company: true } },
-      },
-      orderBy: { scheduledAt: 'asc' },
-    })
-  } catch (error) {
-    console.error('[followups:getPendingFollowUps]', error)
-    return null
-  }
-}
-
-export async function getOverdueFollowUps(userId: string) {
-  try {
-    return await prisma.followUp.findMany({
-      where: { userId, done: false, scheduledAt: { lt: new Date() } },
-      include: {
-        lead: { select: { firstName: true, lastName: true } },
-      },
-      orderBy: { scheduledAt: 'asc' },
-    })
-  } catch (error) {
-    console.error('[followups:getOverdueFollowUps]', error)
-    return null
-  }
-}
-
 export async function createFollowUp(data: CreateFollowUpInput, actor: Actor) {
   return prisma.$transaction(async (tx) => {
     const lead = await tx.lead.findFirst({ where: { id: data.leadId, workspaceId: actor.workspaceId } })
@@ -94,35 +49,6 @@ export async function deleteFollowUp(id: string) {
     return await prisma.followUp.delete({ where: { id } })
   } catch (error) {
     console.error('[followups:deleteFollowUp]', error)
-    return null
-  }
-}
-
-export async function getCompletedFollowUps(userId: string) {
-  try {
-    return await prisma.followUp.findMany({
-      where: { userId, done: true },
-      include: {
-        lead: { select: { firstName: true, lastName: true, company: true } },
-      },
-      orderBy: { completedAt: 'desc' },
-    })
-  } catch (error) {
-    console.error('[followups:getCompletedFollowUps]', error)
-    return null
-  }
-}
-
-export async function getFollowUpsByLead(leadId: string) {
-  try {
-    return await prisma.followUp.findMany({
-      where: { leadId },
-      include: {
-        sequence: { select: { stepNumber: true } },
-      },
-    })
-  } catch (error) {
-    console.error('[followups:getFollowUpsByLead]', error)
     return null
   }
 }

@@ -9,6 +9,7 @@
  * steps send through the automatic worker, and per-batch send-due remains
  * the controlled recovery path on the batch itself.
  */
+import { ReplyTrackingNotice } from '@/components/replies/ReplyTrackingNotice'
 import { useMemo, useState } from 'react'
 import useSWR from 'swr'
 import Link from 'next/link'
@@ -88,7 +89,8 @@ export function AutomatedStepsList() {
 
   return (
     <div>
-      <div className="mb-5">
+      <div className="mb-5 space-y-2">
+        <ReplyTrackingNotice />
         <h2 className="text-lg font-semibold text-ink tracking-tight">Automated follow-ups</h2>
         <p className="mt-1 text-sm text-muted">Review upcoming messages. Pausing a batch stops all its pending steps.</p>
       </div>

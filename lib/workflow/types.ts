@@ -27,23 +27,6 @@ export const QUALIFICATION_META: Record<
   NOT_QUALIFIED: { label: 'Not qualified', tone: 'danger' },
 }
 
-/** How a reply reached us. */
-export const REPLY_SOURCES = ['PROVIDER', 'MANUAL'] as const
-
-export type ReplySource = (typeof REPLY_SOURCES)[number]
-
-export const REPLY_SOURCE_META: Record<ReplySource, { label: string; description: string }> = {
-  PROVIDER: {
-    label: 'Received',
-    description: 'Delivered to the inbound address and matched to the original email.',
-  },
-  MANUAL: {
-    label: 'Recorded manually',
-    description:
-      'Logged by a person, not confirmed by the email provider. Used when someone replied out of band.',
-  },
-}
-
 // ── Automation batches ──────────────────────────────────────────────────────
 
 export const BATCH_STATES = [
@@ -291,9 +274,6 @@ export const IMPORT_FIELD_LABELS: Record<ImportField, string> = {
   linkedinUrl: 'LinkedIn URL',
   notes: 'Notes',
 }
-
-/** Only Email is required; everything else is optional. */
-export const REQUIRED_IMPORT_FIELDS: readonly ImportField[] = ['email']
 
 export const ROW_ERROR_CODES = [
   'EMAIL_MISSING',

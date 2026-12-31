@@ -8,7 +8,6 @@ export const MAX_BANNER_PIXELS = 16_000_000 // matches sharp.limitInputPixels be
  * the mail client. Kept next to validation so preview and slicer agree. */
 export const SIGNATURE_DISPLAY_WIDTH = 600
 export const SIGNATURE_PIECE_SCALE = 2
-export const SIGNATURE_SIZE_WARN_BYTES = 120 * 1024
 
 export const HOTSPOT_KINDS = ['logo', 'website', 'facebook', 'instagram', 'x', 'linkedin', 'youtube'] as const
 export type HotspotKind = (typeof HOTSPOT_KINDS)[number]

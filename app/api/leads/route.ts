@@ -1,3 +1,4 @@
+import { listPagination } from '@/lib/api/request'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/lib/auth/withAuth'
 import type { AuthContext } from '@/lib/auth/withAuth'
@@ -19,15 +20,11 @@ export const dynamic = 'force-dynamic'
 // M-07: valid stage values for query-param validation
 const VALID_STAGES = new Set<string>(Object.values(Stage))
 
-const DEFAULT_LIMIT = 20
-
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
       const { searchParams } = new URL(request.url)
-      const page = Math.max(1, parseInt(searchParams.get('page') ?? '1') || 1)
-      const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') ?? String(DEFAULT_LIMIT)) || DEFAULT_LIMIT))
-      const skip = (page - 1) * limit
+      const { page, limit, skip } = listPagination(searchParams)
       const q = searchParams.get('q') ?? undefined
       // M-07: validate stage against the enum rather than blindly casting
       const rawStage = searchParams.get('stage')

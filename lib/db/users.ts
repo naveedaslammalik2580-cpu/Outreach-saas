@@ -1,6 +1,5 @@
 import { prisma } from './client'
 import { DatabaseUnavailableError, isDatabaseUnavailable } from './availability'
-import type { CreateUserInput, UpdateUserInput } from './types'
 
 const USER_SAFE_SELECT = {
   id: true,
@@ -75,31 +74,6 @@ export async function getAllUsers(workspaceId: string) {
     })
   } catch (error) {
     console.error('[users:getAllUsers]', error)
-    return null
-  }
-}
-
-export async function createUser(data: CreateUserInput) {
-  try {
-    return await prisma.user.create({
-      data,
-      select: USER_SAFE_SELECT,
-    })
-  } catch (error) {
-    console.error('[users:createUser]', error)
-    return null
-  }
-}
-
-export async function updateUser(id: string, data: UpdateUserInput) {
-  try {
-    return await prisma.user.update({
-      where: { id },
-      data,
-      select: USER_SAFE_SELECT,
-    })
-  } catch (error) {
-    console.error('[users:updateUser]', error)
     return null
   }
 }

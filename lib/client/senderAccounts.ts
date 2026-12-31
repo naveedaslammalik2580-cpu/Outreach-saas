@@ -56,10 +56,6 @@ export function listSenderAccounts(page = 1, limit = 20): Promise<ApiResponse<Pa
   return apiRequest<PaginatedResult<SenderAccount>>('GET', url.pathname + url.search)
 }
 
-export function getSenderAccount(id: string): Promise<ApiResponse<SenderAccount>> {
-  return apiRequest<SenderAccount>('GET', API_ROUTES.senderAccounts.get(id))
-}
-
 export function createSenderAccount(data: CreateSenderAccountData): Promise<ApiResponse<SenderAccount>> {
   return apiRequest<SenderAccount>('POST', API_ROUTES.senderAccounts.create, data)
 }
@@ -70,10 +66,6 @@ export function updateSenderAccount(id: string, data: UpdateSenderAccountData): 
 
 export function deleteSenderAccount(id: string): Promise<ApiResponse<{ deleted: boolean; warning?: string }>> {
   return apiRequest<{ deleted: boolean; warning?: string }>('DELETE', API_ROUTES.senderAccounts.delete(id))
-}
-
-export function verifySenderAccount(id: string): Promise<ApiResponse<{ ok: boolean; message: string }>> {
-  return apiRequest('POST', API_ROUTES.senderAccounts.verify(id))
 }
 
 export function gmailConnectUrl(id: string): string {

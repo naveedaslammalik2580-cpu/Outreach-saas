@@ -6,7 +6,7 @@
  * revalidate. These screens poll instead.
  *
  * Applied only where a change arrives on its own and matters promptly: email
- * lists and history, replies, the activity feed, dashboard metrics and the
+ * lists and history, replies, the activity feed and the
  * notification bell. Settings, brands, templates and sender accounts change
  * only when someone in the page changes them, and are left alone.
  *
@@ -17,3 +17,6 @@ export const STATUS_REFRESH_MS = 30_000
 
 /** Spread into a `useSWR` options object: `{ ...STATUS_POLLING }`. */
 export const STATUS_POLLING = { refreshInterval: STATUS_REFRESH_MS } as const
+
+// Summary reports are less time-sensitive. Task edits still revalidate immediately.
+export const OVERVIEW_POLLING = { refreshInterval: 2 * STATUS_REFRESH_MS } as const

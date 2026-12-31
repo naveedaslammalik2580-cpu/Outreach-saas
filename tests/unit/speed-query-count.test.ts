@@ -8,6 +8,7 @@
  * metrics-batching and performance-grouping tests.
  */
 import test from 'node:test'
+import { listPagination } from '@/lib/api/request'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -35,4 +36,12 @@ test('prisma query logging is opt-in', () => {
 test('brands fetch starts in parallel with session resolution', () => {
   const source = read('lib/context/brand-context.tsx')
   assert.match(source, /earlyBrands\.current = apiRequest/)
+})
+
+test('list requests keep their default size and bound the number of rows read', () => {
+  const page = (query: string) => listPagination(new URLSearchParams(query))
+  assert.deepEqual(page(''), { page: 1, limit: 20, skip: 0 })
+  assert.deepEqual(page('page=3&limit=999'), { page: 3, limit: 100, skip: 200 })
+  assert.deepEqual(page('page=-1&limit=-1'), { page: 1, limit: 1, skip: 0 })
+  assert.deepEqual(page('page=bad&limit=bad'), page(''))
 })

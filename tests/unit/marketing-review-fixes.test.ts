@@ -32,9 +32,9 @@ test('pricing table has a horizontal scroll wrapper for small screens', () => {
   assert.match(css, /\.pricing-table-wrap \{ overflow-x:auto; \}/)
 })
 
-test('marketing sections share one width and radius scale', () => {
-  const css = read('app/globals.css')
-  assert.match(css, /\.sl-section \{ max-width:1120px;/)
-  assert.match(css, /\.sl-cta, \.sl-gmail-panel, \.sl-card \{ border-radius:14px; \}/)
-  assert.match(css, /\.sl-reveal \{ transform:none;/)
+test('the current homepage uses its responsive layout and honours reduced motion', () => {
+  const css = read('app/home.css')
+  assert.match(css, /\.tm \.tm-wrap \{ width:min\(/)
+  assert.match(css, /prefers-reduced-motion:\s*reduce/)
+  assert.doesNotMatch(read('app/globals.css'), /\.sl-section|\.home-reveal|\.p2-hero/)
 })

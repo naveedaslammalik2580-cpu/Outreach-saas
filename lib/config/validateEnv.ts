@@ -18,7 +18,8 @@ export function validateEnv(): void {
   //   INBOUND_REPLY_ADDRESS → Reply-To silently omitted; inbound reply tracking broken
   //
   // Require account email credentials only when transactional mail is enabled.
-  const transactionalEnabled = process.env.TRANSACTIONAL_EMAIL_ENABLED !== 'false'
+  const accountMail = process.env.TRANSACTIONAL_EMAIL_ENABLED
+  const transactionalEnabled = accountMail === 'true'
   const gmailVars = ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'ENCRYPTION_KEY']
 
   const required = [
@@ -43,7 +44,7 @@ export function validateEnv(): void {
   // Account email must be an explicit decision in production, not a default:
   // unset used to mean "send" with no operator ever choosing it (finding 56).
   // Set TRANSACTIONAL_EMAIL_ENABLED=true to send, or =false to suppress.
-  if (prod && process.env.TRANSACTIONAL_EMAIL_ENABLED === undefined) {
+  if (prod && !transactionalEnabled && accountMail !== 'false') {
     missing.push(
       'TRANSACTIONAL_EMAIL_ENABLED (set explicitly: true to send account email, false to suppress it)',
     )
@@ -114,7 +115,7 @@ export function validateEnv(): void {
   // ships with. It passes the presence check above and then delivers only to
   // the address that owns the Resend account: every password reset and
   // verification mail to anyone else is accepted by us and dropped by Resend.
-  if (process.env.RESEND_FROM_EMAIL?.trim().toLowerCase().endsWith('@resend.dev')) {
+  if (process.env.RESEND_FROM_EMAIL?.trim().toLowerCase().match(/@resend\.dev>?$/)) {
     const sandboxMsg =
       'RESEND_FROM_EMAIL is a resend.dev sandbox address. Resend delivers ' +
       'from it only to the Resend account owner, so password reset, verification and ' +
@@ -158,7 +159,7 @@ export function validateEnv(): void {
   if (missing.length === 0) return
 
   const msg =
-    `[validateEnv] Missing required environment variables:\n` +
+    `[validateEnv] Missing or invalid environment variables:\n` +
     missing.map((v) => `  • ${v}`).join('\n')
 
   if (prod) {

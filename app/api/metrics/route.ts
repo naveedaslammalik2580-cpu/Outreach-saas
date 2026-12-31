@@ -3,7 +3,7 @@ import { resolveBrandContext, scopedBrandIds } from '@/lib/server/brandAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/lib/auth/withAuth'
 import type { AuthContext } from '@/lib/auth/withAuth'
-import { getUserMetrics, getAdminMetrics } from '@/lib/db'
+import { getUserMetrics, getAdminMetrics, getAdminOverview } from '@/lib/db'
 import { successResponse, errorResponse } from '@/lib/api/response'
 import { isDatabaseUnavailable, withDatabaseRetry } from '@/lib/db/availability'
 
@@ -18,7 +18,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       const ids = scopedBrandIds(await resolveBrandContext(actor, request.url))
 
       if (actor.isAdmin) {
-        const metrics = await withDatabaseRetry(() => getAdminMetrics(actor.workspaceId, ids))
+        const readMetrics = new URL(request.url).searchParams.get('view') === 'overview'
+          ? getAdminOverview
+          : getAdminMetrics
+        const metrics = await withDatabaseRetry(() => readMetrics(actor.workspaceId, ids))
         return successResponse(metrics)
       }
 

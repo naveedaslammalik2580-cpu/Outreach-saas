@@ -54,10 +54,6 @@ export function listTemplates(page = 1, limit = 20, options: { mine?: boolean } 
   return apiRequest<PaginatedResult<Template>>('GET', url.pathname + url.search)
 }
 
-export function getTemplate(id: string): Promise<ApiResponse<Template>> {
-  return apiRequest<Template>('GET', API_ROUTES.templates.get(id))
-}
-
 export function createTemplate(data: CreateTemplateData): Promise<ApiResponse<Template>> {
   return apiRequest<Template>('POST', API_ROUTES.templates.create, data)
 }

@@ -1,13 +1,6 @@
-/**
- * Rules for follow-up sequences.
- *
- * Kept out of the mock handlers so the same logic can back a real scheduler in
- * the backend phases, and so the UI can explain a decision without duplicating
- * it. Nothing here performs I/O or sends anything.
- */
+/** Shared batch approval and follow-up timing rules. */
 import type {
   BatchRecipient,
-  BatchState,
   BatchStep,
   RecipientStep,
   StopReason,
@@ -48,56 +41,6 @@ export function sequenceSnapshot(input: {
     input.scheduledAt ?? '',
     input.brandId == null ? '' : stripC0Controls(input.brandId),
   ])
-}
-
-/** True when the batch's current content differs from what was approved. */
-export function needsReapproval(batch: {
-  state: BatchState
-  approvedSnapshot: string | null
-  steps: BatchStep[]
-  senderAccountId: string | null
-  scheduledAt: string | null
-  brandId?: string | null
-}): boolean {
-  if (!batch.approvedSnapshot) return false
-  return sequenceSnapshot(batch) !== batch.approvedSnapshot
-}
-
-/** Builds the untouched progress rows for a new recipient. */
-export function initialRecipientSteps(steps: BatchStep[]): RecipientStep[] {
-  return [...steps]
-    .sort((a, b) => a.stepNumber - b.stepNumber)
-    .map((step) => ({
-      stepNumber: step.stepNumber,
-      state: 'PENDING' as const,
-      stopReason: null,
-      emailLogId: null,
-      sentAt: null,
-      // Step 1 is governed by the batch schedule; later steps only become due
-      // once the previous step has actually been accepted.
-      dueAt: null,
-    }))
-}
-
-/** Keeps a recipient's progress rows aligned with the batch's sequence. */
-export function reconcileRecipientSteps(
-  recipient: BatchRecipient,
-  steps: BatchStep[],
-): RecipientStep[] {
-  const existing = new Map(recipient.steps.map((s) => [s.stepNumber, s]))
-  return [...steps]
-    .sort((a, b) => a.stepNumber - b.stepNumber)
-    .map(
-      (step) =>
-        existing.get(step.stepNumber) ?? {
-          stepNumber: step.stepNumber,
-          state: 'PENDING' as const,
-          stopReason: null,
-          emailLogId: null,
-          sentAt: null,
-          dueAt: null,
-        },
-    )
 }
 
 /** Terminal states for one step — nothing further will happen to it. */
@@ -176,16 +119,4 @@ export function nextDueStep(recipient: BatchRecipient, at: Date): NextStepDecisi
  */
 export function dueAfter(acceptedAt: Date, delayDays: number): string {
   return new Date(acceptedAt.getTime() + delayDays * 24 * 60 * 60 * 1000).toISOString()
-}
-
-/** The earliest moment any step of any recipient becomes due. */
-export function earliestDueAt(recipients: BatchRecipient[]): string | null {
-  let earliest: number | null = null
-  for (const recipient of recipients) {
-    const decision = recipient.steps.find((s) => s.state === 'PENDING' && s.dueAt)
-    if (!decision?.dueAt) continue
-    const time = new Date(decision.dueAt).getTime()
-    if (earliest === null || time < earliest) earliest = time
-  }
-  return earliest === null ? null : new Date(earliest).toISOString()
 }

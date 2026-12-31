@@ -6,23 +6,19 @@ The recurring failure mode on this project has been treating a green unit suite
 as evidence about the real system. It is not. The table below is the honest
 summary; the sections explain each line.
 
-Status as of **2026-12-16**. The app now runs locally against the real
-Supabase (Mumbai) database, and Gmail own-mailbox sending was proven end to
-end locally on 2026-12-16. It is still **not deployed** (Vercel disconnected
-from GitHub), and there is no CI — every gate below is run by hand.
+GitHub Actions runs lint, typecheck, the production compile and unit tests on pull requests and pushes to `main`. See [the workflow](../.github/workflows/ci.yml). Verify deployment separately.
 
 | Layer | Status | Proves | Does **not** prove |
 | --- | --- | --- | --- |
-| Typecheck | Run by hand | Types line up across the repo | Anything about behaviour |
-| Lint | Run by hand | No flagged patterns | Anything about behaviour |
-| Unit suite | 62 test files | Logic against in-memory fakes | Any real database behaviour |
-| Database tests | 9 files (`tests/db/`) | Behaviour against a real database when run | Concurrency under load |
-| Production compile | See below | Every route builds | Runtime correctness |
-| Database integration | ✅ in local use | App reads/writes the real schema (35 models, 18 enums, 15 migrations) | Production-scale behaviour |
+| Typecheck | CI | Types line up across the repo | Anything about behaviour |
+| Lint | CI | No flagged patterns | Anything about behaviour |
+| Unit suite | CI with Node.js 22 | Logic against in-memory fakes | Any real database behaviour |
+| Database tests | Separate suite in `tests/db/` | Behaviour against a real database when run | Concurrency under load |
+| Production compile | CI | Every route builds | Runtime correctness |
 | Provider / email | ✅ Gmail proven locally 2026-12-16 | A connected sender's mail arrives via their own Gmail | Resend deliverability, inbound replies |
 | Browser | Manual local checks | Screens work in a real browser locally | Automated regression coverage |
 | Concurrency | ❌ not proven | — | — |
-| Deployment | ❌ not deployed | — | — |
+| Deployment | Check hosting dashboard | Running revision | Runtime health |
 
 ---
 
@@ -45,7 +41,7 @@ longer exists.
 
 ## Unit suite
 
-`tests/unit/` (62 files), run by `node:test`. Covers brand access and owner
+`tests/unit/`, run by `node:test`. Covers brand access and owner
 privacy, tenant isolation, lead uniqueness, import validation and rollback
 (`.xlsx` and `.csv`), batch approval, dispatch and quota logic,
 session revocation, reply attribution, retention rules, xlsx parsing, Gmail
@@ -92,17 +88,14 @@ must not reach a database, a provider, or an external diagnostic endpoint — if
 it does, that is a defect in build-time side effects, not something to work
 around.
 
-`instrumentation.ts` deliberately skips `validateEnv` and job initialisation
+`instrumentation.ts` deliberately skips `validateEnv`
 during `phase-production-build` for this reason.
 
 ---
 
-## Browser testing — manual, not automated
+## Browser testing
 
-`tests/browser/` holds 4 Playwright spec files, but they are **not** part of
-any automated gate (no CI). Day-to-day verification is manual local browser
-checks plus the unit/db suites. When you verify a UI change, say exactly what
-you opened and saw — a green unit suite is not browser evidence.
+The Playwright specs in `tests/browser/` run separately from CI. Several still expect mock workflows. Use isolated fixtures and confirm the target environment before running them. Record the screens and interactions checked.
 
 ---
 
@@ -119,22 +112,15 @@ you opened and saw — a green unit suite is not browser evidence.
 
 ## Gates before deployment
 
-The app is not deployed and Vercel is disconnected from GitHub (pushes do not
-deploy). Before any deploy:
+Check the configured deployment target and revision in the hosting dashboard.
 
-1. **Background jobs** — `node-cron` runs in-process and will not work on
-   Vercel serverless as-is. Move scheduling to an external cron / always-on
-   worker first, or sequences and retries silently stop.
-2. **Google app verification** — Gmail connect works, but the Google app is in
-   Testing mode (100 test users, 7-day refresh-token expiry). Publish/verify
-   it, or expect weekly reconnects.
+1. **Background jobs** Verify the external scheduler calls `POST /api/cron/run` for each entry in `lib/jobs/schedule.ts`. Server startup registers no timers.
+2. **Google app verification** Check the OAuth publication status, allowed users and refresh-token lifetime in the Google console.
 3. **Password-reset mail** — Resend sandbox sender only delivers to the Resend
    account owner. Resend is the only account-email transport (Phase 1D);
    a verified Resend domain is needed to reach real users.
 4. **Inbound replies** — configure Resend inbound (receiving domain, webhook,
    `RESEND_INBOUND_*`) or replies stay manual-only.
 5. **Concurrency** — prove quota/lease behaviour on multiple real connections.
-6. **Dependencies / CI** — packages are old (29 npm audit vulnerabilities at
-   last count, 2026-12-16) and there is no CI; add at least
-   typecheck + lint + unit on push.
+6. **Dependencies and CI** Review dependency changes and the latest workflow result for the release commit.
 7. **Housekeeping** — shut down the old Sydney Supabase project.

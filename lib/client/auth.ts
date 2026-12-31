@@ -85,20 +85,6 @@ function refreshOnce(): Promise<Response> {
   return inFlightRefresh.then((res) => res.clone())
 }
 
-export async function refreshToken(): Promise<{ ok: boolean; error: string | null }> {
-  try {
-    const res = await refreshOnce()
-    const json = (await res.json()) as ApiError
-    if (!res.ok) return { ok: false, error: json.error ?? 'Refresh failed' }
-    // Cookie-only refresh: a 200 means fresh httpOnly cookies were set.
-    // Clear any stale in-memory Bearer copy so it cannot shadow the cookie.
-    setAccessToken(null)
-    return { ok: true, error: null }
-  } catch {
-    return { ok: false, error: 'Network error' }
-  }
-}
-
 export async function getMe(): Promise<{ user: AuthUser | null; error: string | null }> {
   try {
     const token = getAccessToken()

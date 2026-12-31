@@ -109,23 +109,48 @@ test('template CRUD and preview work', async ({ page }) => {
   await expect(page.getByText('Browser Template')).toHaveCount(0)
 })
 
-test('sender-account CRUD, status, and simulated verification work', async ({ page }) => {
-  await login(page); await openTab(page, 'Resources', 'Senders')
-  await page.getByRole('button', { name: /Add Account/ }).first().click()
-  await page.getByLabel('Display Name').fill('Browser Sender')
-  await page.getByLabel('Sender Email').fill('sender@example.test')
-  await page.getByRole('button', { name: 'Add Account', exact: true }).click()
-  let row = page.getByRole('row', { name: /Browser Sender/ })
-  await row.getByRole('button', { name: 'Edit' }).click()
+test('Gmail setup can be cancelled and a disconnected sender can be edited and removed', async ({ page }) => {
+  let sender = {
+    id: 'fixture', ownerId: 'fixture-owner', name: 'Browser Sender', email: 'sender@example.test',
+    dailyLimit: 30, dailySent: 0, isActive: true, mailboxConnection: null,
+  }
+  let removed = false
+  const writes: string[] = []
+  await page.route('**/api/sender-accounts**', async route => {
+    const req = route.request()
+    const method = req.method()
+    if (method === 'GET' && new URL(req.url()).pathname === '/api/sender-accounts') {
+      const items = removed ? [] : [sender]
+      const pagination = { page: 1, limit: 20, total: items.length, totalPages: 1 }
+      return route.fulfill({ json: { success: true, data: { items, pagination } } })
+    }
+    writes.push(method)
+    if (!req.url().endsWith('/fixture')) return route.abort()
+    if (method === 'PATCH') sender = { ...sender, ...req.postDataJSON() }
+    else if (method === 'DELETE') removed = true
+    else return route.abort()
+    return route.fulfill({ json: { success: true, data: removed ? { deleted: true } : sender } })
+  })
+  await login(page)
+  await openTab(page, 'Resources', 'Senders')
+  await expect(page.getByText('Not connected', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Connect Gmail', exact: true }).first().click()
+  await expect(page.getByLabel('Sender Email')).toHaveValue('ada.admin@example.com')
+  await expect(page.getByRole('button', { name: 'Continue to Google' })).toBeVisible()
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  expect(writes).toEqual([])
+
+  const menu = page.getByRole('button', { name: 'More actions' })
+  await menu.click()
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
   await page.getByLabel('Display Name').fill('Browser Sender Updated')
   await page.getByRole('button', { name: 'Save Changes' }).click()
-  row = page.getByRole('row', { name: /Browser Sender Updated/ })
-  await row.getByRole('button', { name: /Verify/ }).click()
-  await expect(page.getByText(/simulated/i).last()).toBeVisible()
-  await row.getByRole('button', { name: 'Disable' }).click()
-  await expect(row).toContainText('Inactive')
-  await row.getByRole('button', { name: 'Delete' }).click()
+  await expect(page.getByText('Browser Sender Updated', { exact: true })).toBeVisible()
+  await menu.click()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
   await page.getByRole('button', { name: 'Remove Account' }).click()
+  await expect(page.getByText('sender@example.test')).toHaveCount(0)
+  expect(writes).toEqual(['PATCH', 'DELETE'])
 })
 
 test('follow-up task editing and completion work', async ({ page }) => {
@@ -207,16 +232,16 @@ test('public authentication and policy pages render', async ({ page }) => {
   }
 })
 
-test('activity, email history, and provider settings render and update', async ({ page }) => {
+test('activity, email history, and general settings render and update', async ({ page }) => {
   await login(page)
   await navigate(page, 'Dashboard')
   await expect(page.getByRole('heading', { name: 'Recent Activity' })).toBeVisible()
   await openTab(page, 'Outreach', 'Email History')
   await expect(page).toHaveURL(/\/outreach\?tab=email-history$/)
   await expect(page.getByLabel('Filter email history by member')).toBeVisible()
-  await openTab(page, 'Settings', 'Settings')
+  await openTab(page, 'Settings', 'General')
   await expect(page.getByLabel('Workspace Name')).toHaveValue('Northwind Outreach')
-  await page.getByLabel('Email Provider').selectOption('resend')
+  await expect(page.getByLabel('Email Provider')).toHaveCount(0)
   await page.getByRole('button', { name: 'Save Changes' }).click()
   await expect(page.getByText('Workspace settings saved')).toBeVisible()
 })

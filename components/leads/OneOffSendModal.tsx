@@ -8,6 +8,7 @@
  * step, and it goes through exactly the same eligibility, suppression, sender
  * assignment and daily-threshold rules as an automated sequence step.
  */
+import { ReplyTrackingNotice } from '@/components/replies/ReplyTrackingNotice'
 import { LeadReplyPanel } from './LeadReplyPanel'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import useSWR, { unstable_serialize, useSWRConfig } from 'swr'
@@ -403,6 +404,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
             )}
 
             <div className="space-y-3">
+              <ReplyTrackingNotice senderId={senderAccountId} />
               <div role="group" aria-label="Delivery time" className="grid grid-cols-2 rounded-xl bg-bg p-1 border border-border">
                 {['Send now', 'Schedule for later'].map((name, i) =>
                   <button key={name} type="button" aria-pressed={later === !!i} onClick={() => setLater(!!i)}

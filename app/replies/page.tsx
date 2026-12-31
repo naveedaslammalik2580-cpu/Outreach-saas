@@ -1,5 +1,6 @@
 'use client'
 
+import { ReplyTrackingNotice } from '@/components/replies/ReplyTrackingNotice'
 import { LoadError } from '@/components/ui/LoadError'
 
 import { useEffect, useState } from 'react'
@@ -95,6 +96,7 @@ export default function RepliesPage() {
           : `${pagination?.total ?? 0} ${handled ? 'handled' : 'unhandled'} ${pagination?.total === 1 ? 'reply' : 'replies'}. Marking one handled records that you have dealt with it — it never sends anything.`}
       />
 
+      <ReplyTrackingNotice detailed />
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4 border-b border-border">
       <div role="tablist" aria-label="Reply views" className="flex max-w-full gap-1 overflow-x-auto overflow-y-hidden">
         {([

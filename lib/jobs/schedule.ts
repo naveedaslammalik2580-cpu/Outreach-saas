@@ -3,7 +3,7 @@
  *
  * Kept import-free so the jobs status endpoint can list the schedule
  * without pulling every job (and the sending pipeline behind them) into
- * its bundle. `scheduler.ts` pairs each name with its job function.
+ * its bundle. `registry.ts` pairs each name with its job function.
  */
 export const JOB_SCHEDULE = [
   // Keep the sequence worker offset aligned with external cron schedules.

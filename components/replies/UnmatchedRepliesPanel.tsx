@@ -29,6 +29,10 @@ import {
 
 /** Why the resolver could not place a message, in words an operator can act on. */
 const REASONS: Record<string, string> = {
+  'sender-mismatch': 'Different sender. Verify the sender independently before recording a reply.',
+  'auto-reply': 'Automatic response. Check the return date before deciding whether to pause outreach.',
+  'delivery-status': 'Delivery report. Check the address and delivery history before sending again.',
+  'duplicate-other-conversation': 'Already linked to a different conversation. Check the original thread.',
   'no-threading-headers': 'No reply token or threading headers — probably a new message, not a reply',
   'no-matching-message': 'Addressed like a reply, but no message we sent matches it',
   'no-workspace-on-originating': 'The matched message has no workspace recorded',
@@ -63,6 +67,7 @@ export function UnmatchedRepliesPanel() {
   }
 
   const handleMarkAll = async () => {
+    if (!window.confirm('Mark all available messages across all pages as reviewed? This does not stop follow-ups or record replies.')) return
     setMarkingAll(true)
     const { data: result, error: err } = await markAllUnmatchedReviewed()
     setMarkingAll(false)
@@ -79,7 +84,7 @@ export function UnmatchedRepliesPanel() {
         <p className="text-xs text-muted max-w-2xl">
           Mail that reached the reply address but could not be matched to a message we sent. Only
           messages from senders who are leads in this workspace appear; anything that cannot be
-          placed unambiguously is kept but not shown.
+          placed unambiguously is kept but not shown. Reviewing does not stop follow-ups. For a verified human reply, open the lead and choose Record external reply.
         </p>
         <div className="flex gap-2 shrink-0">
           <Button variant="secondary" size="sm" onClick={() => { setIncludeReviewed((v) => !v); setPage(1) }}>

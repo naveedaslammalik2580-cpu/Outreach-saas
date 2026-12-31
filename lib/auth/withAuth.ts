@@ -42,10 +42,6 @@ export type AuthenticatedAccount = {
   updatedAt: Date
 }
 
-export type AuthenticatedRequest = NextRequest & {
-  auth: AuthContext
-}
-
 type ProtectedHandler = (
   request: NextRequest,
   context: AuthContext,

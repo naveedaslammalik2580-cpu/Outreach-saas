@@ -4,14 +4,9 @@ A multi-tenant email outreach platform: Next.js 14 (App Router), TypeScript,
 Tailwind CSS, Prisma, PostgreSQL via Supabase (Mumbai region), JWT auth, and
 Gmail for outreach. Resend handles account email and incoming replies.
 
-> **Project status — 2026-12-16.** Working locally against the real Supabase
-> database. Gmail own-mailbox sending was built and proven end to end locally
-> on 2026-12-16 (a connected sender's test email arrived in the recipient's
-> Gmail inbox). It is **not deployed**: Vercel is disconnected from GitHub, so
-> pushes to `main` do not deploy anything. See
-> [Current status](#current-status) and [Known limits](#known-limits) before
-> deploying — background jobs in particular will not work on Vercel serverless
-> as-is. Internal tool vs sellable SaaS is still undecided.
+> GitHub Actions checks pull requests and pushes to `main`. Verify the deployed
+> revision in the hosting dashboard and the external scheduler separately.
+> See [Current status](#current-status) and [Known limits](#known-limits).
 
 ---
 
@@ -103,13 +98,13 @@ used to enumerate a tenant.
 | Area | State |
 | --- | --- |
 | Frontend / backend | Working locally against the real database; pages consolidated into tabbed screens (Outreach, Resources, Settings). |
-| Database | Supabase Postgres (Mumbai), connected and in local use. Schema: **35 models, 18 enums, 15 migrations** in `prisma/`. |
+| Database | Supabase Postgres (Mumbai), connected and in local use. Schema: **38 models, 18 enums, 22 migrations** in `prisma/`. |
 | Gmail sending | Built and **proven locally 2026-12-16** (connected sender → Gmail inbox). Google app is in **Testing** mode: max 100 test users, refresh tokens expire after **7 days**, so connections need periodic reconnect until the app is verified/published. |
 | Resend | Account emails, incoming replies and historical delivery events. |
 | Tracking | Open pixel + signed click redirect built (clicks added 2026-12-16). |
 | Seed | Guarded development seed in `prisma/seed.ts`; demo logins exist **only if it has been seeded**. |
 | Workers / cron | External scheduler calls `POST /api/cron/run` for each job in `lib/jobs/schedule.ts`. |
-| Deployment | Not deployed. Vercel is disconnected from GitHub; pushes do not deploy. |
+| Deployment | Verify the deployed commit in the hosting dashboard. CI runs lint, typecheck, build and unit tests. |
 | Billing | `Plan` enum label only (`FREE`/`PRO`/`ENTERPRISE`). No Stripe, no plan limits enforced. |
 
 ---
@@ -121,7 +116,8 @@ Five flags gate everything that touches the outside world. They are
 string `true` means disabled.
 
 ```
-EMAIL_DELIVERY_ENABLED=false        # provider calls and sending
+TRANSACTIONAL_EMAIL_ENABLED=false   # verification, password resets, welcome and invites
+EMAIL_DELIVERY_ENABLED=false        # Gmail outreach
 BACKGROUND_JOBS_ENABLED=false       # workers, cron, retries, dispatch
 DATABASE_OPERATIONS_ENABLED=false   # all Prisma operations
 ALLOW_EXTERNAL_DIAGNOSTICS=false    # outbound diagnostic calls
@@ -136,7 +132,7 @@ Do not flip one to get past a guard.
 
 ### Prerequisites
 
-Node.js ≥ 20 and a configured `.env` (see `.env.example`).
+Node.js 22.x and a configured `.env` (see `.env.example`).
 
 ### Install
 
@@ -191,8 +187,12 @@ anywhere, and never commit it.**
 | `WORKER_DATABASE_URL` | Worker connection, restricted `outreach_worker` role. Only needed once `BACKGROUND_JOBS_ENABLED` is true. **No fallback** — the worker client refuses to start on any other role rather than quietly using `DATABASE_URL`. |
 | `SEED_DATABASE_URL` | Seed connection. Falls back to `MIGRATION_DATABASE_URL`, then `DIRECT_URL`. |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | 64-byte hex secrets. |
-| `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Transactional auth email. |
-| `RESEND_WEBHOOK_SECRET`, `RESEND_INBOUND_WEBHOOK_SECRET` | Webhook signature verification. |
+| `TRANSACTIONAL_EMAIL_ENABLED` | Set explicitly to `true` or `false` in production. Only lowercase `true` enables account mail, independently of Gmail outreach. |
+| `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Required for account email. Use a sender on a verified domain. |
+| `RESEND_INBOUND_API_KEY` | Required for inbound fetching when the outbound key lacks read access. |
+| `TRACKING_SECRET` | Required in production for signing tracking links. |
+| `CRON_SECRET` | Shared with the external scheduler to authenticate job requests. Keep it private. |
+| `RESEND_WEBHOOK_SECRET`, `RESEND_INBOUND_WEBHOOK_SECRET` | Use the outbound signing secret for email events and the inbound endpoint’s own signing secret for replies. The inbound handler falls back to the outbound secret when the inbound variable is absent. |
 | `INBOUND_REPLY_ADDRESS` | Reply-To for inbound reply routing. Legacy `INBOUND_EMAIL_ADDRESS` still works as a fallback. |
 | `NEXT_PUBLIC_APP_URL` | Public URL used in email links and the Gmail OAuth redirect. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Gmail mailbox OAuth (Google Cloud project with Gmail API enabled). Blank = Gmail connect feature off; Resend sending is unchanged. |
@@ -217,8 +217,7 @@ on the owner connection, or any database URL exposed through `NEXT_PUBLIC_*`.
 
 ### Database commands
 
-Migration authority is Prisma, and applied migrations are **immutable** (15 so
-far, including the 2026-12-16 mailbox-connection migrations).
+Migration authority is Prisma, and applied migrations are **immutable**.
 
 ```bash
 npm run db:migrate:status   # read-only
@@ -293,13 +292,13 @@ lib/
 ├── names/  retry/  safety/  security/  server/  templates/  workflow/  xlsx/
 
 prisma/
-├── schema.prisma      35 models, 18 enums
-├── migrations/        15 applied migrations — immutable
+├── schema.prisma      38 models, 18 enums
+├── migrations/        22 migrations — immutable
 └── seed.ts            Guarded development seed (demo logins only if seeded)
 
-tests/unit/            Unit suite (62 files, in-memory fakes)
+tests/unit/            Unit suite (in-memory fakes)
 tests/db/              Database tests (9 files)
-tests/browser/         Playwright specs (4 files) — manual, no CI
+tests/browser/         Playwright specs, run separately from CI
 ```
 
 ## Known limits
@@ -309,14 +308,11 @@ tests/browser/         Playwright specs (4 files) — manual, no CI
   registers no in-process timers. Legacy campaigns are retired. Existing
   messages stay in Email History and pending campaigns are never automatically
   converted into batches.
-- **Gmail connections expire.** The Google app is in Testing mode (100 test
-  users, 7-day refresh-token expiry). Publishing/verifying the app is the fix.
-- **Password reset and invite mail** only reaches the Resend account owner
-  (sandbox sender). Resend is the only account-email transport; a verified
-  Resend domain is the fix. Until then invites are created and listed as
-  pending, the admin
-  is warned the email could not be delivered, and Resend works once mail is
-  configured.
+- **Gmail OAuth.** Check the publishing status in Google Cloud and verify that
+  connected mailboxes remain authorized after access-token refresh.
+- **Password reset and invite mail.** Production startup rejects a Resend
+  sandbox address when account email is enabled. Test both flows with
+  controlled recipients before opening registration.
 - **No billing.** `Plan` is a label; no Stripe, no enforced limits.
 - **Team invites, no 2FA.** An admin invites by email with a role and brand
   assignment (Settings → Team); the invitee sets their own name and password
@@ -325,9 +321,7 @@ tests/browser/         Playwright specs (4 files) — manual, no CI
   auth.
 - **Replies inbound** needs Resend inbound configured (receiving domain,
   webhook, `RESEND_INBOUND_*`); without it, replies must be recorded manually.
-- **Housekeeping:** the old Sydney Supabase project still needs shutting down;
-  dependencies are old (29 npm audit vulnerabilities at last count,
-  2026-12-16); there is no CI.
+- **Housekeeping** Verify the status of the old Sydney project before any infrastructure changes. Review dependencies periodically.
 
 ## License
 

@@ -97,7 +97,13 @@ test('upcoming steps are returned even when sent history exceeds the cap', async
   // the shape the route reads directly to each row.
   const batch = { id: 'b1', name: 'Batch', state: 'SENDING', ownerId: 'admin1', senderAccount: null, steps: [] }
   for (const row of h.prisma.batchRecipientStep.rows) {
-    row['recipient'] = { leadId: 'lead1', leadName: 'L D', leadEmail: 'lea@example.invalid', leadCompany: 'A', batch }
+    // The workspace filter joins through recipientId before shaping the include.
+    const id = String(row['recipientId'])
+    const leadId = id === 'r1' ? 'lead1' : 'lead-' + id
+    if (id !== 'r1') {
+      await h.prisma.batchRecipient.create({ data: { id, batchId: 'b1', brandId: 'brand1', leadId } })
+    }
+    row['recipient'] = { leadId, leadName: 'L D', leadEmail: 'lea@example.invalid', leadCompany: 'A', batch }
   }
 
   const route = h.load<typeof import('../../app/api/followups/automated/route')>('app/api/followups/automated/route.js')
@@ -120,7 +126,7 @@ test('upcoming steps are returned even when sent history exceeds the cap', async
   assert.equal(items[0]!.id, 'upcoming', 'upcoming work is listed first')
   assert.ok(items.some((s) => s.state === 'SKIPPED'), 'the Skipped filter would always be empty')
   assert.ok(items.some((s) => s.state === 'FAILED'), 'the Failed filter would always be empty')
-  assert.ok(items.filter((s) => s.state !== 'PENDING').length <= 200, 'history keeps its own cap')
+  assert.ok(items.filter((s) => s.state !== 'PENDING').length === 200, 'history keeps its own cap')
 })
 
 // ── address → workspace ─────────────────────────────────────────────────────

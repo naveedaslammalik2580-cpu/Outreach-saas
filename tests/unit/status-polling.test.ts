@@ -12,7 +12,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { STATUS_POLLING, STATUS_REFRESH_MS } from '@/lib/client/polling'
+import { OVERVIEW_POLLING, STATUS_POLLING, STATUS_REFRESH_MS } from '@/lib/client/polling'
 
 const ROOT = path.resolve(__dirname, '..', '..', '..')
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8')
@@ -22,9 +22,7 @@ const POLLED = [
   'app/leads/[id]/page.tsx',
   'components/emails/EmailHistoryPanel.tsx',
   'app/replies/page.tsx',
-  'app/dashboard/page.tsx',
   'components/activity/RecentActivity.tsx',
-  'components/dashboard/MyPerformance.tsx',
   'components/notifications/NotificationBell.tsx',
 ]
 
@@ -40,6 +38,13 @@ const NOT_POLLED = [
 test('the refresh interval is 30 seconds', () => {
   assert.equal(STATUS_REFRESH_MS, 30_000)
   assert.deepEqual({ ...STATUS_POLLING }, { refreshInterval: 30_000 })
+})
+
+test('dashboard reports refresh once per minute while activity keeps its short interval', () => {
+  assert.equal(OVERVIEW_POLLING.refreshInterval, 60_000)
+  for (const file of ['app/dashboard/page.tsx', 'components/dashboard/MyPerformance.tsx']) {
+    assert.match(read(file), /OVERVIEW_POLLING,/)
+  }
 })
 
 test('status screens poll through the shared setting', () => {

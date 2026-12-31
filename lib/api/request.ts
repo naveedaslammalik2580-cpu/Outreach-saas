@@ -83,3 +83,10 @@ export function getClientIp(request: NextRequest): string {
 export function getOrCreateRequestId(request: NextRequest): string {
   return request.headers.get('x-request-id') ?? randomUUID()
 }
+
+/** Shared bounds for the leads, senders and templates lists. */
+export function listPagination(params: URLSearchParams) {
+  const page = Math.max(1, parseInt(params.get('page') ?? '1') || 1)
+  const limit = Math.min(100, Math.max(1, parseInt(params.get('limit') ?? '20') || 20))
+  return { page, limit, skip: (page - 1) * limit }
+}

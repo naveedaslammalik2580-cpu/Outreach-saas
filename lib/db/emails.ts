@@ -3,45 +3,6 @@ import { normalizeProviderMessageId } from '@/lib/email/messageId'
 import { leadDisplayName } from '@/lib/names/leadName'
 import { notifyUser } from '@/lib/server/notifications'
 
-export async function getEmailLogById(id: string) {
-  try {
-    return await prisma.emailLog.findUnique({
-      where: { id },
-      include: {
-        lead: { select: { firstName: true, lastName: true } },
-        sentBy: { select: { name: true } },
-      },
-    })
-  } catch (error) {
-    console.error('[emails:getEmailLogById]', error)
-    return null
-  }
-}
-
-export async function getEmailLogsByLead(leadId: string) {
-  try {
-    return await prisma.emailLog.findMany({
-      where: { leadId },
-      orderBy: { createdAt: 'desc' },
-    })
-  } catch (error) {
-    console.error('[emails:getEmailLogsByLead]', error)
-    return null
-  }
-}
-
-export async function getEmailLogsBySender(sentById: string) {
-  try {
-    return await prisma.emailLog.findMany({
-      where: { sentById },
-      orderBy: { createdAt: 'desc' },
-    })
-  } catch (error) {
-    console.error('[emails:getEmailLogsBySender]', error)
-    return null
-  }
-}
-
 // M-06 / L-05: add skip so callers can paginate through logs without
 // reloading from the beginning each time.
 /**
@@ -251,41 +212,6 @@ export async function markEmailOpened(id: string) {
 }
 
 /**
- * Records a reply against a delivered log. Conditional throughout: only an
- * ACCEPTED log in SENT/OPENED/CLICKED can move to REPLIED, so a BOUNCED or
- * FAILED log, or an UNCERTAIN claim row, is never overwritten. First reply
- * wins for `repliedAt`; a reply also implies an open. Kept for internal
- * callers — the manual status API no longer exposes REPLIED.
- */
-export async function markEmailReplied(id: string) {
-  try {
-    const now = new Date()
-    const eligible = {
-      id,
-      outcome: 'ACCEPTED' as const,
-      status: { in: ['SENT', 'OPENED', 'CLICKED'] as Array<'SENT' | 'OPENED' | 'CLICKED'> },
-    }
-    await prisma.emailLog.updateMany({
-      where: { ...eligible, repliedAt: null },
-      data: { repliedAt: now },
-    })
-    await prisma.emailLog.updateMany({
-      where: { ...eligible, openedAt: null },
-      data: { openedAt: now },
-    })
-    const { count } = await prisma.emailLog.updateMany({
-      where: eligible,
-      data: { status: 'REPLIED' },
-    })
-    if (count === 0) return null
-    return await prisma.emailLog.findUnique({ where: { id } })
-  } catch (error) {
-    console.error('[emails:markEmailReplied]', error)
-    return null
-  }
-}
-
-/**
  * Records that a tracked link was clicked — the click twin of
  * `recordEmailOpen`, with the same rules:
  *
@@ -340,53 +266,6 @@ export async function markEmailClicked(id: string) {
   } catch (error) {
     console.error('[emails:markEmailClicked]', error)
     return 0
-  }
-}
-
-/**
- * Marks a log bounced, conditionally: only from SCHEDULED/SENT/OPENED and
- * never over an UNCERTAIN outcome, so REPLIED/CLICKED engagement history
- * and unresolved sends are never overwritten by a late bounce signal.
- */
-export async function markEmailBounced(id: string) {
-  try {
-    const { count } = await prisma.emailLog.updateMany({
-      where: {
-        id,
-        status: { in: ['SCHEDULED', 'SENT', 'OPENED'] },
-        outcome: { not: 'UNCERTAIN' },
-      },
-      data: { status: 'BOUNCED', bouncedAt: new Date() },
-    })
-    if (count === 0) return null
-    return await prisma.emailLog.findUnique({ where: { id } })
-  } catch (error) {
-    console.error('[emails:markEmailBounced]', error)
-    return null
-  }
-}
-
-/**
- * Marks a log failed, conditionally: only from SCHEDULED/SENT/OPENED and
- * never over an UNCERTAIN outcome — an unresolved send must be reconciled,
- * not declared failed (which would make it retry-eligible). REPLIED/CLICKED
- * history likewise stands.
- */
-export async function markEmailFailed(id: string) {
-  try {
-    const { count } = await prisma.emailLog.updateMany({
-      where: {
-        id,
-        status: { in: ['SCHEDULED', 'SENT', 'OPENED'] },
-        outcome: { not: 'UNCERTAIN' },
-      },
-      data: { status: 'FAILED' },
-    })
-    if (count === 0) return null
-    return await prisma.emailLog.findUnique({ where: { id } })
-  } catch (error) {
-    console.error('[emails:markEmailFailed]', error)
-    return null
   }
 }
 

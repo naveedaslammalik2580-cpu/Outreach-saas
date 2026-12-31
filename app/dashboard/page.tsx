@@ -11,9 +11,9 @@ import { MyPerformance } from '@/components/dashboard/MyPerformance'
 import { MyTasksPanel } from '@/components/followups/MyTasksPanel'
 import { useAuth } from '@/lib/context/auth-context'
 import { useBrands } from '@/lib/context/brand-context'
-import { getUserMetrics, getAdminMetrics } from '@/lib/client/metrics'
-import type { UserMetrics, AdminMetrics } from '@/lib/db/types'
-import { STATUS_POLLING } from '@/lib/client/polling'
+import { getUserMetrics, getAdminOverview } from '@/lib/client/metrics'
+import type { UserMetrics, AdminOverview } from '@/lib/db/types'
+import { OVERVIEW_POLLING } from '@/lib/client/polling'
 
 const stages = [
   ['NEW', 'New', '#8462e5'],
@@ -39,7 +39,7 @@ function Rate({ label, value, color }: { label: string; value: number; color: st
   )
 }
 
-function MetricsContent({ metrics, admin }: { metrics: UserMetrics; admin?: AdminMetrics }) {
+function MetricsContent({ metrics, admin }: { metrics: UserMetrics; admin?: AdminOverview }) {
   const total = stages.reduce((sum, [key]) => sum + metrics.leadsPerStage[key], 0)
   return (
     <div className="mt-4 grid gap-4 lg:grid-cols-2">
@@ -113,8 +113,8 @@ export default function DashboardPage() {
   const [taskTab, setTaskTab] = useState<'pending' | 'completed'>('pending')
   const { data: metricsData, error, isLoading, isValidating, mutate } = useSWR(
     ['metrics', isAdmin ? 'admin' : 'member'],
-    () => (isAdmin ? getAdminMetrics() : getUserMetrics()),
-    STATUS_POLLING,
+    () => (isAdmin ? getAdminOverview() : getUserMetrics()),
+    OVERVIEW_POLLING,
   )
   const metrics = metricsData?.data
   const name = user?.name.trim().split(/\s+/)[0]
@@ -150,7 +150,7 @@ export default function DashboardPage() {
             <button type="button" disabled={isValidating} onClick={() => void mutate()} className="font-semibold text-accent hover:underline">Retry</button>
           </div>
         )}
-        {metrics && <MetricsContent metrics={metrics} admin={isAdmin ? metrics as AdminMetrics : undefined} />}
+        {metrics && <MetricsContent metrics={metrics} admin={isAdmin ? metrics as AdminOverview : undefined} />}
         <MyTasksPanel tab={taskTab} setTab={setTaskTab} isAdmin={isAdmin} refreshMetrics={() => void mutate()} />
         {!isAdmin && <MyPerformance />}
         <RecentActivity />
