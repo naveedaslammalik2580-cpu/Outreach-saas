@@ -6,7 +6,7 @@ import type { JobContext } from './types'
 export async function warmupCheckerJob(ctx: JobContext) {
   return runJob('warmup-checker', ctx, async () => {
     let promotedToWarm = 0
-    let demotedToWarming = 0
+    const demotedToWarming = 0
 
     const warmingAccounts = await prisma.senderAccount.findMany({
       where: { warmupStatus: 'WARMING', isActive: true },
