@@ -60,7 +60,7 @@ export async function readSignatureUpload(request: NextRequest): Promise<{ input
   try { metadata = JSON.parse(String(form.get('metadata'))) }
   catch { throw new SignatureInputError('Invalid signature fields.') }
   const parsed = signatureSchema.safeParse(metadata)
-  if (!parsed.success) throw new SignatureInputError(parsed.error.errors[0]?.message ?? 'Invalid signature fields.')
+  if (!parsed.success) throw new SignatureInputError(parsed.error.issues[0]?.message ?? 'Invalid signature fields.')
   const file = form.get('banner')
   if (file === null) return { input: parsed.data }
   if (typeof file === 'string' || !BANNER_TYPES.some(type => type === file.type) || !/\.(png|jpe?g|webp)$/i.test(file.name)) {

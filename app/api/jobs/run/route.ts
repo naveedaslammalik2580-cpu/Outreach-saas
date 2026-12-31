@@ -32,7 +32,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       const body: unknown = await request.json()
       const parsed = jobSchema.safeParse(body)
       if (!parsed.success) {
-        return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid job name')
+        return errorResponse(parsed.error.issues[0]?.message ?? 'Invalid job name')
       }
 
       const jobCtx: JobContext = {

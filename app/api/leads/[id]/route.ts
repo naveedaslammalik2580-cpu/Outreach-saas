@@ -68,7 +68,7 @@ export async function PATCH(
 
       const parsed = updateLeadSchema.safeParse(rawBody)
       if (!parsed.success) {
-        return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid input')
+        return errorResponse(parsed.error.issues[0]?.message ?? 'Invalid input')
       }
 
       const lead = await updateLead(params.id, parsed.data)

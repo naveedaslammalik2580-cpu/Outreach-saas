@@ -33,7 +33,7 @@ export async function PATCH(
       const body: unknown = await request.json()
       const parsed = statusSchema.safeParse(body)
       if (!parsed.success) {
-        return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid input')
+        return errorResponse(parsed.error.issues[0]?.message ?? 'Invalid input')
       }
 
       switch (parsed.data.status) {

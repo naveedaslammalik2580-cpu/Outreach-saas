@@ -43,7 +43,7 @@ test('a lead without a name is displayed by its email, never blank', () => {
 
 test('a lead can be created with only a brand and an email', () => {
   const parsed = createLeadSchema.safeParse({ brandId: 'b1', email: 'only@example.invalid' })
-  assert.ok(parsed.success, JSON.stringify(!parsed.success && parsed.error.errors))
+  assert.ok(parsed.success, JSON.stringify(!parsed.success && parsed.error.issues))
   assert.equal(parsed.data.firstName, '')
   assert.equal(parsed.data.lastName, '')
   assert.equal(parsed.data.company, '')

@@ -36,7 +36,7 @@ export async function PATCH(
       const body: unknown = await request.json()
       const parsed = warmupSchema.safeParse(body)
       if (!parsed.success) {
-        return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid input')
+        return errorResponse(parsed.error.issues[0]?.message ?? 'Invalid input')
       }
 
       const account = await updateWarmupStatus(params.id, parsed.data.status)

@@ -62,7 +62,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       const body: unknown = await request.json()
       const parsed = createLeadSchema.safeParse(body)
       if (!parsed.success) {
-        return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid input')
+        return errorResponse(parsed.error.issues[0]?.message ?? 'Invalid input')
       }
 
       // The brand is required and is checked against the caller's own access

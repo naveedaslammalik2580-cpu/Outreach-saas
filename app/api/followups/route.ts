@@ -42,7 +42,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       const body: unknown = await request.json()
       const parsed = createFollowUpSchema.safeParse(body)
       if (!parsed.success) {
-        return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid input')
+        return errorResponse(parsed.error.issues[0]?.message ?? 'Invalid input')
       }
 
       // The brand is taken from the lead rather than the request: a follow-up

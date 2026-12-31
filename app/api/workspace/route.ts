@@ -37,7 +37,7 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
       const body: unknown = await request.json()
       const parsed = updateWorkspaceSchema.safeParse(body)
       if (!parsed.success) {
-        return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid input')
+        return errorResponse(parsed.error.issues[0]?.message ?? 'Invalid input')
       }
 
       const { emailProvider: _legacy, ...workspace } = await prisma.workspace.update({

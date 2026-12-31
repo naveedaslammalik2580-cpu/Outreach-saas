@@ -8,7 +8,7 @@ import { templateSignatureModeSchema, validTemplateSignature, templateSignatureE
 export function sanitiseBody<T extends z.ZodTypeAny>(
   body: unknown,
   schema: T,
-): z.SafeParseReturnType<z.input<T>, z.output<T>> {
+): z.ZodSafeParseResult<z.output<T>> {
   return schema.safeParse(body)
 }
 

@@ -106,7 +106,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       const body: unknown = await request.json()
       const parsed = createBrandSchema.safeParse(body)
       if (!parsed.success) {
-        return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid input')
+        return errorResponse(parsed.error.issues[0]?.message ?? 'Invalid input')
       }
 
       const brand = await createBrand({

@@ -15,7 +15,7 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
       const body: unknown = await request.json()
       const parsed = updatePlanSchema.safeParse(body)
       if (!parsed.success) {
-        return errorResponse(parsed.error.errors[0]?.message ?? 'Invalid input')
+        return errorResponse(parsed.error.issues[0]?.message ?? 'Invalid input')
       }
 
       const workspace = await updateWorkspacePlan(ctx.workspaceId, parsed.data.plan as Plan)

@@ -128,7 +128,7 @@ export function SignaturesPanel() {
   const save = async (event: React.FormEvent) => {
     event.preventDefault()
     const parsed = signatureSchema.safeParse({ ...form, hotspots })
-    if (!parsed.success) return setFormError(parsed.error.errors[0]?.message ?? 'Check the signature fields.')
+    if (!parsed.success) return setFormError(parsed.error.issues[0]?.message ?? 'Check the signature fields.')
     if (!file && (!editing || removed)) return setFormError('Upload a banner image before saving.')
     setSaving(true); setFormError('')
     const body = new FormData()
