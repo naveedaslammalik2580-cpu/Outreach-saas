@@ -32,7 +32,7 @@
     "dotenv": "^16.3.1",
     "jose": "^5.2.0",
     "jsonwebtoken": "^9.0.2",
-    "next": "^14.2.0",
+    "next": "^16.5.3",
     "postcss": "^8.5.15",
     "prisma": "^5.22.0",
     "rate-limiter-flexible": "^11.1.0",
@@ -45,7 +45,7 @@
     "swr": "^2.4.1",
     "tailwindcss": "^3.4.19",
     "typescript": "^5.3.0",
-    "zod": "^3.22.4"
+    "zod": "^4.6.7"
   },
   "prisma": {
     "seed": "ts-node --compiler-options {\"module\":\"CommonJS\"} prisma/seed.ts"
@@ -56,8 +56,8 @@
     "@types/node": "^20.10.6",
     "@types/react": "^18.2.47",
     "@types/react-dom": "^18.2.18",
-    "eslint": "^8.56.0",
-    "eslint-config-next": "^14.2.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.5.3",
     "playwright": "^1.60.0",
     "ts-node": "^10.9.2"
   }
