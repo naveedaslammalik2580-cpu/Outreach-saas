@@ -3,7 +3,7 @@
 import { ReplyTrackingNotice } from '@/components/replies/ReplyTrackingNotice'
 import { LoadError } from '@/components/ui/LoadError'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { formatDistanceToNow } from 'date-fns'
 import useSWR from 'swr'
 import { DashboardLayout } from '@/components/layout/DashboardLayout'
@@ -35,7 +35,8 @@ type Tab = 'attention' | 'handled' | 'unmatched'
 export default function RepliesPage() {
   const { isAdmin, user } = useAuth()
   const [ownerId, setOwnerId] = useState('')
-  const [tab, setTab] = useState<Tab>('attention')
+  const [tab, setTab] = useState<Tab>(() => typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('tab') === 'unmatched' ? 'unmatched' : 'attention')
   const handled = tab === 'handled'
   // "Unmatched" is an admin-only tab; a member can never land on it, even by URL.
   const activeTab: Tab = tab === 'unmatched' && !isAdmin ? 'attention' : tab
@@ -43,9 +44,6 @@ export default function RepliesPage() {
 
   // `/replies?tab=unmatched` — where the old admin page now redirects. Read once
   // on mount; useSearchParams would force a Suspense boundary on this page.
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('tab') === 'unmatched') setTab('unmatched')
-  }, [])
   const [page, setPage] = useState(1)
   const [openConversation, setOpenConversation] = useState<string | null>(null)
   const [replyModal, setReplyModal] = useState<{ open: boolean; lead: Lead | null }>({

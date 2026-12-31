@@ -37,12 +37,12 @@ test('real database: signatures preserve isolation, concurrent defaults, image l
 
     const originalToken = created.signature.bannerImageUrl.split('/').pop()!
     const request = new NextRequest('http://localhost/api/signature-banners/test')
-    const image = await getBanner(request, { params: { token: originalToken } })
+    const image = await getBanner(request, { params: Promise.resolve({ token: originalToken }) })
     assert.equal(image.status, 200)
     assert.equal(image.headers.get('content-type'), 'image/png')
     assert.equal(image.headers.get('x-content-type-options'), 'nosniff')
     assert.deepEqual(Buffer.from(await image.arrayBuffer()), bytes)
-    assert.equal((await getBanner(request, { params: { token: created.signature.id } })).status, 404)
+    assert.equal((await getBanner(request, { params: Promise.resolve({ token: created.signature.id }) })).status, 404)
 
     // Three separate transactions contend for the same brand, including the
     // case where no existing default row can be locked.
@@ -59,7 +59,7 @@ test('real database: signatures preserve isolation, concurrent defaults, image l
     const replacement = await saveSignature(member, base, banner, created.signature.id)
     assert.ok(replacement.ok)
     assert.notEqual(replacement.signature.bannerImageUrl, created.signature.bannerImageUrl)
-    assert.equal((await getBanner(request, { params: { token: originalToken } })).status, 404)
+    assert.equal((await getBanner(request, { params: Promise.resolve({ token: originalToken }) })).status, 404)
     const replacementToken = replacement.signature.bannerImageUrl.split('/').pop()!
 
     await owner.brandMembership.deleteMany({ where: { workspaceId: a.workspaceId, userId: a.memberId } })
@@ -68,7 +68,7 @@ test('real database: signatures preserve isolation, concurrent defaults, image l
     await owner.brand.update({ where: { id: a.brandAId }, data: { status: 'ARCHIVED' } })
     assert.equal((await saveSignature(admin, base, banner, created.signature.id)).ok, false)
     assert.equal((await deleteSignature(admin, created.signature.id)).ok, true)
-    assert.equal((await getBanner(request, { params: { token: replacementToken } })).status, 404)
+    assert.equal((await getBanner(request, { params: Promise.resolve({ token: replacementToken }) })).status, 404)
     assert.equal((await deleteSignature(admin, defaultRow.id)).ok, true)
     assert.equal(await owner.emailSignature.count({ where: { workspaceId: a.workspaceId, isBrandDefault: true } }), 0)
 

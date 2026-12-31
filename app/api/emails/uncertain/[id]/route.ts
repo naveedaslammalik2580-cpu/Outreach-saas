@@ -15,8 +15,9 @@ export const dynamic = 'force-dynamic'
  */
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const params = await context.params
   return withActor(async (req, actor) => {
     if (!actor.isAdmin) return forbiddenResponse()
     const body = await readJson(req)

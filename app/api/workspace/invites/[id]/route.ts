@@ -10,8 +10,9 @@ import { Role } from '@/lib/db/types'
 /** Revokes a pending invite; its emailed link stops working immediately. */
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const params = await context.params
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
       const actor = await getUserById(ctx.userId)

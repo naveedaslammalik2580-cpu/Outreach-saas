@@ -26,7 +26,8 @@ export const dynamic = 'force-dynamic'
  * reads or writes anything but `clickedAt`, `openedAt`, `status` and the
  * campaign counter.
  */
-export async function GET(request: NextRequest, { params }: { params: { token: string } }): Promise<NextResponse> {
+export async function GET(request: NextRequest, context: { params: Promise<{ token: string }> }): Promise<NextResponse> {
+  const params = await context.params
   const target = verifyClickTrackingToken(params.token)
   if (!target) return new NextResponse(null, { status: 404 })
 
@@ -52,7 +53,8 @@ export async function GET(request: NextRequest, { params }: { params: { token: s
   })
 }
 
-export async function HEAD(_request: NextRequest, { params }: { params: { token: string } }): Promise<NextResponse> {
+export async function HEAD(_request: NextRequest, context: { params: Promise<{ token: string }> }): Promise<NextResponse> {
+  const params = await context.params
   // Link checkers probe with HEAD; answer without recording a click.
   return new NextResponse(null, { status: verifyClickTrackingToken(params.token) ? 200 : 404 })
 }

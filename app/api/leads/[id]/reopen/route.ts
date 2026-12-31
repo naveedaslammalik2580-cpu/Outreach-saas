@@ -8,8 +8,9 @@ import { reopenReplies } from '@/lib/server/replies'
 /** Puts a lead back in the needs-attention queue. Sends nothing. */
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const params = await context.params
   return withActor(async (_req, actor) => {
     const lead = await prisma.lead.findFirst({
       where: { id: params.id, workspaceId: actor.workspaceId },

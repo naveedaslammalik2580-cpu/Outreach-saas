@@ -8,6 +8,7 @@
  * step, and it goes through exactly the same eligibility, suppression, sender
  * assignment and daily-threshold rules as an automated sequence step.
  */
+import { useScheduleClock } from '@/lib/client/useScheduleClock'
 import { ReplyTrackingNotice } from '@/components/replies/ReplyTrackingNotice'
 import { LeadReplyPanel } from './LeadReplyPanel'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -98,10 +99,15 @@ function newIdempotencyNonce(): string {
     ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`
 }
 
-export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, showConversation = false }: Props) {
+export function OneOffSendModal(props: Props) {
+  // Each opening owns a fresh draft, send guard and idempotency nonce.
+  return props.isOpen ? <ComposeSession key={props.lead.id} {...props} /> : null
+}
+
+function ComposeSession({ isOpen, onClose, lead, ownerName, onSuccess, showConversation = false }: Props) {
   const { user } = useAuth()
   const [step, setStep] = useState<Step>('compose')
-  const [senderAccountId, setSenderAccountId] = useState('')
+  const [selectedSender, setSenderAccountId] = useState('')
   const [templateId, setTemplateId] = useState('')
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
@@ -110,7 +116,8 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
   const [scheduledAt, setScheduledAt] = useState('')
   const { data: workspace } = useSWR(isOpen && later ? 'workspace' : null, getWorkspace)
   const zone = resolveScheduleZone(workspace?.data?.timezone, browserTimeZone())
-  const validTime = !later || (!!scheduledAt && Date.parse(scheduledAt) > Date.now())
+  const now = useScheduleClock()
+  const validTime = !later || (!!scheduledAt && Date.parse(scheduledAt) > now)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
   // Set when the server refused an identical recent message: sending then
@@ -157,20 +164,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
   const templatesError = tplRes?.error ?? null
   const actingForSomeoneElse = Boolean(user && user.id !== lead.ownerId)
 
-  useEffect(() => {
-    if (!isOpen) return
-    setStep('compose')
-    setLater(false)
-    setScheduledAt('')
-    setTemplateId('')
-    setSubject('')
-    setBody('')
-    setError('')
-    setPauseSequence(false)
-    setDuplicateWarning(false)
-    setIdempotencyNonce(newIdempotencyNonce())
-    erroredRef.current = false
-  }, [isOpen])
+
 
   // Editing subject/body/sender after a failed attempt starts a new logical
   // send, so the nonce rotates on the first such edit. Edits before any
@@ -181,11 +175,7 @@ export function OneOffSendModal({ isOpen, onClose, lead, ownerName, onSuccess, s
     setIdempotencyNonce(newIdempotencyNonce())
   }
 
-  useEffect(() => {
-    if (eligible.length > 0 && !eligible.some((s) => s.id === senderAccountId)) {
-      setSenderAccountId(eligible[0]!.id)
-    }
-  }, [eligible, senderAccountId])
+  const senderAccountId = eligible.some(s => s.id === selectedSender) ? selectedSender : eligible[0]?.id ?? ''
 
   function applyTemplate(id: string) {
     setTemplateId(id)

@@ -19,8 +19,9 @@ import { principalBrandAccessWithin } from '@/lib/server/brandAccess'
  */
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const params = await context.params
   return withActor(async (req, actor) => {
     if (!actor.isAdmin) return forbiddenResponse()
 

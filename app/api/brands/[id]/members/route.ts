@@ -26,8 +26,9 @@ const membershipSchema = z.object({ userId: z.string().min(1) })
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const params = await context.params
   return withAuth(async (_req, ctx: AuthContext) => {
     const resolved = await resolveActor(ctx)
     if ('error' in resolved) return resolved.error
@@ -54,8 +55,9 @@ export async function GET(
 
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const params = await context.params
   return withAuth(async (_req, ctx: AuthContext) => {
     const resolved = await resolveActor(ctx)
     if ('error' in resolved) return resolved.error
@@ -108,8 +110,9 @@ export async function POST(
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const params = await context.params
   return withAuth(async (_req, ctx: AuthContext) => {
     const resolved = await resolveActor(ctx)
     if ('error' in resolved) return resolved.error

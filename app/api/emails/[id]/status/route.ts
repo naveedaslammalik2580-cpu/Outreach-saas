@@ -17,8 +17,9 @@ const statusSchema = z.object({
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const params = await context.params
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
       const resolved = await resolveActor(ctx)

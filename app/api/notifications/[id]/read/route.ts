@@ -12,8 +12,9 @@ import { markRead } from '@/lib/server/notifications'
  */
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const params = await context.params
   return withActor(async (_req, actor) => {
     const changed = await markRead(params.id, actor.userId, await notificationScope(actor, request.url))
     if (!changed) return notFoundResponse('Notification')

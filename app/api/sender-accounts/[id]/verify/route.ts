@@ -8,8 +8,9 @@ import { requireBrandAccess, requireWorkspaceAdmin } from '@/lib/server/brandAcc
 
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const params = await context.params
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
       const resolved = await resolveActor(ctx)

@@ -112,7 +112,7 @@ async function hit(h: Harness, token: string, headers: Record<string, string> = 
   const route = h.load<ClickRoute>('app/api/track/click/[token]/route.js')
   return route.GET(
     new NextRequest(`https://app.invalid/api/track/click/${token}`, { headers }),
-    { params: { token } },
+    { params: Promise.resolve({ token }) },
   )
 }
 
@@ -164,7 +164,7 @@ test('prefetch and HEAD redirect/answer without recording', async () => {
   const route = h.load<ClickRoute>('app/api/track/click/[token]/route.js')
   const head = await route.HEAD(
     new NextRequest(`https://app.invalid/api/track/click/${token}`, { method: 'HEAD' }),
-    { params: { token } },
+    { params: Promise.resolve({ token }) },
   )
   assert.equal(head.status, 200)
   assert.equal(row(h)['clickedAt'], null)

@@ -19,7 +19,8 @@ export const dynamic = 'force-dynamic'
  * Public by necessity (a mail client fetches it with no session). Nothing here
  * reads or writes anything but `openedAt`, `status` and the campaign counter.
  */
-export async function GET(_request: NextRequest, { params }: { params: { token: string } }): Promise<NextResponse> {
+export async function GET(_request: NextRequest, context: { params: Promise<{ token: string }> }): Promise<NextResponse> {
+  const params = await context.params
   const rfcMessageId = verifyOpenTrackingToken(params.token)
   if (rfcMessageId) {
     try {

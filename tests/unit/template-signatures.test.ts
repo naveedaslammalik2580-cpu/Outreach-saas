@@ -89,7 +89,7 @@ for (const kind of ['otherBrand', 'otherWorkspace', 'inactive', 'missing'] as co
     assert.equal((await h.route.POST(request('POST', { ...base, ...bad }))).status, 404)
     const created = await h.route.POST(request('POST', base))
     const row = (await created.json()).data
-    assert.equal((await h.item.PATCH(request('PATCH', bad), { params: { id: row.id } })).status, 404)
+    assert.equal((await h.item.PATCH(request('PATCH', bad), { params: Promise.resolve({ id: row.id }) })).status, 404)
     assert.equal(h.prisma.emailTemplate.rows[0]?.signatureMode, 'NONE')
     assert.equal(h.prisma.emailTemplate.rows.length, 1)
   })
@@ -103,12 +103,12 @@ test('edit switches between modes and clears the id; ordinary edits retain the c
     { signatureMode: 'BRAND_DEFAULT', signatureId: null },
     { signatureMode: 'NONE', signatureId: null },
   ]) {
-    const changed = await h.item.PATCH(request('PATCH', config), { params: { id: row.id } })
+    const changed = await h.item.PATCH(request('PATCH', config), { params: Promise.resolve({ id: row.id }) })
     assert.equal(changed.status, 200)
     const changedData = (await changed.json()).data
     assert.equal(changedData.signatureMode, config.signatureMode)
     assert.equal(changedData.signatureId, config.signatureId)
-    const edited = await h.item.PATCH(request('PATCH', { subject: 'Edited subject' }), { params: { id: row.id } })
+    const edited = await h.item.PATCH(request('PATCH', { subject: 'Edited subject' }), { params: Promise.resolve({ id: row.id }) })
     const editedData = (await edited.json()).data
     assert.equal(editedData.signatureMode, config.signatureMode)
     assert.equal(editedData.signatureId, config.signatureId)
@@ -119,7 +119,7 @@ test('deactivation retains references and copy-only edits; inactive signatures a
   const h = await setup()
   const row = (await (await h.route.POST(request('POST', { ...base, signatureMode: 'SPECIFIC', signatureId: ids.active }))).json()).data
   await h.prisma.emailSignature.update({ where: { id: ids.active }, data: { isActive: false } })
-  assert.equal((await h.item.PATCH(request('PATCH', { body: 'Copy only' }), { params: { id: row.id } })).status, 200)
+  assert.equal((await h.item.PATCH(request('PATCH', { body: 'Copy only' }), { params: Promise.resolve({ id: row.id }) })).status, 200)
   assert.equal(h.prisma.emailTemplate.rows[0]?.signatureId, ids.active)
   assert.deepEqual(await h.signatures.listSignatures(actor, 'http://localhost/api/signatures?brandId=brand1&active=true'), [])
   assert.equal((await h.route.POST(request('POST', { ...base, signatureMode: 'SPECIFIC', signatureId: ids.active }))).status, 404)
@@ -132,7 +132,7 @@ test('referenced deletion returns 409; clearing references permits deletion and 
   assert.equal(blocked.ok, false)
   if (!blocked.ok) assert.equal(blocked.status, 409)
   assert.equal(h.prisma.emailSignature.rows.some(row => row.id === ids.active), true)
-  await h.item.PATCH(request('PATCH', { signatureMode: 'BRAND_DEFAULT' }), { params: { id: row.id } })
+  await h.item.PATCH(request('PATCH', { signatureMode: 'BRAND_DEFAULT' }), { params: Promise.resolve({ id: row.id }) })
   assert.equal((await h.signatures.deleteSignature(actor, ids.active)).ok, true)
   assert.equal(h.prisma.emailTemplate.rows[0]?.signatureMode, 'BRAND_DEFAULT')
   assert.equal(h.prisma.emailTemplate.rows[0]?.signatureId, null)
@@ -142,23 +142,23 @@ test('unauthorized actors and revoked members cannot assign signatures or edit c
   const h = await setup()
   const config = { signatureMode: 'SPECIFIC', signatureId: ids.active }
   await h.prisma.emailTemplate.create({ data: { ...base, id: 'colleague', ownerId: 'admin1', workspaceId: 'ws1' } })
-  assert.equal((await h.item.PATCH(request('PATCH', config), { params: { id: 'colleague' } })).status, 404)
+  assert.equal((await h.item.PATCH(request('PATCH', config), { params: Promise.resolve({ id: 'colleague' }) })).status, 404)
   const row = (await (await h.route.POST(request('POST', base))).json()).data
   await h.prisma.brandMembership.deleteMany({ where: { userId: 'owner1' } })
   assert.equal((await h.route.POST(request('POST', { ...base, ...config }))).status, 404)
-  assert.equal((await h.item.PATCH(request('PATCH', config), { params: { id: row.id } })).status, 404)
+  assert.equal((await h.item.PATCH(request('PATCH', config), { params: Promise.resolve({ id: row.id }) })).status, 404)
   assert.equal(await h.templates.updateTemplate(row.id, { signatureMode: 'SPECIFIC', signatureId: ids.active }, actor), null)
 })
 
 test('GET/list responses retain minimal signature configuration and template deletion leaves signatures intact', async () => {
   const h = await setup()
   const row = (await (await h.route.POST(request('POST', { ...base, signatureMode: 'SPECIFIC', signatureId: ids.active }))).json()).data
-  const detail = (await (await h.item.GET(request('GET'), { params: { id: row.id } })).json()).data
+  const detail = (await (await h.item.GET(request('GET'), { params: Promise.resolve({ id: row.id }) })).json()).data
   assert.equal(detail.signatureId, ids.active)
   const listing = (await (await h.route.GET(request('GET'))).json()).data.items
   assert.equal(listing[0].signatureMode, 'SPECIFIC')
   assert.equal(JSON.stringify(listing).includes('bannerImageData'), false)
-  assert.equal((await h.item.DELETE(request('DELETE'), { params: { id: row.id } })).status, 200)
+  assert.equal((await h.item.DELETE(request('DELETE'), { params: Promise.resolve({ id: row.id }) })).status, 200)
   assert.equal(h.prisma.emailSignature.rows.some(row => row.id === ids.active), true)
   assert.equal(h.provider.calls.length, 0)
 })

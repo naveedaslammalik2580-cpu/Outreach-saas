@@ -80,14 +80,15 @@ export function SignaturesPanel() {
   const [deleteBusy, setDeleteBusy] = useState(false)
 
   useEffect(() => {
-    if (!file) { setLocalPreview(''); setImageDims(null); return }
-    const url = URL.createObjectURL(file)
-    setLocalPreview(url)
+    if (!localPreview) return
     const img = new Image()
     img.onload = () => setImageDims({ w: img.naturalWidth, h: img.naturalHeight })
-    img.src = url
-    return () => URL.revokeObjectURL(url)
-  }, [file])
+    img.src = localPreview
+    return () => {
+      img.onload = null
+      URL.revokeObjectURL(localPreview)
+    }
+  }, [localPreview])
 
   useEffect(() => {
     // When editing an existing signature without changing the banner, load the
@@ -96,6 +97,7 @@ export function SignaturesPanel() {
     const img = new Image()
     img.onload = () => setImageDims({ w: img.naturalWidth, h: img.naturalHeight })
     img.src = signaturePreviewUrl(editing.bannerImageUrl)
+    return () => { img.onload = null }
   }, [editing, file])
 
   const preview = file ? localPreview : removed ? '' : editing ? signaturePreviewUrl(editing.bannerImageUrl) : ''
@@ -113,7 +115,7 @@ export function SignaturesPanel() {
       showSocialLinks: signature.showSocialLinks, isBrandDefault: signature.isBrandDefault, isActive: signature.isActive,
     } : { ...emptyForm, brandId: brands.find(b => b.id === selectedId && b.status === 'ACTIVE')?.id ?? '' })
     setHotspots((signature?.hotspots ?? []) as Hotspot[])
-    setFile(null); setRemoved(false); setFileKey(value => value + 1); setFormError(''); setOpen(true)
+    setFile(null); setLocalPreview(''); setImageDims(null); setRemoved(false); setFileKey(value => value + 1); setFormError(''); setOpen(true)
   }, [brands, selectedId])
 
   // The button lives at the right end of the tabs row, not in its own row.
@@ -123,7 +125,7 @@ export function SignaturesPanel() {
   )
   useTabActions(addSignatureButton)
 
-  const close = () => { if (!saving) { setOpen(false); setFile(null); setHotspots([]); setImageDims(null) } }
+  const close = () => { if (!saving) { setOpen(false); setFile(null); setLocalPreview(''); setHotspots([]); setImageDims(null) } }
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -137,7 +139,7 @@ export function SignaturesPanel() {
     const result = await apiRequest(editing ? 'PATCH' : 'POST', editing ? `/api/signatures/${editing.id}` : '/api/signatures', body)
     setSaving(false)
     if (result.error) return setFormError(result.error)
-    setOpen(false); setFile(null); setHotspots([]); setImageDims(null)
+    setOpen(false); setFile(null); setLocalPreview(''); setHotspots([]); setImageDims(null)
     toast.success('Signature saved', { id: 'signature-result' })
     await mutate()
   }
@@ -204,10 +206,10 @@ export function SignaturesPanel() {
                 if (!BANNER_TYPES.some(type => type === selected.type) || selected.size === 0 || selected.size > BANNER_MAX_BYTES) {
                   event.target.value = ''; setFormError('Upload a PNG, JPG, or WebP image no larger than 2 MB.'); return
                 }
-                setFile(selected); setRemoved(false); setHotspots([]); setFormError('')
+                setImageDims(null); setLocalPreview(URL.createObjectURL(selected)); setFile(selected); setRemoved(false); setHotspots([]); setFormError('')
               }} />
             <p id="signature-banner-help" className="text-xs text-muted">Upload an existing PNG, JPG, or WebP banner, up to 2 MB. Your image is saved unchanged.</p>
-            {preview && <Button size="sm" variant="ghost" onClick={() => { setFile(null); setRemoved(true); setHotspots([]); setFileKey(value => value + 1) }}>Remove image</Button>}
+            {preview && <Button size="sm" variant="ghost" onClick={() => { setFile(null); setLocalPreview(''); setRemoved(true); setHotspots([]); setFileKey(value => value + 1) }}>Remove image</Button>}
             {removed && <p className="text-xs text-muted">A banner is required. Upload a replacement before saving, or Cancel to keep the saved image.</p>}
           </div>
 

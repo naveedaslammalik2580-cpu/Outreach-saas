@@ -10,8 +10,9 @@ export const dynamic = 'force-dynamic'
 /** Sender accounts assigned to one member. Members may only ask about themselves. */
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const params = await context.params
   return withActor(async (_req, actor) => {
     if (params.id !== actor.userId && !actor.isAdmin) return forbiddenResponse()
 

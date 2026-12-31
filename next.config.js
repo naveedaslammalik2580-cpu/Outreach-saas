@@ -17,11 +17,7 @@ const nextConfig = {
   //   NEXT_DIST_DIR=.next-scratch npm run dev -- --port 3101
   distDir: process.env.NEXT_DIST_DIR || '.next',
   reactStrictMode: true,
-  swcMinify: true,
-  experimental: {
-    typedRoutes: true,
-    instrumentationHook: true,
-  },
+  typedRoutes: true,
   images: {
     unoptimized: true,
   },

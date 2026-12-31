@@ -67,18 +67,18 @@ test('real database: SignatureAsset RLS, grants, versioning, and public asset ro
     // ── 2. public asset route: valid token → 200; unknown → 404 ─────────────
     const validToken = v1Assets[0]!.token
     const request = new NextRequest('http://localhost/api/signature-assets/test')
-    const image = await getAsset(request, { params: { token: validToken } })
+    const image = await getAsset(request, { params: Promise.resolve({ token: validToken }) })
     assert.equal(image.status, 200, 'valid token returns 200')
     assert.equal(image.headers.get('content-type'), v1Assets[0]!.mimeType)
     assert.equal(image.headers.get('x-content-type-options'), 'nosniff')
     assert.match(image.headers.get('cache-control') ?? '', /immutable/)
     assert.ok((await image.arrayBuffer()).byteLength > 0)
 
-    const stranger = await getAsset(request, { params: { token: '99999999-9999-4999-8999-999999999999' } })
+    const stranger = await getAsset(request, { params: Promise.resolve({ token: '99999999-9999-4999-8999-999999999999' }) })
     assert.equal(stranger.status, 404, 'unknown token returns 404')
     assert.equal(stranger.headers.get('content-type'), null, 'no content-type leak on 404')
 
-    const badShape = await getAsset(request, { params: { token: 'not-a-uuid' } })
+    const badShape = await getAsset(request, { params: Promise.resolve({ token: 'not-a-uuid' }) })
     assert.equal(badShape.status, 404, 'malformed token returns 404 without a query')
 
     // ── 3. edit → version N+1, N's assets survive ────────────────────────────
@@ -89,7 +89,7 @@ test('real database: SignatureAsset RLS, grants, versioning, and public asset ro
     assert.equal(v1After, v1Assets.length, 'previous version rows still exist')
     // Version N's public URL still resolves — this is what protects mail
     // already in inboxes.
-    const stillLive = await getAsset(request, { params: { token: validToken } })
+    const stillLive = await getAsset(request, { params: Promise.resolve({ token: validToken }) })
     assert.equal(stillLive.status, 200)
 
     // ── 4. delete keeps the assets ───────────────────────────────────────────
@@ -97,7 +97,7 @@ test('real database: SignatureAsset RLS, grants, versioning, and public asset ro
     assert.ok(removed.ok, 'delete succeeds despite existing assets')
     const orphaned = await owner.signatureAsset.count({ where: { signatureId: first.signature.id } })
     assert.ok(orphaned > 0, 'assets survive parent delete')
-    const stillLiveAfterDelete = await getAsset(request, { params: { token: validToken } })
+    const stillLiveAfterDelete = await getAsset(request, { params: Promise.resolve({ token: validToken }) })
     assert.equal(stillLiveAfterDelete.status, 200, 'public URL still serves after parent is deleted')
 
     // ── 5. RLS + grants match EmailSignature ─────────────────────────────────

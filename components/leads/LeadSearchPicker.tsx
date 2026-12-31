@@ -44,10 +44,15 @@ export function LeadSearchPicker({ id, value, onChange, disabled = false, placeh
   const inputRef = useRef<HTMLInputElement>(null)
 
   // Keep the text in step when the selection is set from outside (e.g. editing).
-  useEffect(() => { setQuery(value?.label ?? '') }, [value?.id, value?.label])
+  const selected = JSON.stringify([value?.id, value?.label])
+  const [previousSelection, setPreviousSelection] = useState(selected)
+  if (previousSelection !== selected) {
+    setPreviousSelection(selected)
+    setQuery(value?.label ?? '')
+  }
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setDebounced(query.trim()), LEAD_SEARCH_DEBOUNCE_MS)
+    const timer = window.setTimeout(() => { setDebounced(query.trim()); setActive(0) }, LEAD_SEARCH_DEBOUNCE_MS)
     return () => window.clearTimeout(timer)
   }, [query])
 
@@ -62,7 +67,6 @@ export function LeadSearchPicker({ id, value, onChange, disabled = false, placeh
   const results: Lead[] = data?.data?.items ?? []
   const loadError = data?.error ?? null
 
-  useEffect(() => { setActive(0) }, [debounced])
 
   const choose = (lead: Lead) => {
     const picked = { id: lead.id, label: leadDisplayName(lead) }

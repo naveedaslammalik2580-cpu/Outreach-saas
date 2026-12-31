@@ -450,7 +450,7 @@ test('#26 Gmail: send 5xx/malformed success ambiguous, 4xx definite, refresh fai
     return inits
   }
 
-  let inits = gmailStub(async () =>
+  const inits = gmailStub(async () =>
     new Response(JSON.stringify({ error: { message: 'boom' } }), { status: 500 }))
   let out = await send()
   assert.equal(out.ambiguous, true, 'Gmail 5xx is uncertain')

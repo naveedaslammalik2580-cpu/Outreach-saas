@@ -18,10 +18,10 @@ test('real reply content route permits owners/admins and hides inaccessible reco
   const authPath = path.resolve(__dirname, '../../lib/auth/withAuth.js')
   require.cache[authPath] = {
     id: authPath, filename: authPath, loaded: true,
-    exports: { withAuth: (handler: Function) => (request: unknown) => handler(request, { userId: actorId, workspaceId: 'forged-token-workspace' }) },
+    exports: { withAuth: (handler: (req: unknown, auth: { userId: string; workspaceId: string }) => Promise<Response>) => (request: unknown) => handler(request, { userId: actorId, workspaceId: 'forged-token-workspace' }) },
   } as unknown as NodeJS.Module
   const route = h.load<typeof import('../../app/api/leads/[id]/replies/route')>('app/api/leads/[id]/replies/route.js')
-  const read = (id: string) => route.GET({} as never, { params: { id } })
+  const read = (id: string) => route.GET({} as never, { params: Promise.resolve({ id }) })
   const own = await read('lead1')
   assert.equal(own.status, 200)
   assert.deepEqual((await own.json()).data.map((reply: { id: string }) => reply.id), ['reply1'])

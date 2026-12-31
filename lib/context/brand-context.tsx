@@ -88,12 +88,18 @@ export function BrandProvider({ children, pendingShell = null }: {
     }
   }, [pathname])
 
-  useEffect(() => {
-    setRequestBrand('__none__')
+  // Discard the old workspace before rendering children for a new identity.
+  const [previousKey, setPreviousKey] = useState(key)
+  if (key !== previousKey) {
+    setPreviousKey(key)
     setLoadedFor(null)
     setError(null)
+    setBrands([])
+    setSelectedId('__none__')
+  }
+  useEffect(() => {
+    setRequestBrand('__none__')
     if (user) void refresh()
-    else { setBrands([]); setSelectedId('__none__') }
     return () => { generation.current += 1 }
   }, [user, refresh])
   const select = (id: string) => {

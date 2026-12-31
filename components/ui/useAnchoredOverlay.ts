@@ -22,7 +22,11 @@ export function useAnchoredOverlay(width: number) {
     setOpen(true)
   }, [])
 
-  useLayoutEffect(() => { setOpen(false) }, [pathname])
+  const [previousPath, setPreviousPath] = useState(pathname)
+  if (previousPath !== pathname) {
+    setPreviousPath(pathname)
+    setOpen(false)
+  }
   useLayoutEffect(() => {
     if (!open) return
     const trigger = triggerRef.current

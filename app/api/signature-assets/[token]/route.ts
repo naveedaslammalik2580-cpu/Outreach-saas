@@ -14,7 +14,8 @@ export const dynamic = 'force-dynamic'
  * version rather than mutating an existing one — so `Cache-Control: immutable`
  * is genuinely safe here and lets mail-image proxies keep the piece.
  */
-export async function GET(_request: NextRequest, { params }: { params: { token: string } }) {
+export async function GET(_request: NextRequest, context: { params: Promise<{ token: string }> }) {
+  const params = await context.params
   const errorHeaders = {
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',

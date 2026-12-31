@@ -16,8 +16,9 @@ export const dynamic = 'force-dynamic'
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const params = await context.params
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
       const resolved = await resolveActor(ctx)
@@ -37,8 +38,9 @@ export async function GET(
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const params = await context.params
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
       const resolved = await resolveActor(ctx)
@@ -85,8 +87,9 @@ export async function PATCH(
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const params = await context.params
   return withAuth(async (_req, ctx: AuthContext) => {
     try {
       const resolved = await resolveActor(ctx)

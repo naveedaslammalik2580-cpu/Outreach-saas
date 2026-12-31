@@ -20,8 +20,9 @@ import { withActor } from '@/lib/server/route'
  */
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const params = await context.params
   return withActor(async (_req, actor) => {
     if (!actor.isAdmin) return forbiddenResponse()
     if (params.id === actor.userId) return errorResponse('You cannot remove yourself from the workspace.', 400)

@@ -13,8 +13,9 @@ import { setQualification } from '@/lib/server/replies'
  */
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const params = await context.params
   return withActor(async (req, actor) => {
     const lead = await prisma.lead.findFirst({
       where: { id: params.id, workspaceId: actor.workspaceId },

@@ -4,7 +4,8 @@ import { withActor } from '@/lib/server/route'
 import { deleteSignature, saveSignature } from '@/lib/server/signatures'
 import { readSignatureUpload, SignatureInputError } from '@/lib/server/signatureUpload'
 
-export function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const params = await context.params
   return withActor(async (req, actor) => {
     try {
       const { input, banner } = await readSignatureUpload(req)
@@ -17,7 +18,8 @@ export function PATCH(request: NextRequest, { params }: { params: { id: string }
   })(request)
 }
 
-export function DELETE(request: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const params = await context.params
   return withActor(async (_req, actor) => {
     const result = await deleteSignature(actor, params.id)
     return result.ok ? successResponse({ deleted: true }) : errorResponse(result.error, result.status)

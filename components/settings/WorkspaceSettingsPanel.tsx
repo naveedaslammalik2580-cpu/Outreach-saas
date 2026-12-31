@@ -2,7 +2,7 @@
 
 import { LoadError } from '@/components/ui/LoadError'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import useSWR from 'swr'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -23,20 +23,14 @@ function allTimeZones(): string[] {
 }
 
 export function WorkspaceSettingsPanel() {
-  const [workspaceName, setWorkspaceName] = useState('')
-  const [timezone, setTimezone] = useState('')
+  const [editedName, setWorkspaceName] = useState<string>()
+  const [editedZone, setTimezone] = useState<string>()
   const [saving, setSaving] = useState(false)
 
   const { data: workspaceData, error: workspaceError, isLoading: workspaceLoading, mutate: mutateWorkspace } = useSWR('workspace', getWorkspace)
 
-  useEffect(() => {
-    if (workspaceData?.data?.name) {
-      setWorkspaceName(workspaceData.data.name)
-    }
-    if (workspaceData?.data?.timezone) {
-      setTimezone(workspaceData.data.timezone)
-    }
-  }, [workspaceData?.data?.name, workspaceData?.data?.timezone])
+  const workspaceName = editedName ?? workspaceData?.data?.name ?? ''
+  const timezone = editedZone ?? workspaceData?.data?.timezone ?? ''
 
   const handleSaveWorkspace = async () => {
     if (!workspaceName.trim()) {

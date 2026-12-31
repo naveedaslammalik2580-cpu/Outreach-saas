@@ -91,7 +91,7 @@ const list = async (h: Harness, who: string, query = '') => {
 const mark = async (h: Harness, who: string, id: string) => {
   actorId = who
   const route = h.load<ItemRoute>('app/api/admin/unmatched-replies/[id]/route.js')
-  const res = await route.PATCH(new NextRequest('http://localhost/x', { method: 'PATCH' }), { params: { id } })
+  const res = await route.PATCH(new NextRequest('http://localhost/x', { method: 'PATCH' }), { params: Promise.resolve({ id }) })
   return res.status
 }
 

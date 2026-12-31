@@ -72,7 +72,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const bootstrap = useCallback(() => {
     const version = authVersion.current
-    setLoading(true)
     void getMe().then(({ user: u, error: e }) => {
       if (authVersion.current !== version) return
       setUser(u)
@@ -175,7 +174,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isAdmin = user?.role === 'ADMIN'
 
   return (
-    <AuthContext.Provider value={{ user, loading, error, retry: bootstrap, login, register, logout, isAdmin }}>
+    <AuthContext.Provider value={{ user, loading, error, retry: () => { setLoading(true); bootstrap() }, login, register, logout, isAdmin }}>
       {children}
     </AuthContext.Provider>
   )

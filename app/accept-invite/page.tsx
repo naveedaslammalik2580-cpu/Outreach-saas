@@ -21,7 +21,8 @@ function AcceptInviteContent() {
   const token = searchParams.get('token') ?? ''
 
   const [preview, setPreview] = useState<InvitePreview | null>(null)
-  const [previewError, setPreviewError] = useState('')
+  const [requestError, setPreviewError] = useState('')
+  const previewError = token ? requestError : 'This invite link is invalid or has expired.'
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -29,10 +30,7 @@ function AcceptInviteContent() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    if (!token) {
-      setPreviewError('This invite link is invalid or has expired.')
-      return
-    }
+    if (!token) return
     let cancelled = false
     fetch(`/api/auth/invite?token=${encodeURIComponent(token)}`)
       .then(async (res) => {

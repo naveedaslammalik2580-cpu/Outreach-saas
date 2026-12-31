@@ -140,9 +140,9 @@ test('a member reaches only their own template, and an admin reaches both', asyn
   await h.prisma.emailTemplate.create({ data: { id: 'tpl-theirs', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'admin1', name: 'Theirs', subject: 's', body: 'b', variables: [] } })
 
   actorId = 'owner1'
-  assert.equal((await item.GET(new NextRequest('http://localhost/x'), { params: { id: 'tpl-mine' } })).status, 200)
+  assert.equal((await item.GET(new NextRequest('http://localhost/x'), { params: Promise.resolve({ id: 'tpl-mine' }) })).status, 200)
   assert.equal(
-    (await item.PATCH(patch('http://localhost/x', { name: 'Renamed' }), { params: { id: 'tpl-mine' } })).status,
+    (await item.PATCH(patch('http://localhost/x', { name: 'Renamed' }), { params: Promise.resolve({ id: 'tpl-mine' }) })).status,
     200,
     'a member must be able to edit what they own',
   )
@@ -151,9 +151,9 @@ test('a member reaches only their own template, and an admin reaches both', asyn
   // membership is not ownership: this is the pair of checks that must stay
   // separate.
   for (const call of [
-    () => item.GET(new NextRequest('http://localhost/x'), { params: { id: 'tpl-theirs' } }),
-    () => item.PATCH(patch('http://localhost/x', { name: 'Hijacked' }), { params: { id: 'tpl-theirs' } }),
-    () => item.DELETE(del('http://localhost/x'), { params: { id: 'tpl-theirs' } }),
+    () => item.GET(new NextRequest('http://localhost/x'), { params: Promise.resolve({ id: 'tpl-theirs' }) }),
+    () => item.PATCH(patch('http://localhost/x', { name: 'Hijacked' }), { params: Promise.resolve({ id: 'tpl-theirs' }) }),
+    () => item.DELETE(del('http://localhost/x'), { params: Promise.resolve({ id: 'tpl-theirs' }) }),
   ]) {
     assert.equal((await call()).status, 404, 'a colleague’s template must read as absent')
   }
@@ -164,7 +164,7 @@ test('a member reaches only their own template, and an admin reaches both', asyn
   )
 
   actorId = 'admin1'
-  assert.equal((await item.GET(new NextRequest('http://localhost/x'), { params: { id: 'tpl-mine' } })).status, 200,
+  assert.equal((await item.GET(new NextRequest('http://localhost/x'), { params: Promise.resolve({ id: 'tpl-mine' }) })).status, 200,
     'an admin stays workspace-scoped across owners')
 })
 
@@ -174,7 +174,7 @@ test('a member deletes their own template and nobody else’s', async () => {
   await h.prisma.emailTemplate.create({ data: { id: 'tpl-mine', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'owner1', name: 'Mine', subject: 's', body: 'b', variables: [] } })
   actorId = 'owner1'
 
-  assert.equal((await item.DELETE(del('http://localhost/x'), { params: { id: 'tpl-mine' } })).status, 200)
+  assert.equal((await item.DELETE(del('http://localhost/x'), { params: Promise.resolve({ id: 'tpl-mine' }) })).status, 200)
   assert.equal(h.prisma.emailTemplate.rows.length, 0)
 })
 
@@ -185,12 +185,12 @@ test('editing a template whose brand was archived is refused', async () => {
   actorId = 'owner1'
 
   assert.equal(
-    (await item.PATCH(patch('http://localhost/x', { name: 'Revived' }), { params: { id: 'tpl-old' } })).status,
+    (await item.PATCH(patch('http://localhost/x', { name: 'Revived' }), { params: Promise.resolve({ id: 'tpl-old' }) })).status,
     404,
     'rewriting copy for an archived brand is new work',
   )
   // Deleting stays available, so an archived brand's leftovers can be cleared.
-  assert.equal((await item.DELETE(del('http://localhost/x'), { params: { id: 'tpl-old' } })).status, 200)
+  assert.equal((await item.DELETE(del('http://localhost/x'), { params: Promise.resolve({ id: 'tpl-old' }) })).status, 200)
 })
 
 // ── sender accounts ─────────────────────────────────────────────────────────
@@ -235,13 +235,13 @@ test('a member can read every sender on their brand but manages only their own',
   await h.prisma.senderAccount.create({ data: { id: 'snd-theirs', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'admin1', email: 'theirs@example.invalid', name: 'Theirs', isActive: true, warmupStatus: 'COLD', dailyLimit: 50, dailySent: 0 } })
 
   actorId = 'owner1'
-  assert.equal((await item.PATCH(patch('http://localhost/x', { name: 'Renamed' }), { params: { id: 'snd-mine' } })).status, 200)
+  assert.equal((await item.PATCH(patch('http://localhost/x', { name: 'Renamed' }), { params: Promise.resolve({ id: 'snd-mine' }) })).status, 200)
 
   // Senders are shared by brand, so reading one is fine; changing it is not.
-  assert.equal((await item.GET(new NextRequest('http://localhost/x'), { params: { id: 'snd-theirs' } })).status, 200)
+  assert.equal((await item.GET(new NextRequest('http://localhost/x'), { params: Promise.resolve({ id: 'snd-theirs' }) })).status, 200)
   for (const call of [
-    () => item.PATCH(patch('http://localhost/x', { isActive: true }), { params: { id: 'snd-theirs' } }),
-    () => item.DELETE(del('http://localhost/x'), { params: { id: 'snd-theirs' } }),
+    () => item.PATCH(patch('http://localhost/x', { isActive: true }), { params: Promise.resolve({ id: 'snd-theirs' }) }),
+    () => item.DELETE(del('http://localhost/x'), { params: Promise.resolve({ id: 'snd-theirs' }) }),
   ]) {
     assert.equal((await call()).status, 404)
   }
@@ -251,11 +251,11 @@ test('a member can read every sender on their brand but manages only their own',
     'a refused edit still changed the row',
   )
 
-  assert.equal((await item.DELETE(del('http://localhost/x'), { params: { id: 'snd-mine' } })).status, 200)
+  assert.equal((await item.DELETE(del('http://localhost/x'), { params: Promise.resolve({ id: 'snd-mine' }) })).status, 200)
   assert.equal(h.prisma.senderAccount.rows.length, before + 1, 'delete removed more than the one record')
 
   actorId = 'admin1'
-  assert.equal((await item.PATCH(patch('http://localhost/x', { name: 'Admin edit' }), { params: { id: 'snd-theirs' } })).status, 200,
+  assert.equal((await item.PATCH(patch('http://localhost/x', { name: 'Admin edit' }), { params: Promise.resolve({ id: 'snd-theirs' }) })).status, 200,
     'an admin keeps workspace-wide management')
 })
 
@@ -264,13 +264,13 @@ test('losing a brand assignment withdraws access to records already created in i
   const item = h.load<TemplateItemRoute>('app/api/templates/[id]/route.js')
   await h.prisma.emailTemplate.create({ data: { id: 'tpl-mine', workspaceId: 'ws1', brandId: 'brand1', ownerId: 'owner1', name: 'Mine', subject: 's', body: 'b', variables: [] } })
   actorId = 'owner1'
-  assert.equal((await item.GET(new NextRequest('http://localhost/x'), { params: { id: 'tpl-mine' } })).status, 200)
+  assert.equal((await item.GET(new NextRequest('http://localhost/x'), { params: Promise.resolve({ id: 'tpl-mine' }) })).status, 200)
 
   await h.prisma.brandMembership.deleteMany({ where: { userId: 'owner1', brandId: 'brand1' } })
 
   // Ownership alone is not enough — brand access is re-derived per request.
-  assert.equal((await item.GET(new NextRequest('http://localhost/x'), { params: { id: 'tpl-mine' } })).status, 404)
-  assert.equal((await item.PATCH(patch('http://localhost/x', { name: 'X' }), { params: { id: 'tpl-mine' } })).status, 404)
+  assert.equal((await item.GET(new NextRequest('http://localhost/x'), { params: Promise.resolve({ id: 'tpl-mine' }) })).status, 404)
+  assert.equal((await item.PATCH(patch('http://localhost/x', { name: 'X' }), { params: Promise.resolve({ id: 'tpl-mine' }) })).status, 404)
 })
 
 // ── template list: admin oversight and usage ────────────────────────────────

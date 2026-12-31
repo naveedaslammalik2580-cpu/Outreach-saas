@@ -13,18 +13,14 @@ type Status = 'loading' | 'success' | 'error'
 function VerifyEmailContent() {
   const searchParams = useSearchParams()
   const token = searchParams.get('token') ?? ''
-  const [status, setStatus] = useState<Status>('loading')
-  const [message, setMessage] = useState('')
+  const [result, setStatus] = useState<Status>('loading')
+  const [detail, setMessage] = useState('')
+  const status = token ? result : 'error'
+  const message = token ? detail : 'This link is incomplete. Open the full link from your verification email.'
   const called = useRef(false)
 
   useEffect(() => {
-    if (called.current || !token) {
-      if (!token) {
-        setStatus('error')
-        setMessage('This link is incomplete. Open the full link from your verification email.')
-      }
-      return
-    }
+    if (called.current || !token) return
     called.current = true
 
     const verify = async () => {

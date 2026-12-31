@@ -91,7 +91,7 @@ const listAs = async (h: Harness, who: string, query = '') => {
 const getAs = async (h: Harness, who: string, id: string) => {
   actorId = who
   const route = h.load<LeadItemRoute>('app/api/leads/[id]/route.js')
-  return (await route.GET(new NextRequest('http://localhost/x'), { params: { id } })).status
+  return (await route.GET(new NextRequest('http://localhost/x'), { params: Promise.resolve({ id }) })).status
 }
 
 test('an admin sees every member’s leads in their own workspace, and no others', async () => {

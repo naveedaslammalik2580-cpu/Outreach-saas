@@ -155,7 +155,7 @@ type PixelRoute = typeof import('@/app/api/track/open/[token]/route')
 
 async function hit(h: Harness, token: string) {
   const route = h.load<PixelRoute>('app/api/track/open/[token]/route.js')
-  const res = await route.GET(new NextRequest(`https://app.invalid/api/track/open/${token}`), { params: { token } })
+  const res = await route.GET(new NextRequest(`https://app.invalid/api/track/open/${token}`), { params: Promise.resolve({ token }) })
   assert.equal(res.status, 200)
   assert.equal(res.headers.get('content-type'), 'image/gif')
   assert.match(res.headers.get('cache-control') ?? '', /no-store/)
