@@ -109,46 +109,29 @@ export default function LeadDetailPage() {
 
   return (
     <DashboardLayout title="Leads">
+      <div className="flex flex-wrap items-center justify-between gap-x-4">
       <BackLink href="/leads" label="Back to leads" />
       <PageHeader
         title={leadDisplayName(lead)}
         subtitle={lead.company}
         actions={
-          <div className="flex items-center gap-2">
-            {/* Automation first: enrol the lead, or jump to where it is running. */}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" disabled={lead.unsubscribed} onClick={() => setSendOpen(true)}>Send email</Button>
             {lead.activeBatchId ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => router.push(`/batches/${lead.activeBatchId}` as Route)}
-              >
-                View batch
-              </Button>
+              <Button variant="secondary" size="sm" onClick={() => router.push(`/batches/${lead.activeBatchId}` as Route)}>View batch</Button>
             ) : (
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={lead.unsubscribed}
-                onClick={() => setBatchOpen(true)}
-              >
-                Add to batch
-              </Button>
+              <Button variant="secondary" size="sm" disabled={lead.unsubscribed} onClick={() => setBatchOpen(true)}>Add to batch</Button>
             )}
             <ActionMenu
               label={`More actions for ${leadDisplayName(lead)}`}
               items={[
-                {
-                  label: 'Send one-off email',
-                  onSelect: () => setSendOpen(true),
-                  disabled: lead.unsubscribed,
-                  hint: lead.unsubscribed ? 'This lead has unsubscribed' : undefined,
-                },
                 { label: 'Record external reply', onSelect: () => setExternalOpen(true) },
               ]}
             />
           </div>
         }
       />
+      </div>
 
       {lead && (
         <AddToBatchModal
@@ -177,12 +160,12 @@ export default function LeadDetailPage() {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 space-y-6">
-          <div className="bg-bg2 border border-border rounded-card p-6">
-            <h2 className="text-lg font-semibold text-ink mb-4">Lead Info</h2>
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
+        <div className="min-w-0 lg:col-span-2 space-y-6">
+          <div className="min-w-0 rounded-2xl border border-border bg-bg2 p-5 shadow-sm sm:p-6">
+            <h2 className="text-lg font-semibold text-ink mb-4">Contact details</h2>
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 text-sm">
               {[
-                ['Email', <span key="e" className="text-accent font-mono text-xs">{lead.email}</span>],
+                ['Email', <span key="e" className="text-ink">{lead.email}</span>],
                 ['Company', lead.company],
                 ['Phone', lead.phone ?? '—'],
                 ['LinkedIn', lead.linkedinUrl ? (
@@ -196,17 +179,17 @@ export default function LeadDetailPage() {
                 ['Stage', stageBadge(lead.stage)],
                 ['Status', lead.unsubscribed ? <Badge key="us" variant="danger" label="Unsubscribed" /> : <Badge key="ac" variant="success" label="Active" />],
                 ['Added', format(new Date(lead.createdAt), 'MMM d, yyyy')],
-              ].map(([label, val]) => (
+              ].filter(([, val]) => val && val !== '—').map(([label, val]) => (
                 <div key={String(label)}>
                   <dt className="text-xs text-muted uppercase tracking-wide mb-0.5">{label}</dt>
-                  <dd className="text-ink">{val}</dd>
+                  <dd className="text-ink [overflow-wrap:anywhere]">{val}</dd>
                 </div>
               ))}
             </dl>
             {lead.notes && (
               <div className="mt-4 pt-4 border-t border-border">
                 <p className="text-xs text-muted uppercase tracking-wide mb-1">Notes</p>
-                <p className="text-sm text-ink">{lead.notes}</p>
+                <p className="text-sm text-ink whitespace-pre-wrap [overflow-wrap:anywhere]">{lead.notes}</p>
               </div>
             )}
           </div>
@@ -214,8 +197,8 @@ export default function LeadDetailPage() {
           {/* Reply content is authorized for lead owners and workspace admins. */}
           <LeadReplyPanel leadId={id} />
 
-          <div className="bg-bg2 border border-border rounded-card p-6">
-            <h2 className="text-lg font-semibold text-ink mb-4">Email History ({emails.length})</h2>
+          <div className="min-w-0 rounded-2xl border border-border bg-bg2 p-5 shadow-sm sm:p-6">
+            <h2 className="text-lg font-semibold text-ink mb-4">Email history ({emails.length})</h2>
             {emails.length === 0 ? (
               <p className="text-muted text-sm">No emails sent to this lead.</p>
             ) : (
@@ -254,14 +237,15 @@ export default function LeadDetailPage() {
 
         <div className="space-y-4">
           <div className="bg-bg2 border border-border rounded-card p-5">
-            <h3 className="text-xs font-medium text-muted uppercase tracking-wide mb-3">Update Stage</h3>
+            <label htmlFor="lead-stage" className="mb-3 block font-semibold">Update stage</label>
             <select
+              id="lead-stage"
               value={lead.stage}
               onChange={(e) => void handleStageChange(e.target.value)}
               disabled={updatingStage || lead.unsubscribed}
               className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg3 border border-border text-ink outline-none focus:border-accent disabled:opacity-50"
             >
-              {STAGES.map((s) => <option key={s} value={s}>{s}</option>)}
+              {STAGES.map((s) => <option key={s} value={s}>{s.charAt(0) + s.slice(1).toLowerCase()}</option>)}
             </select>
           </div>
 

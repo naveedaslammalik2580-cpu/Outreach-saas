@@ -1,6 +1,9 @@
 'use client'
 
 import { useState } from 'react'
+import './email-history.css'
+import { LineIcon } from '@/components/ui/LineIcon'
+import { LoadError } from '@/components/ui/LoadError'
 import useSWR from 'swr'
 import { format } from 'date-fns'
 import { UncertainSends } from '@/components/emails/UncertainSends'
@@ -24,7 +27,7 @@ const FILTERS: { value: Bucket | 'all'; label: string }[] = [
 ]
 
 /**
- * Which of the five buckets an email sits in, by how far it got. The status
+ * Which of the six buckets an email sits in, by how far it got. The status
  * column moves forward as events land (SENT → OPENED → REPLIED), and the
  * timestamps record the same moments, so either signal counts: a reply means
  * it was also opened, and a bounce is a failure.
@@ -74,7 +77,7 @@ export function EmailHistoryPanel() {
   const { data: membersData } = useSWR(isAdmin ? MEMBERS_KEY : null, getMembers)
 
   // Admin-only data: not requested at all for a member.
-  const { data, error, isLoading } = useSWR(
+  const { data, error, isLoading, mutate } = useSWR(
     isAdmin ? ['admin-emails', userFilter] : null,
     () => listEmails(200, undefined, userFilter || undefined),
     STATUS_POLLING,
@@ -112,95 +115,111 @@ export function EmailHistoryPanel() {
       */}
       <UncertainSends />
 
-      <div className="mb-5">
-        <h2 className="text-lg font-semibold tracking-tight text-ink">Email history</h2>
-        <p className="mt-1 text-sm text-muted">Search and counts cover the latest 200 emails for the selected user filter.</p>
-      </div>
-      <div className="flex gap-2 flex-wrap items-center mb-4" role="group" aria-label="Filter email history">
-        {FILTERS.map((f) => (
-          <button
-            key={f.value}
-            type="button"
-            aria-pressed={filter === f.value}
-            onClick={() => setFilter(f.value)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium min-h-[32px] transition-colors ${
-              filter === f.value
-                ? 'bg-accent/15 text-accent border border-accent/40'
-                : 'text-muted border border-border hover:text-ink'
-            }`}
-          >
-            {f.label}
-          </button>
-        ))}
-        <select
-          aria-label="Filter email history by member"
-          value={userFilter}
-          onChange={(e) => setUserFilter(e.target.value)}
-          className="px-3 py-1.5 rounded-lg text-sm bg-bg2 border border-border text-ink outline-none focus:border-accent cursor-pointer min-h-[32px]"
-        >
-          <option value="">All users</option>
-          {(membersData?.data ?? []).map((m) => (
-            <option key={m.id} value={m.id}>{m.name}</option>
-          ))}
-        </select>
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search email..."
-          aria-label="Search email history"
-          className="ml-auto w-full sm:w-56 px-3 py-1.5 rounded-lg text-sm bg-bg2 border border-border text-ink placeholder-muted outline-none focus:border-accent"
-        />
-      </div>
-
-      <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 mb-4">
-        {FILTERS.slice(1).map((f) => (
-          <div key={f.value} className="rounded-xl border border-border bg-bg2 px-3 py-2 text-center">
-            <p className="text-lg font-semibold text-ink leading-tight">{stats[f.value as Bucket]}</p>
-            <p className="text-xs text-muted">{f.label}</p>
-          </div>
-        ))}
-      </div>
-
-      {error && <p className="text-danger text-sm mb-4">Failed to load emails.</p>}
-
-      {isLoading ? (
-        <div className="flex flex-col gap-2" aria-label="Loading emails">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="rounded-xl border border-border bg-bg2 px-4 py-3 animate-pulse">
-              <div className="h-4 w-1/3 rounded bg-border/60" />
-              <div className="h-3 w-1/2 rounded bg-border/40 mt-2" />
+      <section className="email-history rounded-2xl border border-border bg-bg2 shadow-sm" aria-labelledby="history-heading">
+        <header className="border-b border-border p-4 sm:p-5">
+          <div className="history-toolbar">
+            <div>
+              <h2 id="history-heading" className="text-lg font-semibold text-ink">Email history</h2>
+              <p id="history-scope" className="mt-1 text-sm text-muted">Search and counts cover the latest 200 emails{userFilter ? ' for this user' : ''}.</p>
             </div>
-          ))}
-        </div>
-      ) : visible.length === 0 ? (
-        <div className="rounded-xl border border-border bg-bg2 px-4 py-6 text-center">
-          <p className="text-sm font-semibold text-ink">
-            {emails.length === 0 ? 'No emails yet' : 'No emails match'}
-          </p>
-        </div>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {visible.map((e) => {
-            const leadName = e.lead ? leadDisplayName({ ...e.lead, email: e.to }) : e.to
-            return (
-              <li key={e.id} className="rounded-xl border border-border bg-bg2 px-4 py-3">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-semibold text-ink truncate">
-                    {leadName}{e.subject ? ` — ${e.subject}` : ''}
-                  </span>
-                  <span className="ml-auto">{emailStatusBadge(e.status, e.outcome)}</span>
-                </div>
-                <p className="text-xs text-muted mt-1 truncate">
-                  <span className="font-mono">{e.to}</span>
-                  {e.sentBy?.name ? ` · Sent by ${e.sentBy.name}` : ''}
-                  {` · ${format(new Date(e.createdAt), 'MMM d, HH:mm')}`}
-                </p>
-              </li>
-            )
-          })}
-        </ul>
-      )}
+            <div className="history-fields">
+              <div className="relative min-w-0">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted">
+                  <LineIcon name="search" size={17} />
+                </span>
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search name, email or subject"
+                  aria-label="Search email history"
+                  aria-describedby="history-scope"
+                  className="h-11 w-full rounded-lg border border-border bg-bg2 pl-10 pr-3 text-sm text-ink placeholder-muted focus:border-accent focus:ring-2 focus:ring-accent/15"
+                />
+              </div>
+              <select
+                aria-label="Filter email history by member"
+                value={userFilter}
+                onChange={(e) => setUserFilter(e.target.value)}
+                className="h-11 w-full min-w-0 cursor-pointer truncate rounded-lg border border-border bg-bg2 px-3 text-sm text-ink focus:border-accent focus:ring-2 focus:ring-accent/15"
+              >
+                <option value="">All users</option>
+                {(membersData?.data ?? []).map((m) => (
+                  <option key={m.id} value={m.id}>{m.name}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="history-statuses mt-4" role="group" aria-label="Filter email history">
+            {FILTERS.map((f) => (
+              <button
+                key={f.value}
+                type="button"
+                aria-pressed={filter === f.value}
+                onClick={() => setFilter(f.value)}
+                className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors ${
+                  filter === f.value
+                    ? 'border-accent/20 bg-[#efecff] text-accent'
+                    : 'border-border text-muted hover:bg-bg hover:text-ink'
+                }`}
+              >
+                {f.label}
+                {data?.data && <span className="text-xs tabular-nums">{f.value === 'all' ? emails.length : stats[f.value]}</span>}
+              </button>
+            ))}
+          </div>
+        </header>
+
+        {error || data?.error ? (
+          <div className="p-4"><LoadError subject="email history" retry={() => void mutate()} /></div>
+        ) : isLoading ? (
+          <div className="divide-y divide-border" role="status" aria-label="Loading emails">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="animate-pulse p-5">
+                <div className="h-4 w-1/3 rounded bg-border/60" />
+                <div className="mt-2 h-3 w-1/2 rounded bg-border/40" />
+              </div>
+            ))}
+          </div>
+        ) : visible.length === 0 ? (
+          <div className="px-4 py-12 text-center" role="status">
+            <p className="text-sm font-semibold text-ink">
+              {filter !== 'all' || query || userFilter ? 'No emails match your filters' : 'No emails yet'}
+            </p>
+            {(filter !== 'all' || query || userFilter) && (
+              <button type="button" className="mt-3 text-sm font-medium text-accent hover:underline"
+                onClick={() => { setFilter('all'); setSearch(''); setUserFilter('') }}>
+                Clear filters
+              </button>
+            )}
+          </div>
+        ) : (
+          <ul className="divide-y divide-border" aria-label="Email history results">
+            {visible.map((e) => {
+              const leadName = e.lead ? leadDisplayName({ ...e.lead, email: e.to }) : e.to
+              return (
+                <li key={e.id} className="history-row px-4 py-4 sm:px-5">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-ink" title={leadName}>{leadName}</p>
+                    {leadName !== e.to && <p className="mt-1 truncate text-xs text-muted" title={e.to}>{e.to}</p>}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm text-ink" title={e.subject || undefined}>{e.subject || '(No subject)'}</p>
+                    {e.sentBy?.name && <p className="mt-1 truncate text-xs text-muted">Sent by {e.sentBy.name}</p>}
+                  </div>
+                  <div className="history-meta">
+                    {emailStatusBadge(e.status, e.outcome)}
+                    <time className="text-xs tabular-nums text-muted" dateTime={new Date(e.createdAt).toISOString()}>
+                      {format(new Date(e.createdAt), 'MMM d, HH:mm')}
+                    </time>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </section>
     </>
   )
 }

@@ -1,7 +1,8 @@
+import { LineIcon, type IconName } from './LineIcon'
 import { Button } from './Button'
 
 interface EmptyStateProps {
-  icon?: string
+  icon?: IconName
   title: string
   description?: string
   action?: {
@@ -10,18 +11,18 @@ interface EmptyStateProps {
   }
 }
 
-export function EmptyState({ icon = '◇', title, description, action }: EmptyStateProps) {
+export function EmptyState({ icon = 'tools', title, description, action }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-bg2 py-8 px-4 text-center">
-      <div className="w-12 h-12 rounded-xl bg-bg3 border border-border flex items-center justify-center text-2xl mb-3">
-        <span aria-hidden="true" className="text-accent leading-none">{icon}</span>
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-border bg-bg2 py-12 px-5 shadow-sm text-center">
+      <div className="mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-[#f1eeff] text-accent">
+        <LineIcon name={icon} size={23} />
       </div>
-      <p className="text-sm font-semibold text-ink mb-1.5">{title}</p>
+      <p className="text-lg font-semibold tracking-tight text-ink">{title}</p>
       {description && (
-        <p className="text-xs text-muted max-w-xs leading-relaxed mb-5">{description}</p>
+        <p className="mt-2 text-sm text-muted max-w-sm leading-relaxed">{description}</p>
       )}
       {action && (
-        <Button size="sm" onClick={action.onClick}>
+        <Button className="mt-4" size="sm" onClick={action.onClick}>
           {action.label}
         </Button>
       )}

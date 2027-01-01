@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { pageMetadata } from '@/lib/marketing/metadata'
 
+import { SiteNav } from '@/components/marketing/SiteNav'
 import { Footer } from '@/components/marketing/Footer'
 export const metadata: Metadata = pageMetadata({
   title: 'Privacy Policy — Tetramagnet',
@@ -12,13 +13,9 @@ export const metadata: Metadata = pageMetadata({
 export default function PrivacyPage() {
   return (
     <>
+      <SiteNav />
     <div className="min-h-screen bg-bg text-ink">
       <div className="max-w-3xl mx-auto px-6 py-12">
-        <div className="mb-8">
-          <Link href="/" className="text-2xl font-extrabold tracking-tight">
-            Tetra<span className="text-accent">magnet</span>
-          </Link>
-        </div>
 
         <h1 className="text-3xl font-bold mb-2">Privacy Policy</h1>
         <p className="text-sm text-muted mb-10">Effective date: 20 December 2026 · Last updated: December 2026</p>

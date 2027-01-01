@@ -83,7 +83,7 @@ export default function NotificationsPage() {
 
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <div
-          className="flex rounded-lg border border-border overflow-hidden"
+          className="flex gap-1 rounded-xl border border-border bg-bg2 p-1 shadow-sm"
           role="group"
           aria-label="Read filter"
         >
@@ -99,9 +99,9 @@ export default function NotificationsPage() {
                 resetPage()
               }}
               aria-pressed={unreadOnly === option.value}
-              className={`px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
                 unreadOnly === option.value
-                  ? 'bg-accent/15 text-accent'
+                  ? 'bg-[#efecff] text-accent'
                   : 'text-muted hover:text-ink'
               }`}
             >

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { pageMetadata } from '@/lib/marketing/metadata'
 import Link from 'next/link'
+import { SiteNav } from '@/components/marketing/SiteNav'
 import { Footer } from '@/components/marketing/Footer'
 
 export const metadata: Metadata = pageMetadata({
@@ -12,6 +13,7 @@ export const metadata: Metadata = pageMetadata({
 export default function AboutPage() {
   return (
     <>
+      <SiteNav />
       <main className="pricing-page">
         <div className="pricing-inner contact-inner">
           <p className="pricing-eyebrow">ABOUT</p>

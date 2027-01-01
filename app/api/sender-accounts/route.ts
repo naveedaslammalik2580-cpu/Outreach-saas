@@ -25,13 +25,14 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       if ('error' in resolved) return resolved.error
       const brandCtx = await resolveBrandContext(resolved.actor, request.url)
 
-      // Every sender on the caller's brands, whoever created it: senders are
-      // shared by brand. Admins hold every brand, so they see the workspace.
+      const team = searchParams.get('view') === 'team'
+      if (team && !resolved.actor.isAdmin) return errorResponse('Admin access required.', 403)
       const result = await withDatabaseRetry(() => getSenderAccountsPage(
-        resolved.actor.workspaceId,
+        resolved.actor,
         skip,
         limit,
         scopedBrandIds(brandCtx),
+        team,
       ))
       if (!result) return errorResponse('Failed to fetch sender accounts', 500)
 

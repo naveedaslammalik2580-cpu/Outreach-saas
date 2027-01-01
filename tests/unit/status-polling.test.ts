@@ -42,7 +42,7 @@ test('the refresh interval is 30 seconds', () => {
 
 test('dashboard reports refresh once per minute while activity keeps its short interval', () => {
   assert.equal(OVERVIEW_POLLING.refreshInterval, 60_000)
-  for (const file of ['app/dashboard/page.tsx', 'components/dashboard/MyPerformance.tsx']) {
+  for (const file of ['app/dashboard/page.tsx', 'app/dashboard/reports/page.tsx', 'components/dashboard/MyPerformance.tsx']) {
     assert.match(read(file), /OVERVIEW_POLLING,/)
   }
 })

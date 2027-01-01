@@ -51,13 +51,36 @@ function batchLike(overrides: Record<string, unknown> = {}) {
         ],
       },
     ],
-    senderAccount: { id: 'snd1', name: 'Owner Sender', email: 'owner-sender@example.com', isActive: true },
+    senderAccount: { id: 'snd1', ownerId: 'owner1', name: 'Owner Sender', email: 'owner-sender@example.com', isActive: true },
     owner: { id: 'owner1', name: 'Olive Owner', defaultSenderAccountId: 'snd1' },
     ...overrides,
   }
 }
 
 // ── approval snapshots ──────────────────────────────────────────────────────
+
+test('a legacy shared sender is hidden from the batch and its quota is never read', async () => {
+  const h = createHarness()
+  await seedBasics(h.prisma)
+  const { serializeBatch } = h.load<typeof import('@/lib/server/batchSerializer')>('lib/server/batchSerializer.js')
+  const foreign = batchLike({
+    senderAccountId: 'snd2',
+    senderAccount: { id: 'snd2', ownerId: 'admin1', email: 'private@example.com', name: 'Private', dailyLimit: 99, isActive: true },
+    approvedSnapshot: 'snd2',
+  })
+  const keys: string[] = []
+  const result = await serializeBatch(foreign as never, {
+    memo(key, compute) { keys.push(key); return compute() },
+  }, { approvalCheck: false })
+  assert.equal(result.senderAccountId, null)
+  assert.equal(result.senderEmail, null)
+  assert.equal(result.senderName, null)
+  assert.equal(result.senderActive, false)
+  assert.equal(result.approvedSnapshot, null)
+  assert.ok(!keys.some(key => key.startsWith('usage:')))
+  const mine = await serializeBatch(batchLike() as never, undefined, { approvalCheck: false })
+  assert.equal(mine.senderEmail, 'owner-sender@example.com')
+})
 
 test('an unapproved batch never reports that it needs re-approval', async () => {
   const h = createHarness()

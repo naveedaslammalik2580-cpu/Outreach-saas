@@ -32,7 +32,7 @@ test('every old list URL redirects to its new tab', async () => {
     '/signatures': '/resources?tab=signatures',
     '/brands': '/settings?tab=brands',
     '/team-performance': '/settings?tab=performance',
-    '/activity': '/dashboard',
+    '/activity': '/dashboard/reports',
   }
   const bySource = new Map((await redirects()).map((r) => [r.source, r.destination]))
   for (const [source, destination] of Object.entries(expected)) {
@@ -60,11 +60,11 @@ test('the merged list pages no longer exist, so nothing competes with the redire
 
 // ── sidebar ─────────────────────────────────────────────────────────────────
 
-test('the sidebar lists Dashboard, Leads, Outreach, Replies and Resources, with Settings for admins', () => {
+test('the sidebar lists Today, Leads, Outreach, Replies, Tasks, Email tools and Reports, with Settings for admins', () => {
   const sidebar = read('components', 'layout', 'Sidebar.tsx')
   const list = sidebar.slice(sidebar.indexOf('const NAV_ITEMS'), sidebar.indexOf('const SETTINGS_ITEM'))
   const hrefs = Array.from(list.matchAll(/href: '([^']+)'/g), (m) => m[1])
-  assert.deepEqual(hrefs, ['/dashboard', '/leads', '/outreach', '/replies', '/resources'])
+  assert.deepEqual(hrefs, ['/dashboard', '/leads', '/outreach', '/replies', '/dashboard/tasks', '/resources', '/dashboard/reports'])
   assert.match(sidebar, /const SETTINGS_ITEM: NavItem = \{ href: '\/settings'/)
   assert.ok(!/'\/notifications'/.test(sidebar), 'Notifications is reached from the bell, not the sidebar')
   assert.ok(!/ADMIN_ITEMS/.test(sidebar), 'the old admin list is back')
@@ -121,7 +121,7 @@ test('Settings stays admin-only and renders no tab for a member', () => {
 // ── dashboard ───────────────────────────────────────────────────────────────
 
 test('the dashboard shows Recent Activity: ten entries, then View all', () => {
-  const dashboard = read('app', 'dashboard', 'page.tsx')
+  const dashboard = read('app', 'dashboard', 'reports', 'page.tsx')
   assert.match(dashboard, /<RecentActivity \/>/)
   assert.ok(dashboard.indexOf('<MetricsContent') < dashboard.indexOf('<RecentActivity />'), 'the feed belongs below the metrics')
   const feed = read('components', 'activity', 'RecentActivity.tsx')
@@ -134,7 +134,7 @@ test('the dashboard shows Recent Activity: ten entries, then View all', () => {
 test('dashboard cards link to the new tabs', () => {
   const dashboard = read('app', 'dashboard', 'page.tsx')
   assert.match(dashboard, /href="\/outreach\?tab=batches"/)
-  assert.match(dashboard, /href="#tasks".*setTaskTab/)
+  assert.match(dashboard, /href="\/dashboard\/tasks"/)
   assert.ok(!dashboard.includes('/outreach?tab=follow-ups'))
   assert.match(read('components', 'followups', 'MyTasksPanel.tsx'), /id="tasks"/)
   for (const route of ['/resources?tab=senders', '/replies', '/outreach?tab=scheduled', '/leads']) {

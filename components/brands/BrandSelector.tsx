@@ -15,7 +15,7 @@ export function BrandSelector() {
     <select
       aria-label="Brand"
       title="Brand"
-      className="h-9 max-w-[180px] truncate rounded-lg border border-border bg-bg2 px-2.5 text-sm text-ink outline-none focus:border-accent disabled:opacity-60"
+      className="h-9 max-w-[26vw] sm:max-w-[180px] truncate rounded-lg border border-border bg-bg2 px-2.5 text-sm text-ink outline-none focus:border-accent disabled:opacity-60"
       value={selectedId}
       onChange={(e) => select(e.target.value)}
       disabled={!brands.length && !isAdmin}

@@ -124,7 +124,7 @@ test('a member’s overdue follow-ups are those scheduled before today, not befo
 })
 
 test('the dashboard shows a Click Rate card now that clicks are recorded', () => {
-  const page = read('app', 'dashboard', 'page.tsx')
+  const page = read('app', 'dashboard', 'reports', 'page.tsx')
   assert.match(page, /label="Click Rate"/)
   assert.match(page, /label="Open Rate"/)
   assert.match(page, /label="Reply Rate"/)
@@ -132,10 +132,10 @@ test('the dashboard shows a Click Rate card now that clicks are recorded', () =>
 
 // ── sidebar ─────────────────────────────────────────────────────────────────
 
-test('the wordmark is large, two-tone, and has a tagline under it', () => {
+test('the sidebar pairs the brand mark with grouped navigation', () => {
   const sidebar = read('components', 'layout', 'Sidebar.tsx')
-  assert.match(sidebar, /className="block text-2xl font-bold[^"]*"[\s\S]*?Tetra<span className="text-accent">magnet<\/span>/)
-  assert.match(sidebar, /<p className="mt-1\.5 text-xs text-muted">Cold email outreach<\/p>/)
+  assert.match(sidebar, /<BrandMark[^]*?Tetramagnet/)
+  assert.match(sidebar, />Workspace<[^]*?>Manage</)
 })
 
 test('Settings is pinned to the bottom, outside the scrolling list', () => {
@@ -150,8 +150,9 @@ test('Settings is pinned to the bottom, outside the scrolling list', () => {
   assert.match(sidebar, /fixed inset-y-0 left-0 h-\[100dvh\]/)
 })
 
-test('the active item is white text on a solid violet background', () => {
+test('the active item is violet on lavender and marks the current page', () => {
   const sidebar = read('components', 'layout', 'Sidebar.tsx')
-  assert.match(sidebar, /\? 'bg-\[rgb\(124,58,237\)\] text-white font-semibold/)
+  assert.ok(sidebar.includes('bg-[#efecff] text-accent font-semibold'))
+  assert.ok(sidebar.includes("aria-current={active ? 'page' : undefined}"))
   assert.ok(!/bg-accent\/10 text-accent/.test(sidebar), 'the low-contrast gold active state is back')
 })

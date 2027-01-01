@@ -9,8 +9,8 @@
  * steps send through the automatic worker, and per-batch send-due remains
  * the controlled recovery path on the batch itself.
  */
-import { ReplyTrackingNotice } from '@/components/replies/ReplyTrackingNotice'
 import { useMemo, useState } from 'react'
+import { LoadError } from '@/components/ui/LoadError'
 import useSWR from 'swr'
 import Link from 'next/link'
 import type { Route } from 'next'
@@ -89,11 +89,6 @@ export function AutomatedStepsList() {
 
   return (
     <div>
-      <div className="mb-5 space-y-2">
-        <ReplyTrackingNotice />
-        <h2 className="text-lg font-semibold text-ink tracking-tight">Automated follow-ups</h2>
-        <p className="mt-1 text-sm text-muted">Review upcoming messages. Pausing a batch stops all its pending steps.</p>
-      </div>
       <div className="flex gap-2 flex-wrap items-center mb-4" role="group" aria-label="Filter automated emails">
         {FILTERS.map((f) => (
           <button
@@ -101,10 +96,10 @@ export function AutomatedStepsList() {
             type="button"
             aria-pressed={filter === f.value}
             onClick={() => setFilter(f.value)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium min-h-[32px] transition-colors ${
+            className={`px-3 py-1.5 rounded-lg text-sm font-medium min-h-10 transition-colors ${
               filter === f.value
-                ? 'bg-accent/15 text-accent border border-accent/40'
-                : 'text-muted border border-border hover:text-ink'
+                ? 'bg-[#efecff] text-accent border border-accent/20'
+                : 'text-muted bg-bg2 border border-border hover:text-ink'
             }`}
           >
             {f.label}
@@ -114,21 +109,19 @@ export function AutomatedStepsList() {
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search lead..."
+          placeholder="Search leads or batches"
           aria-label="Search follow-ups"
-          className="ml-auto w-full sm:w-56 px-3 py-1.5 rounded-lg text-sm bg-bg2 border border-border text-ink placeholder-muted outline-none focus:border-accent"
+          className="ml-auto min-h-10 w-full sm:w-64 px-3 py-1.5 rounded-lg text-sm bg-bg2 border border-border text-ink placeholder-muted outline-none focus:border-accent"
         />
       </div>
 
-      {error && <p className="text-danger text-sm mb-4">Failed to load automated emails.</p>}
-
-      {isLoading ? (
+      {error || data?.error ? <LoadError subject="follow-ups" retry={() => void mutate()} /> : isLoading ? (
         <div className="flex flex-col gap-2">
           {Array.from({ length: 4 }).map((_, i) => <FollowUpRowSkeleton key={i} />)}
         </div>
       ) : steps.length === 0 ? (
         <div className="rounded-xl border border-border bg-bg2 px-4 py-6 text-center">
-          <p className="text-sm font-semibold text-ink">No follow-up emails here</p>
+          <p className="text-sm font-semibold text-ink">No follow-up emails</p>
           <p className="mt-2 text-sm text-muted">{filter !== 'all' || search ? 'Try another search or filter.' : 'Add a follow-up step when you review a batch.'}</p>
         </div>
       ) : (

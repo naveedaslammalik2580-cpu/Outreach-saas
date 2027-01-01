@@ -1,12 +1,13 @@
 'use client'
 
-import { ReplyTrackingNotice } from '@/components/replies/ReplyTrackingNotice'
 import { LoadError } from '@/components/ui/LoadError'
 
 import { useState } from 'react'
 import { formatDistanceToNow } from 'date-fns'
 import useSWR from 'swr'
 import { DashboardLayout } from '@/components/layout/DashboardLayout'
+import { useRouter } from 'next/navigation'
+import { TabStrip } from '@/components/ui/TabStrip'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
@@ -87,37 +88,18 @@ export default function RepliesPage() {
 
   return (
     <DashboardLayout title="Replies">
-      <PageHeader
-        title="Replies"
-        subtitle={activeTab === 'unmatched'
-          ? 'Inbound mail that could not be matched to a message you sent.'
-          : `${pagination?.total ?? 0} ${handled ? 'handled' : 'unhandled'} ${pagination?.total === 1 ? 'reply' : 'replies'}. Marking one handled records that you have dealt with it — it never sends anything.`}
-      />
-
-      <ReplyTrackingNotice detailed />
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4 border-b border-border">
-      <div role="tablist" aria-label="Reply views" className="flex max-w-full gap-1 overflow-x-auto overflow-y-hidden">
-        {([
-          { value: 'attention' as Tab, label: 'Needs attention' },
-          { value: 'handled' as Tab, label: 'Handled' },
-          ...(isAdmin ? [{ value: 'unmatched' as Tab, label: 'Unmatched' }] : []),
-        ]).map((item) => (
-          <button
-            key={item.value}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === item.value}
-            onClick={() => { setTab(item.value); setPage(1) }}
-            className={`whitespace-nowrap px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
-              activeTab === item.value ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-ink'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <PageHeader title="Replies" />
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <TabStrip<Tab> label="Reply views" active={activeTab}
+          tabs={[
+            { id: 'attention', label: 'Needs attention' },
+            { id: 'handled', label: 'Handled' },
+            ...(isAdmin ? [{ id: 'unmatched' as Tab, label: 'Unmatched' }] : []),
+          ]}
+          onSelect={id => { setTab(id); setPage(1) }}
+        />
       {isAdmin && activeTab !== 'unmatched' && (
-        <label className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted max-w-full flex-wrap pb-1.5">
+        <label className="flex items-center gap-2 text-sm font-medium text-muted max-w-full flex-wrap">
           Responsible user
           <select className="max-w-full min-w-0 h-9 rounded-lg border border-border bg-bg2 px-2.5 text-sm normal-case tracking-normal text-ink"
             value={ownerId} onChange={(event) => { setOwnerId(event.target.value); setPage(1) }}>
@@ -128,16 +110,18 @@ export default function RepliesPage() {
       )}
       </div>
 
+      <div role="tabpanel" id={'tabpanel-' + activeTab} aria-labelledby={'tab-' + activeTab}>
       {activeTab === 'unmatched' ? <UnmatchedRepliesPanel /> : (<>
       {loadError && <LoadError subject="replies" retry={() => void mutate()} />}
 
       {!isLoading && !loadError && items.length === 0 ? (
         <EmptyState
-          icon="✅"
+          icon="check"
           title={handled ? 'No handled replies' : "You're all caught up"}
         />
       ) : (
         <div className="flex flex-col gap-3">
+          {!isLoading && !loadError && <p className="text-sm text-muted">{pagination?.total ?? items.length} {handled ? 'handled' : 'awaiting review'} · Mark handled updates the inbox without sending an email.</p>}
           {isLoading
             ? Array.from({ length: 5 }).map((_, i) => (
                 <div key={i} className="h-20 rounded-xl bg-bg2 animate-pulse" />
@@ -172,6 +156,8 @@ export default function RepliesPage() {
         </div>
       )}
       </>)}
+
+      </div>
 
       {replyModal.lead && (
         <OneOffSendModal
@@ -208,6 +194,7 @@ function ReplyCard({
   onReopen,
   onQualify,
 }: ReplyCardProps) {
+  const router = useRouter()
   const repliedAgo = lead.repliedAt
     ? formatDistanceToNow(new Date(lead.repliedAt), { addSuffix: true })
     : null
@@ -215,11 +202,10 @@ function ReplyCard({
   const meta = QUALIFICATION_META[qualification] ?? QUALIFICATION_META.NOT_ASSESSED
 
   return (
-    <div className="rounded-xl border border-[rgba(16,185,129,0.25)] hover:border-[rgba(16,185,129,0.45)] transition-colors overflow-hidden">
-      <div className="flex flex-col sm:flex-row items-start gap-4 p-4 bg-bg2">
-        <div className="w-1 self-stretch rounded-full bg-success flex-shrink-0 mt-0.5" aria-hidden="true" />
+    <div className="rounded-2xl border border-border bg-bg2 shadow-sm hover:border-border2 transition-colors overflow-hidden">
+      <div className="flex flex-col xl:flex-row items-start xl:items-center gap-4 p-5">
 
-        <div className="flex-1 min-w-0">
+        <div className="flex-1 min-w-0 max-w-full break-words">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-semibold text-ink">
               {leadDisplayName(lead)}
@@ -237,17 +223,17 @@ function ReplyCard({
           </div>
           {isAdmin && <p className="text-xs text-muted mt-1">Owner: {lead.owner?.name ?? lead.ownerId}</p>}
           <p className="text-sm text-muted mt-0.5 truncate">
-            {lead.company} · <span className="font-mono text-accent">{lead.email}</span>
+            {lead.company && lead.company + ' · '}<span>{lead.email}</span>
           </p>
         </div>
 
-        <div className="flex gap-2 flex-shrink-0 flex-wrap justify-start sm:justify-end w-full sm:w-auto items-center">
-          <Button variant="secondary" size="sm" onClick={onToggleConversation}>
+        <div className="grid grid-cols-2 gap-2 items-center w-full sm:flex sm:flex-wrap xl:w-auto xl:justify-end">
+          <Button variant="secondary" className="text-accent" size="sm" onClick={onToggleConversation}>
             {conversationOpen ? 'Hide conversation' : 'Read reply'}
           </Button>
 
           {/* Replying keeps the original conversation in view above the composer. */}
-          <Button variant="primary" size="sm" onClick={onReply}>
+          <Button variant="secondary" size="sm" onClick={onReply}>
             Reply
           </Button>
 
@@ -258,7 +244,7 @@ function ReplyCard({
             id={`qual-${lead.id}`}
             value={qualification}
             onChange={(e) => onQualify(e.target.value as LeadQualification)}
-            className="rounded-lg bg-bg2 border border-border text-ink px-2 py-1.5 text-xs outline-none focus:border-accent min-h-[32px]"
+            className="min-w-0 rounded-lg bg-bg2 border border-border text-ink px-2 py-1.5 text-xs outline-none focus:border-accent min-h-[32px]"
           >
             <option value="NOT_ASSESSED">Not assessed</option>
             <option value="QUALIFIED">Qualified</option>
@@ -271,14 +257,14 @@ function ReplyCard({
               lead.replyHandled
                 ? { label: 'Reopen', onSelect: onReopen }
                 : { label: 'Mark handled', onSelect: onMarkHandled },
-              { label: 'Open lead', onSelect: () => { window.location.href = `/leads/${lead.id}` } },
+              { label: 'Open lead', onSelect: () => router.push(`/leads/${lead.id}`) },
             ]}
           />
         </div>
       </div>
 
       {conversationOpen && (
-        <div className="border-t border-[rgba(16,185,129,0.15)] bg-bg3 px-4 py-4">
+        <div className="border-t border-border bg-bg px-4 py-4">
           <LeadReplyPanel leadId={lead.id} />
         </div>
       )}

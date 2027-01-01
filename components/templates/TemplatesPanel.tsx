@@ -213,7 +213,7 @@ export function TemplatesPanel() {
 
       {!isLoading && !error && tableRows.length === 0 ? (
         <EmptyState
-          icon="📝"
+          icon="tools"
           title="No templates yet"
         />
       ) : (

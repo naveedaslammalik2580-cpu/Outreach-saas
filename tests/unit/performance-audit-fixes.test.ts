@@ -109,7 +109,7 @@ test('every signed-in page directory is covered by proxy', async () => {
 // ── dashboard ───────────────────────────────────────────────────────────────
 
 test('the dashboard requests metrics through a single SWR hook', () => {
-  const source = fs.readFileSync(path.join(ROOT, 'app', 'dashboard', 'page.tsx'), 'utf8')
+  const source = fs.readFileSync(path.join(ROOT, 'app', 'dashboard', 'reports', 'page.tsx'), 'utf8')
   const metricsHooks = source.match(/useSWR\(\s*[^\n]*metrics/gi) ?? []
   assert.equal(metricsHooks.length, 1, `expected one metrics hook, found ${metricsHooks.length}`)
   assert.ok(!/'admin-metrics'/.test(source), 'the separate admin-metrics request is back')

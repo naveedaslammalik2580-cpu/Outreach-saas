@@ -44,7 +44,7 @@ export default function BatchDetailPage() {
     return (
       <DashboardLayout title="Batch">
         <EmptyState
-          icon="🗂"
+          icon="outreach"
           title="Batch not available"
           description={error ?? 'This batch does not exist, or you do not have access to it.'}
         />
@@ -58,16 +58,16 @@ export default function BatchDetailPage() {
 
   return (
     <DashboardLayout title="Batches">
+      <div className="flex flex-wrap items-center justify-between gap-x-4">
       <BackLink href="/outreach?tab=batches" label="Back to batches" />
       <PageHeader
         title={batch.name}
-        subtitle={
-          isAdmin && !isOwner
-            ? `Owned by ${batch.ownerName} · ${batch.totalRecipients} recipients`
-            : `${batch.totalRecipients} recipients`
-        }
-        actions={<BatchStateBadge state={batch.state} />}
+        actions={<>
+          {isAdmin && !isOwner && <span className="break-all text-sm text-muted">Owner · {batch.ownerName}</span>}
+          <BatchStateBadge state={batch.state} />
+        </>}
       />
+      </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
         <StatCard label="Recipients" value={batch.totalRecipients} />

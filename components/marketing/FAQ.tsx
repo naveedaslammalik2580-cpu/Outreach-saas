@@ -3,11 +3,11 @@
 import { useRef, useState } from 'react'
 
 const FAQS: Array<[string, string]> = [
-  ['Do emails send from my Gmail?', 'Yes. You connect your own Gmail and outreach sends from your address.'],
+  ['Do emails send from my Gmail?', 'Yes. You connect your own Gmail and send from that address.'],
   ['Where do replies go?', 'Replies matched to your outreach appear alongside the lead. When Tetramagnet records a reply, it stops the remaining follow-ups.'],
   ['Can my team use it?', 'Yes. Invite members by email, assign roles and brands, and each person sends from their own mailbox.'],
   ['What happens when someone unsubscribes?', 'They join your suppression list and are removed from future sending automatically.'],
-  ['Can I schedule a single email?', 'Yes. Open a deal and choose Schedule for later. In Outreach, open Scheduled to change the time or cancel a pending email.'],
+  ['Can I schedule a single email?', 'Yes. Open a lead, select Send email and choose Schedule for later. In Outreach, open Scheduled to change the time or cancel a pending email.'],
   ['Do I have to keep my browser open?', 'No. Approved batches run on the server. Sending windows, daily limits and mailbox availability determine when each message goes out.'],
   ['Is it really free?', 'Yes. Tetramagnet is free while in early access, and no card is required to create a workspace.'],
 ]

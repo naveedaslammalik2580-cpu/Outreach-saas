@@ -15,14 +15,14 @@ import { SignaturesPanel } from '@/components/signatures/SignaturesPanel'
  */
 const TABS: TabDefinition[] = [
   { id: 'templates', label: 'Templates', render: () => <TemplatesPanel /> },
-  { id: 'senders', label: 'Senders', render: () => <SenderAccountsPanel /> },
+  { id: 'senders', label: 'Mailboxes', render: () => <SenderAccountsPanel /> },
   { id: 'signatures', label: 'Signatures', render: () => <SignaturesPanel /> },
 ]
 
 export default function ResourcesPage() {
   return (
-    <DashboardLayout title="Templates & Senders">
-      <PageHeader title="Templates & Senders" subtitle="Email templates, sender accounts and signatures" />
+    <DashboardLayout title="Email tools">
+      <PageHeader title="Email tools" subtitle="Email templates, sender accounts and signatures" />
       <TabLayout tabs={TABS} ariaLabel="Resource sections" storageKey="tabs:resources" />
     </DashboardLayout>
   )

@@ -48,7 +48,7 @@ export default function LoginForm() {
   }
 
   return (
-    <AccountFrame title="Welcome back">
+    <AccountFrame title="Welcome back" description="Sign in to your workspace.">
       <form
         onSubmit={(e) => void handleSubmit(e)}
         className="space-y-4"
@@ -77,7 +77,7 @@ export default function LoginForm() {
             required
           />
           <div className="mt-1.5 text-right">
-            <Link href="/forgot-password" className="text-xs text-muted hover:text-accent">
+            <Link href="/forgot-password" className="text-sm text-accent hover:underline">
               Forgot password?
             </Link>
           </div>
@@ -87,19 +87,17 @@ export default function LoginForm() {
           loading={loading}
           className="w-full mt-2"
         >
-          {loading ? 'Signing in…' : 'Sign In'}
+          {loading ? 'Signing in…' : 'Sign in'}
         </Button>
       </form>
 
       <p className="mt-4 text-center text-sm text-muted">
-        No account?{' '}
+        New to Tetramagnet?{' '}
         <Link href="/register" className="text-accent hover:underline">
-          Create one
+          Create a workspace
         </Link>
       </p>
       <p className="mt-3 text-center text-xs text-muted">
-        <Link href="/" className="hover:text-accent">← Back to home</Link>
-        {' · '}
         <Link href="/terms" className="hover:text-accent">Terms</Link>
         {' · '}
         <Link href="/privacy" className="hover:text-accent">Privacy</Link>

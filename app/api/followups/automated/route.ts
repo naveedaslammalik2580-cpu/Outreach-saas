@@ -51,7 +51,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
               approvalVersion: true,
               approvals: { orderBy: { version: 'desc' }, take: 1, select: { version: true, sequenceJson: true } },
               ownerId: true,
-              senderAccount: { select: { id: true, name: true, email: true } },
+              senderAccount: { select: { id: true, ownerId: true, name: true, email: true } },
               steps: { select: { stepNumber: true, subject: true, body: true } },
             },
           },
@@ -89,6 +89,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     const items = steps.map((step) => {
       const batch = step.recipient.batch
+      const sender = batch.senderAccount?.ownerId === batch.ownerId ? batch.senderAccount : null
       const plannedAt = step.dueAt && step.state === RecipientStepState.PENDING
         ? nextWindow(step.dueAt, approvedWindow(batch))
         : step.dueAt
@@ -116,9 +117,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         plannedAt: plannedAt?.toISOString() ?? null,
         sentAt: step.sentAt?.toISOString() ?? null,
         timezone: workspace?.timezone ?? 'UTC',
-        senderAccountId: batch.senderAccount?.id ?? null,
-        senderName: batch.senderAccount?.name ?? null,
-        senderEmail: batch.senderAccount?.email ?? null,
+        senderAccountId: sender?.id ?? null,
+        senderName: sender?.name ?? null,
+        senderEmail: sender?.email ?? null,
       }
     })
 

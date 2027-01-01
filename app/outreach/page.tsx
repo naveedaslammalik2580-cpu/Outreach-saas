@@ -32,7 +32,7 @@ export default function OutreachPage() {
   return (
     <DashboardLayout title="Outreach">
       <PageHeader title="Outreach" subtitle="Manage sequences, scheduled emails and follow-ups" />
-      <div className="outreach-workspace">
+      <div className="outreach-sections">
         <TabLayout tabs={tabs} ariaLabel="Outreach sections" storageKey="tabs:outreach" />
       </div>
     </DashboardLayout>

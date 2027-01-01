@@ -8,7 +8,7 @@ const read = (...parts: string[]) => fs.readFileSync(path.join(ROOT, ...parts), 
 
 test('user-visible branding says Tetramagnet, not Outreach', () => {
   const sidebar = read('components', 'layout', 'Sidebar.tsx')
-  assert.match(sidebar, /Tetra<span className="text-accent">magnet<\/span>/)
+  assert.match(sidebar, /Tetramagnet/)
   assert.doesNotMatch(sidebar, /out<span className="text-accent">reach<\/span>/)
   assert.match(read('app', 'layout.tsx'), /title: 'Tetramagnet'/)
   for (const page of ['login/LoginForm.tsx', 'register/page.tsx', 'forgot-password/page.tsx']) {

@@ -17,11 +17,11 @@ export function Pagination({ page, totalPages, total, limit, onChange }: Paginat
       <p className="text-xs text-muted">
         {start}–{end} of {total} record{total !== 1 ? 's' : ''}
       </p>
-      <div className="flex items-center gap-2">
+      <div className="flex max-w-full flex-wrap items-center gap-1 sm:gap-2">
         <button
           onClick={() => onChange(1)}
           disabled={page === 1}
-          className="px-2 py-1 text-sm text-muted hover:text-ink disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          className="px-2 py-2 text-sm text-muted hover:text-ink disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
           aria-label="First page"
         >
           «
@@ -30,9 +30,9 @@ export function Pagination({ page, totalPages, total, limit, onChange }: Paginat
           aria-label="Previous page"
           onClick={() => onChange(page - 1)}
           disabled={page === 1}
-          className="px-3 py-1.5 text-xs rounded-lg bg-bg2 border border-border text-ink hover:border-accent disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          className="px-3 py-2 text-sm rounded-lg bg-bg2 border border-border text-ink hover:border-accent disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
-          Prev
+          Previous
         </button>
         <span className="text-xs text-muted px-1">
           {page} / {totalPages}
@@ -41,14 +41,14 @@ export function Pagination({ page, totalPages, total, limit, onChange }: Paginat
           aria-label="Next page"
           onClick={() => onChange(page + 1)}
           disabled={page >= totalPages}
-          className="px-3 py-1.5 text-xs rounded-lg bg-bg2 border border-border text-ink hover:border-accent disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          className="px-3 py-2 text-sm rounded-lg bg-bg2 border border-border text-ink hover:border-accent disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
           Next
         </button>
         <button
           onClick={() => onChange(totalPages)}
           disabled={page >= totalPages}
-          className="px-2 py-1 text-sm text-muted hover:text-ink disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          className="px-2 py-2 text-sm text-muted hover:text-ink disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
           aria-label="Last page"
         >
           »

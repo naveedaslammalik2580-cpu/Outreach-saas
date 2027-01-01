@@ -357,9 +357,8 @@ export async function assertSameBrand(
     if (count !== unique.length) return notFoundResponse('Lead')
   }
   if (refs.senderAccountId) {
-    // Senders are shared by brand, not owned: any sender on this brand will do.
     const found = await prisma.senderAccount.findFirst({
-      where: { workspaceId: actor.workspaceId, brandId, id: refs.senderAccountId },
+      where: { ...base, id: refs.senderAccountId },
       select: { id: true },
     })
     if (!found) return notFoundResponse('Sender account')

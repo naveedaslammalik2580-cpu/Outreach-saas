@@ -38,7 +38,7 @@ export default function RegisterPage() {
   }
 
   return (
-    <AccountFrame title="Create your workspace">
+    <AccountFrame title="Create your workspace" description="Free during early access. No credit card required.">
       <form
         onSubmit={(e) => void handleSubmit(e)}
         className="space-y-4"
@@ -50,8 +50,7 @@ export default function RegisterPage() {
         )}
         <Input label="Your name" autoComplete="name" value={name} onChange={setName} placeholder="Jane Doe" required />
         <Input label="Email" type="email" autoComplete="email" value={email} onChange={setEmail} placeholder="you@company.com" required />
-        <Input label="Password" type="password" autoComplete="new-password" revealable value={password} onChange={setPassword} placeholder="••••••••" required />
-        <p className="text-xs leading-relaxed text-muted">Use 8–128 characters, including an uppercase letter and a number.</p>
+        <Input label="Password" type="password" autoComplete="new-password" hint="Use 8–128 characters, including an uppercase letter and a number." revealable value={password} onChange={setPassword} placeholder="••••••••" required />
         <Input label="Workspace name" autoComplete="organization" value={workspaceName} onChange={setWorkspaceName} placeholder="Acme Studio" required />
         <Button type="submit" loading={loading} className="w-full mt-2">
           {loading ? 'Creating workspace…' : 'Create free workspace'}
@@ -69,9 +68,6 @@ export default function RegisterPage() {
         <Link href="/login" className="text-accent hover:underline">
           Sign in
         </Link>
-      </p>
-      <p className="mt-3 text-center text-xs text-muted">
-        <Link href="/" className="hover:text-accent">← Back to home</Link>
       </p>
     </AccountFrame>
   )

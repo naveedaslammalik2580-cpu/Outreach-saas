@@ -33,12 +33,12 @@ export function Table<T extends Record<string, unknown>>({
   return (
     <>
       {/* ── Mobile card view ─────────────────────────────── */}
-      <div className="md:hidden space-y-3">
+      <div className="lg:hidden space-y-3">
         {loading ? (
           Array.from({ length: 3 }).map((_, i) => (
             <div
               key={i}
-              className="bg-bg2 border border-border rounded-card p-4 space-y-3 animate-pulse"
+              className="bg-bg2 border border-border rounded-2xl p-4 space-y-3 animate-pulse"
             >
               <div className="h-4 bg-bg3 rounded w-2/3" />
               <div className="h-3 bg-bg3 rounded w-1/2" />
@@ -53,7 +53,7 @@ export function Table<T extends Record<string, unknown>>({
               key={getRowKey(row)}
               onClick={() => onRowClick?.(row)}
               onKeyDown={(event) => {
-                if (onRowClick && (event.key === 'Enter' || event.key === ' ')) {
+                if (event.target === event.currentTarget && onRowClick && (event.key === 'Enter' || event.key === ' ')) {
                   event.preventDefault()
                   onRowClick(row)
                 }
@@ -61,9 +61,9 @@ export function Table<T extends Record<string, unknown>>({
               role={onRowClick ? 'link' : undefined}
               tabIndex={onRowClick ? 0 : undefined}
               className={`
-                bg-bg2 border border-border rounded-card p-4
+                bg-bg2 border border-border rounded-2xl p-4
                 transition-colors duration-150
-                ${onRowClick ? 'cursor-pointer hover:border-border' : ''}
+                ${onRowClick ? 'cursor-pointer hover:border-border2' : ''}
               `}
             >
               <div className="divide-y divide-border">
@@ -75,9 +75,9 @@ export function Table<T extends Record<string, unknown>>({
                     <span className="text-xs font-medium uppercase tracking-wide text-muted shrink-0 pt-0.5">
                       {col.header}
                     </span>
-                    <span className="text-sm text-ink text-right min-w-0">
+                    <div className="text-sm text-ink text-right min-w-0 [overflow-wrap:anywhere]">
                       {col.render ? col.render(row) : (row[col.key] as React.ReactNode)}
-                    </span>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -87,8 +87,8 @@ export function Table<T extends Record<string, unknown>>({
                   onClick={(e) => e.stopPropagation()}
                 >
                   {actionCols.map((col) => (
-                    <div key={col.key} className="flex-1">
-                      {col.render ? col.render(row) : null}
+                    <div key={col.key} className="min-w-0 flex-1 [&>div]:flex-wrap">
+                      {col.render ? col.render(row) : (row[col.key] as React.ReactNode)}
                     </div>
                   ))}
                 </div>
@@ -99,17 +99,17 @@ export function Table<T extends Record<string, unknown>>({
       </div>
 
       {/* ── Desktop table view ───────────────────────────── */}
-      <div className="hidden md:block relative">
-        <div className="overflow-x-auto rounded-card border border-border bg-bg2">
+      <div className="hidden lg:block relative">
+        <div className="overflow-x-auto rounded-2xl border border-border bg-bg2 shadow-sm">
           <table className="w-full text-sm border-collapse">
-            <thead className="bg-bg3">
+            <thead className="bg-bg3/70">
               <tr>
                 {columns.map((col) => (
                   <th
                     key={col.key}
                     className="text-left px-4 py-3 text-xs font-medium uppercase tracking-wide text-muted border-b border-border whitespace-nowrap"
                   >
-                    {col.header}
+                    {col.header || <span className="sr-only">Actions</span>}
                   </th>
                 ))}
               </tr>
@@ -143,7 +143,7 @@ export function Table<T extends Record<string, unknown>>({
                     key={getRowKey(row)}
                     onClick={() => onRowClick?.(row)}
                     onKeyDown={(event) => {
-                      if (onRowClick && (event.key === 'Enter' || event.key === ' ')) {
+                      if (event.target === event.currentTarget && onRowClick && (event.key === 'Enter' || event.key === ' ')) {
                         event.preventDefault()
                         onRowClick(row)
                       }
@@ -151,12 +151,12 @@ export function Table<T extends Record<string, unknown>>({
                     tabIndex={onRowClick ? 0 : undefined}
                     className={`
                       border-b border-border last:border-b-0
-                      hover:bg-bg3 transition-colors duration-150
+                      hover:bg-[#faf9ff] focus-within:bg-[#faf9ff] transition-colors duration-150
                       ${onRowClick ? 'cursor-pointer' : ''}
                     `}
                   >
                     {columns.map((col) => (
-                      <td key={col.key} className="px-4 py-3 text-ink">
+                      <td key={col.key} className="px-4 py-4 text-ink">
                         {col.render ? col.render(row) : (row[col.key] as React.ReactNode)}
                       </td>
                     ))}
@@ -171,11 +171,6 @@ export function Table<T extends Record<string, unknown>>({
             </div>
           )}
         </div>
-        {/* Right-edge fade — visual hint for horizontally scrollable tables */}
-        <div
-          className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-bg rounded-r-card"
-          aria-hidden="true"
-        />
       </div>
     </>
   )

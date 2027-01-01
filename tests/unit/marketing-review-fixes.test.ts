@@ -17,7 +17,7 @@ test('the interactive preview labels sample data and uses the product batch rows
 })
 
 test('desktop and mobile share the free product navigation', () => {
-  const nav = read('components/marketing/HomeInteractive.tsx')
+  const nav = read('components/marketing/SiteNav.tsx')
   assert.match(nav, /aria-controls="tm-links"/)
   assert.match(nav, /<nav id="tm-links"/)
   assert.match(nav, /links\.map/)

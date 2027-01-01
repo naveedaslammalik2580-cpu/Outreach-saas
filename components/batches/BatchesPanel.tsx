@@ -12,19 +12,10 @@ import { useBrands } from '@/lib/context/brand-context'
 import { useTabActions } from '@/components/ui/TabLayout'
 import { Button } from '@/components/ui/Button'
 import { XlsxImportModal } from '@/components/leads/import/XlsxImportModal'
-import toast from 'react-hot-toast'
+import { LineIcon } from '@/components/ui/LineIcon'
 import { BATCH_STATES, BATCH_STATE_META } from '@/lib/workflow/types'
 
-const SELECT_STYLE: React.CSSProperties = {
-  background: 'rgb(var(--color-bg2))',
-  border: '1px solid rgb(var(--color-border))',
-  color: 'rgb(var(--color-ink))',
-  borderRadius: '0.5rem',
-  padding: '0.4rem 0.6rem',
-  fontSize: '14px',
-  cursor: 'pointer',
-  minHeight: '2.25rem',
-}
+const filterStyle = 'max-w-full min-w-0 rounded-lg border border-border bg-bg2 px-3 h-10 text-sm text-ink cursor-pointer'
 
 /** The Batches tab of the Outreach page. */
 export function BatchesPanel() {
@@ -41,7 +32,7 @@ export function BatchesPanel() {
   const [state, setState] = useState('')
   const [userId, setUserId] = useState('')
 
-  const { data, isLoading, mutate } = useSWR(ready ? ['batches', selectedId, page, state, userId, search] : null, () =>
+  const { data, isLoading, mutate, error: fetchError } = useSWR(ready ? ['batches', selectedId, page, state, userId, search] : null, () =>
     listBatches({ page, limit: 20, search, state: state || undefined, userId: userId || undefined }),
     { refreshInterval: 30000 },
   )
@@ -50,18 +41,22 @@ export function BatchesPanel() {
   // Importing leads is how a batch is created, so the action lives here in
   // the tabs row — the same import modal the Leads page uses.
   const openImport = useCallback(() => {
-    if (!activeBrand) { toast.error('Select an active brand before importing'); return }
+    if (!activeBrand) return
     setImportOpen(true)
   }, [activeBrand])
   const importButton = useMemo(
-    () => <div className="flex items-center gap-4"><a href="/resources?tab=senders" className="text-sm font-medium text-muted hover:text-accent">Mailboxes</a><Button onClick={openImport}><span aria-hidden="true" className="mr-1 text-lg">+</span> Import Leads</Button></div>,
-    [openImport],
+    () => <div className="flex flex-wrap items-center gap-3">
+      {activeBrand ? <a href="/resources?tab=senders" className="text-sm font-medium text-muted hover:text-accent">Mailboxes</a>
+        : <span className="text-sm text-muted">Select an active brand to import leads.</span>}
+      <Button disabled={!activeBrand} onClick={openImport}><LineIcon name="plus" size={17} />Import leads</Button>
+    </div>,
+    [activeBrand, openImport],
   )
   useTabActions(importButton)
 
   const batches = data?.data?.items ?? []
   const pagination = data?.data?.pagination
-  const error = data?.error ?? null
+  const error = data?.error || (fetchError ? 'Could not load batches.' : null)
 
   return (
     <>
@@ -72,15 +67,15 @@ export function BatchesPanel() {
           {pagination && <span className="rounded-lg bg-bg3 text-accent px-2 py-0.5 text-xs font-semibold tabular-nums">{pagination.total}</span>}
         </div>
         <label className="relative max-sm:w-full">
-          <svg className="absolute left-3 top-2.5 text-muted" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          <span className="absolute top-1/2 left-3 -translate-y-1/2 text-muted"><LineIcon name="search" size={16} /></span>
           <input aria-label="Search batches" type="search" maxLength={100} placeholder="Search batches" value={query}
-            onChange={e => setQuery(e.target.value)} className="h-9 w-full sm:w-48 rounded-lg border border-border bg-bg2 text-sm text-ink pl-9 pr-2 focus:ring-2 focus:ring-accent/20" />
+            onChange={e => setQuery(e.target.value)} className="h-10 w-full sm:w-48 rounded-lg border border-border bg-bg2 text-sm text-ink pl-9 pr-2 focus:ring-2 focus:ring-accent/20" />
         </label>
         <select
           aria-label="Filter by state"
           value={state}
           onChange={(e) => { setState(e.target.value); setPage(1) }}
-          style={SELECT_STYLE}
+          className={filterStyle}
         >
           <option value="">All states</option>
           {BATCH_STATES.map((s) => (
@@ -93,7 +88,7 @@ export function BatchesPanel() {
             aria-label="Filter by user"
             value={userId}
             onChange={(e) => { setUserId(e.target.value); setPage(1) }}
-            style={SELECT_STYLE}
+            className={filterStyle}
           >
             <option value="">All users</option>
             {(membersRes?.data ?? []).map((m) => (
@@ -128,7 +123,6 @@ export function BatchesPanel() {
           </> : <>
             <h3>Start your first batch</h3>
             <p>Import your leads, write a sequence and choose when to send. Nothing goes out until you approve it.</p>
-            <Button onClick={openImport}>Import leads</Button>
           </>}
         </div>
       ) : (

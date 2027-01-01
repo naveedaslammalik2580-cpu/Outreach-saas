@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { pageMetadata } from '@/lib/marketing/metadata'
 import { PricingCards } from '@/components/marketing/PricingCards'
+import { SiteNav } from '@/components/marketing/SiteNav'
 import { Footer } from '@/components/marketing/Footer'
 
 export const metadata: Metadata = pageMetadata({
@@ -43,6 +44,7 @@ const FAQ: Array<[string, string]> = [
 export default function PricingPage() {
   return (
     <>
+      <SiteNav />
     <main className="pricing-page">
       <div className="pricing-inner">
         <p className="pricing-eyebrow">PRICING</p>

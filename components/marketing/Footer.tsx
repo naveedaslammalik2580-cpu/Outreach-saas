@@ -5,7 +5,7 @@ export function Footer() {
     <footer className="site-footer">
       <div className="site-footer-inner">
         <div>
-          <Link href="/" className="site-footer-logo">Tetra<span>magnet</span></Link>
+          <Link href="/" className="site-footer-logo">Tetramagnet</Link>
           <p>Gmail outreach, scheduled follow-ups and reply tracking for small teams.</p>
         </div>
         <nav aria-label="Product">

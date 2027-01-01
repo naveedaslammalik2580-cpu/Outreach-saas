@@ -74,17 +74,16 @@ function ResetPasswordContent() {
             </div>
           )}
           <Input
-            label="New Password"
-            type="password" autoComplete="new-password"
+            label="New password"
+            type="password" autoComplete="new-password" hint="Use 8–128 characters, including an uppercase letter and a number."
             revealable
             value={password}
             onChange={setPassword}
             placeholder="••••••••"
             required
           />
-          <p className="text-xs leading-relaxed text-muted">Use 8–128 characters, including an uppercase letter and a number.</p>
           <Input
-            label="Confirm Password"
+            label="Confirm password"
             type="password" autoComplete="new-password"
             revealable
             value={confirm}
@@ -93,7 +92,7 @@ function ResetPasswordContent() {
             required
           />
           <Button type="submit" loading={loading} className="w-full mt-2">
-            Update Password
+            Update password
           </Button>
         </form>
       )}

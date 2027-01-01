@@ -27,7 +27,7 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <AccountFrame title="Reset your password">
+    <AccountFrame title="Reset your password" description={sent ? undefined : "Enter your account email to request a reset link."}>
       {sent ? (
         <div>
           <div role="status" className="px-3 py-2 bg-[rgba(16,185,129,0.1)] border border-[rgba(16,185,129,0.2)] rounded-lg text-sm text-success">
@@ -53,7 +53,7 @@ export default function ForgotPasswordPage() {
             required
           />
           <Button type="submit" loading={loading} className="w-full mt-2">
-            {loading ? 'Sending…' : 'Send Reset Link'}
+            {loading ? 'Sending…' : 'Send reset link'}
           </Button>
         </form>
       )}

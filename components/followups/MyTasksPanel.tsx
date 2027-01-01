@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Modal } from '@/components/ui/Modal'
 import { Input } from '@/components/ui/Input'
 import { FollowUpRowSkeleton } from '@/components/ui/Skeleton'
+import { TabStrip } from '@/components/ui/TabStrip'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import {
@@ -35,7 +36,7 @@ interface CreateForm {
 
 const emptyForm: CreateForm = { leadId: '', leadLabel: '', scheduledAt: '', note: '' }
 
-/** Manual tasks, shown on the Dashboard. Automated follow-up emails live in Outreach > Follow-ups. */
+/** Manual reminders on the Tasks page. Automated follow-up emails live in Outreach > Follow-ups. */
 export function MyTasksPanel({ tab, setTab, isAdmin, refreshMetrics }: {
   tab: Tab
   setTab: (tab: Tab) => void
@@ -96,7 +97,7 @@ export function MyTasksPanel({ tab, setTab, isAdmin, refreshMetrics }: {
       : await createFollowUp({ leadId: form.leadId, ...payload } as CreateFollowUpData)
     setSaving(false)
     if (error) { toast.error(error); return }
-    toast.success(editingId ? 'Follow-up updated' : 'Follow-up created')
+    toast.success(editingId ? 'Task updated' : 'Task created')
     setModalOpen(false)
     setForm(emptyForm)
     setTab('pending')
@@ -124,7 +125,7 @@ export function MyTasksPanel({ tab, setTab, isAdmin, refreshMetrics }: {
       setConfirmState({ open: false, id: null, loading: false })
       return
     }
-    toast.success('Follow-up deleted')
+    toast.success('Task deleted')
     setConfirmState({ open: false, id: null, loading: false })
     refreshMetrics()
     void mutatePending()
@@ -143,29 +144,14 @@ export function MyTasksPanel({ tab, setTab, isAdmin, refreshMetrics }: {
         <Button onClick={openCreate}>+ New task</Button>
       </div>
 
-      <div role="tablist" aria-label="Task status" className="flex gap-1 mb-4 border-b border-border">
-        {(['pending', 'completed'] as Tab[]).map((t) => (
-          <button
-            key={t}
-            role="tab"
-            aria-selected={tab === t}
-            onClick={() => setTab(t)}
-            className={`px-4 py-2.5 text-sm font-medium capitalize transition-colors border-b-2 -mb-px ${
-              tab === t
-                ? 'border-accent text-accent'
-                : 'border-transparent text-muted hover:text-ink'
-            }`}
-          >
-            {t}
-            {t === 'pending' && pendingFollowUps.length > 0 && (
-              <span className="ml-1.5 text-xs bg-[rgba(79,142,247,0.15)] text-accent px-1.5 py-0.5 rounded-full">
-                {pendingFollowUps.length}
-              </span>
-            )}
-          </button>
-        ))}
+      <div className="mb-4 flex">
+        <TabStrip<Tab> label="Task status" active={tab} onSelect={setTab} tabs={[
+          { id: 'pending', label: pendingFollowUps.length ? 'Pending · ' + pendingFollowUps.length : 'Pending' },
+          { id: 'completed', label: 'Completed' },
+        ]} />
       </div>
 
+      <div role="tabpanel" id={'tabpanel-' + tab} aria-labelledby={'tab-' + tab}>
       {tab === 'pending' && (
         <>
           {pendingError && <p role="alert" className="text-sm text-danger mb-4">Could not load pending tasks. <button type="button" className="underline" onClick={() => void mutatePending()}>Retry</button></p>}
@@ -176,7 +162,7 @@ export function MyTasksPanel({ tab, setTab, isAdmin, refreshMetrics }: {
           )}
           {!pendingLoading && !pendingError && pendingFollowUps.length === 0 && (
             <EmptyState
-              icon="🔔"
+              icon="bell"
               title="No pending tasks"
             />
           )}
@@ -208,7 +194,7 @@ export function MyTasksPanel({ tab, setTab, isAdmin, refreshMetrics }: {
           )}
           {!completedLoading && !completedError && completedFollowUps.length === 0 && (
             <EmptyState
-              icon="✓"
+              icon="check"
               title="No completed tasks yet"
             />
           )}
@@ -222,10 +208,12 @@ export function MyTasksPanel({ tab, setTab, isAdmin, refreshMetrics }: {
         </>
       )}
 
+      </div>
+
       <Modal
         isOpen={modalOpen}
         onClose={() => { setModalOpen(false); setForm(emptyForm) }}
-        title={editingId ? 'Edit Follow-up' : 'New Follow-up'}
+        title={editingId ? 'Edit task' : 'New task'}
       >
         <div className="space-y-4">
           <div className="flex flex-col gap-1.5">
@@ -263,7 +251,7 @@ export function MyTasksPanel({ tab, setTab, isAdmin, refreshMetrics }: {
               Cancel
             </Button>
             <Button loading={saving} onClick={() => void handleSave()} className="flex-1">
-              {editingId ? 'Save Changes' : 'Create Follow-up'}
+              {editingId ? 'Save Changes' : 'Create task'}
             </Button>
           </div>
         </div>

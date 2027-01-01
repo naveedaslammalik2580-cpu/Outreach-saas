@@ -10,6 +10,7 @@ import { useRouter } from 'next/navigation'
 import type { Route } from 'next'
 import useSWR from 'swr'
 import { DashboardLayout } from '@/components/layout/DashboardLayout'
+import { LineIcon } from '@/components/ui/LineIcon'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -33,7 +34,7 @@ const stageBadge = (stage: string) => {
   const map: Record<string, 'info' | 'warning' | 'success' | 'danger' | 'neutral'> = {
     NEW: 'info', CONTACTED: 'warning', REPLIED: 'success', MEETING: 'success', CLOSED: 'neutral',
   }
-  return <Badge variant={map[stage] ?? 'neutral'} label={stage} />
+  return <Badge variant={map[stage] ?? 'neutral'} label={stage.charAt(0) + stage.slice(1).toLowerCase()} />
 }
 
 const COLUMNS: Column<Record<string, unknown>>[] = [
@@ -133,23 +134,27 @@ export default function LeadsPage() {
     return {
       id: l.id,
       name: (
-        <span className="flex items-center gap-2">
-          {leadDisplayName(l)}
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            <span className="block font-semibold">{leadDisplayName(l)}</span>
+            {l.company && <span className="block text-xs text-muted mt-1">{l.company}</span>}
+          </span>
+          {l.unsubscribed && <Badge variant="neutral" label="Unsubscribed" />}
           {/* The stage column already shows REPLIED, so repeating it here would
               be noise. What the list cannot show is that it still needs a human. */}
           {needsAttention && (
-            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-[rgba(16,185,129,0.15)] text-success border border-[rgba(16,185,129,0.3)] uppercase tracking-wide">
+            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-amber-50 text-warning">
               Needs attention
             </span>
           )}
         </span>
       ),
-      email: <span className="text-accent font-mono text-xs">{l.email}</span>,
+      email: <span className="text-muted [overflow-wrap:anywhere]">{l.email}</span>,
       stage: stageBadge(l.stage),
       actions: (
         <div className="flex gap-2 justify-end items-center" onClick={(e) => e.stopPropagation()}>
           <Button
-            variant="primary"
+            variant="secondary"
             size="sm"
             disabled={l.unsubscribed}
             onClick={() => setSendModal({ open: true, lead: l })}
@@ -239,10 +244,7 @@ export default function LeadsPage() {
 
   return (
     <DashboardLayout title="Leads">
-      <PageHeader
-        title="Leads"
-        subtitle={`${data?.data?.pagination?.total ?? 0} total`}
-      />
+      <PageHeader title="Leads" />
 
       {ready && !activeBrand && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-bg2 p-4 text-sm">
@@ -257,35 +259,42 @@ export default function LeadsPage() {
           ) : <BrandSetup />}
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-3 mb-5">
-        <input
-          placeholder="Search name, email, company…"
+      <div className="mb-5 flex flex-wrap items-center gap-2 sm:gap-3">
+        <div className="relative min-w-0 flex-1 basis-36 sm:basis-60 sm:max-w-sm">
+          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"><LineIcon name="search" size={17} /></span>
+          <input type="search"
+          placeholder="Search leads"
+          title="Search by name, email or company"
           value={search}
           onChange={(e) => { setSearch(e.target.value); setPage(1) }}
           aria-label="Search leads"
-          className="flex-1 min-w-[200px] max-w-md px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink placeholder-muted outline-none focus:border-accent min-h-[44px] md:min-h-0"
-        />
+          className="w-full min-w-0 pl-10 pr-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink placeholder-muted outline-none focus:border-accent min-h-[44px] md:min-h-0"
+          />
+        </div>
         <select
           aria-label="Filter leads by stage"
           value={stageFilter}
           onChange={(e) => { setStageFilter(e.target.value); setPage(1) }}
           className="shrink-0 px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink outline-none focus:border-accent cursor-pointer min-h-[44px] md:min-h-0"
         >
-          <option value="">All Stages</option>
-          {STAGES.map((s) => <option key={s} value={s}>{s}</option>)}
+          <option value="">All stages</option>
+          {STAGES.map((s) => <option key={s} value={s}>{s.charAt(0) + s.slice(1).toLowerCase()}</option>)}
         </select>
-        <div className="flex flex-wrap gap-2 ml-auto">
-          <Button disabled={!activeBrand} variant="ghost" onClick={() => setImportOpen(true)}>Import Leads</Button>
+        <div className="flex w-full flex-wrap gap-2 sm:ml-auto sm:w-auto max-sm:[&>button]:flex-1">
+          <Button disabled={!activeBrand} variant="secondary" onClick={() => setImportOpen(true)}>Import leads</Button>
           <Button disabled={!activeBrand} onClick={openCreate}>
-            + New Lead
+            <LineIcon name="plus" size={17} />New lead
           </Button>
         </div>
       </div>
 
+      {!loadError && !isLoading && !!data?.data?.pagination?.total && (
+        <p className="mb-3 text-sm text-muted" role="status">{data.data.pagination.total.toLocaleString()} {data.data.pagination.total === 1 ? 'lead' : 'leads'}{filtered ? ' found' : ''}</p>
+      )}
       {loadError ? <LoadError subject="leads" retry={() => void mutate()} /> : !isLoading && tableRows.length === 0 ? (
         <EmptyState
-          icon="👤"
-          title={filtered ? 'No leads match these filters' : 'No leads yet'}
+          icon={filtered ? "search" : "leads"}
+          title={filtered ? 'No leads match these filters' : activeBrand ? 'Add your first lead or import a list' : 'No leads yet'}
           action={filtered ? { label: 'Clear filters', onClick: () => { setSearch(''); setDebouncedSearch(''); setStageFilter(''); setPage(1) } } : undefined}
         />
       ) : (
@@ -353,7 +362,7 @@ export default function LeadsPage() {
               onChange={(e) => setForm((f) => ({ ...f, stage: e.target.value }))}
               className="w-full px-3 py-2.5 rounded-lg text-sm bg-bg2 border border-border text-ink outline-none focus:border-accent"
             >
-              {STAGES.map((s) => <option key={s} value={s}>{s}</option>)}
+              {STAGES.map((s) => <option key={s} value={s}>{s.charAt(0) + s.slice(1).toLowerCase()}</option>)}
             </select>
           </div>
           <div className="flex flex-col gap-1.5">

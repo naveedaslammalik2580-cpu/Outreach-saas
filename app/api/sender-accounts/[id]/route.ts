@@ -1,5 +1,5 @@
 import { resolveActor } from '@/lib/server/authz'
-import { requireBrandAccess, requireBrandRecordAccess } from '@/lib/server/brandAccess'
+import { requireBrandRecordAccess } from '@/lib/server/brandAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/lib/auth/withAuth'
 import type { AuthContext } from '@/lib/auth/withAuth'
@@ -24,12 +24,9 @@ export async function GET(
       const resolved = await resolveActor(ctx)
       if ('error' in resolved) return resolved.error
       const account = await getSenderAccountById(params.id)
-      if (!account || account.workspaceId !== resolved.actor.workspaceId) return notFoundResponse('Sender account')
-      // Reading needs brand access only — every member of the brand may use it.
-      // Editing and deleting below stay with its creator or an admin.
-      const access = await requireBrandAccess(resolved.actor, account.brandId)
-      if (!access.ok) return notFoundResponse('Sender account')
-      return successResponse(account)
+      const access = await requireBrandRecordAccess(resolved.actor, account, 'Sender account')
+      if (!access.ok) return access.error
+      return successResponse(access.value)
     } catch {
       return errorResponse('Failed to fetch sender account', 500)
     }

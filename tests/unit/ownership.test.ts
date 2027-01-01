@@ -489,19 +489,35 @@ for (const resource of MEMBER_SCOPED) {
   })
 }
 
-test('a member sees every sender on their brands, whoever created it, and none elsewhere', async () => {
+test('mailbox lists and totals isolate owners, brands and workspaces even with a forged filter', async () => {
   const h = createHarness()
   await seedOwnershipFixture(h)
-  setActor('owner1')
-
   const route = h.load<typeof import('@/app/api/sender-accounts/route')>('app/api/sender-accounts/route.js')
-  const res = await callJson(route.GET, 'GET', '/api/sender-accounts?limit=100')
-  const rows = res.payload.data.items as any[]
-  const myBrands = h.prisma.brandMembership.rows
-    .filter((m) => m['userId'] === 'owner1')
-    .map((m) => m['brandId'])
-  assert.ok(rows.some((row) => row.ownerId !== 'owner1'), 'an admin-created sender is visible')
-  assert.ok(rows.every((row) => myBrands.includes(row.brandId)))
+  const list = (query = '') => callJson(route.GET, 'GET', '/api/sender-accounts?' + query)
+  await h.prisma.senderAccount.create({ data: { id: 'outside', workspaceId: 'ws2', brandId: 'brand1', ownerId: 'owner2', email: 'other@example.invalid' } })
+  setActor('owner1')
+  for (const filter of ['', 'view=mine&brandId=all', 'ownerId=admin1&brandId=brand1']) {
+    const res = await list(filter)
+    assert.equal(res.status, 200)
+    assert.equal(res.payload.data.pagination.total, 1)
+    assert.deepEqual(res.payload.data.items.map((s: { id: string }) => s.id), ['snd1'])
+    assert.ok(!JSON.stringify(res.payload).includes('admin-sender@example.com'))
+  }
+  assert.equal((await list('view=team')).status, 403)
+  assert.equal((await list('brandId=brand2')).payload.data.pagination.total, 0)
+  setActor('admin1')
+  assert.equal((await list('view=mine')).payload.data.pagination.total, 2)
+  const team = await list('view=team&brandId=all')
+  assert.equal(team.status, 200)
+  assert.deepEqual(team.payload.data.items.map((s: { id: string }) => s.id).sort(), ['snd-b2', 'snd1', 'snd2'])
+  const page = await list('view=team&brandId=brand1&limit=1')
+  assert.equal(page.payload.data.pagination.total, 2)
+  assert.equal(page.payload.data.items.length, 1)
+  const item = h.load<typeof import('@/app/api/sender-accounts/[id]/route')>('app/api/sender-accounts/[id]/route.js')
+  const read = (id: string) => callJson(item.GET, 'GET', '/api/sender-accounts/' + id, undefined, { params: { id } })
+  assert.equal((await read('snd1')).status, 200)
+  assert.equal((await read('outside')).status, 404)
+  assert.equal(h.provider.calls.length, 0)
 })
 
 test('member-scoped list endpoints for follow-ups, emails and notifications', async () => {

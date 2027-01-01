@@ -2,36 +2,34 @@
 
 import { useEffect } from 'react'
 import Link from 'next/link'
+import { BrandMark } from '@/components/ui/BrandMark'
 import { usePathname } from 'next/navigation'
 import { useAuth } from '@/lib/context/auth-context'
 import { useBrands } from '@/lib/context/brand-context'
+import { LineIcon, type IconName } from '@/components/ui/LineIcon'
 import { ReplyCountBadge } from './ReplyCountBadge'
 import type { Route } from 'next'
 
 interface NavItem {
   href: string
   label: string
-  icon: string
+  icon: IconName
   /** Other paths that belong to this item, such as its detail pages. */
   also?: string[]
 }
 
-/**
- * Former pages now live as tabs: Outreach holds batches, follow-ups
- * and email history; Resources holds templates, senders and signatures; the
- * activity feed is on the dashboard. Notifications is reached from the bell.
- */
 const NAV_ITEMS: NavItem[] = [
-  { href: '/dashboard', label: 'Dashboard', icon: '⊞' },
-  { href: '/leads', label: 'Leads', icon: '👤' },
-  // Legacy detail links redirect to Batches.
-  { href: '/outreach', label: 'Outreach', icon: '📨', also: ['/batches'] },
-  { href: '/replies', label: 'Replies', icon: '💬' },
-  { href: '/resources', label: 'Resources', icon: '📝' },
+  { href: '/dashboard', label: 'Today', icon: 'today' },
+  { href: '/leads', label: 'Leads', icon: 'leads' },
+  { href: '/outreach', label: 'Outreach', icon: 'outreach', also: ['/batches'] },
+  { href: '/replies', label: 'Replies', icon: 'replies' },
+  { href: '/dashboard/tasks', label: 'Tasks', icon: 'tasks' },
 ]
-
-/** Pinned to the bottom of the sidebar, outside the scrolling list. Admin-only, like the page. */
-const SETTINGS_ITEM: NavItem = { href: '/settings', label: 'Settings', icon: '⚙' }
+const TOOL_ITEMS: NavItem[] = [
+  { href: '/resources', label: 'Email tools', icon: 'tools' },
+  { href: '/dashboard/reports', label: 'Reports', icon: 'reports' },
+]
+const SETTINGS_ITEM: NavItem = { href: '/settings', label: 'Settings', icon: 'settings' }
 
 const within = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`)
 
@@ -47,25 +45,23 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
   const { ready: brandsReady } = useBrands()
 
   const renderItem = (item: NavItem) => {
-    const active = [item.href, ...(item.also ?? [])].some((base) => within(pathname, base))
+    const active = item.href === '/dashboard' ? pathname === item.href : [item.href, ...(item.also ?? [])].some((base) => within(pathname, base))
     return (
       <Link
         key={item.href}
         aria-current={active ? 'page' : undefined}
         href={item.href as Route}
         onClick={onClose}
-        // Active: white on solid violet (≈5.7:1). It was gold text on a faint gold
-        // tint over the dark sidebar, which was hard to read.
         className={`
-          flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium
+          flex items-center gap-3 px-3 py-2.5 rounded-[9px] text-sm font-medium
           min-h-[44px] transition-all duration-150
           ${active
-            ? 'bg-[rgb(124,58,237)] text-white font-semibold shadow-sm shadow-black/20'
+            ? 'bg-[#efecff] text-accent font-semibold'
             : 'text-muted hover:bg-bg3 hover:text-ink'
           }
         `}
       >
-        <span className="text-base leading-none" aria-hidden="true">{item.icon}</span>
+        <LineIcon name={item.icon} />
         {item.label}
         {item.href === '/replies' && brandsReady && <ReplyCountBadge />}
       </Link>
@@ -96,7 +92,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
       {/* Backdrop — mobile only, fades in/out */}
       <div
         className={`
-          fixed inset-0 z-40 bg-black/60 backdrop-blur-sm
+          fixed inset-0 z-40 bg-slate-950/30 backdrop-blur-sm
           transition-opacity duration-200
           md:hidden
           ${isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}
@@ -113,40 +109,31 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
           brand-sidebar bg-bg2 border-r border-border
           flex flex-col
           transition-transform duration-200 ease-in-out
-          md:translate-x-0
-          ${isOpen ? 'translate-x-0' : '-translate-x-full'}
+          md:visible md:translate-x-0
+          ${isOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'}
         `}
         aria-label="Sidebar"
       >
-        <div className="shrink-0 px-6 py-5 border-b border-border">
-          {/* The product wordmark — the application's name, not the tenant's;
-              the workspace and brand are shown by the brand selector in the top
-              bar. The most prominent element in the sidebar. */}
-          <Link
-            href="/"
-            onClick={onClose}
-            className="block text-2xl font-bold leading-none tracking-tight text-ink hover:opacity-80 transition-opacity focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent rounded"
-            aria-label="Tetramagnet home page"
-            title="Go to the home page"
-          >
-            Tetra<span className="text-accent">magnet</span>
+        <div className="flex h-16 shrink-0 items-center justify-between px-5">
+          <Link href="/" onClick={onClose} className="flex items-center gap-2 text-xl font-bold tracking-[-.04em] text-ink"
+            aria-label="Tetramagnet home page" title="Go to the home page">
+            <BrandMark size={31} />
+            Tetramagnet
           </Link>
-          <p className="mt-1.5 text-xs text-muted">Cold email outreach</p>
+          <button type="button" aria-label="Close navigation" className="md:hidden p-2 -mr-3 text-muted" onClick={onClose}><LineIcon name="close" /></button>
         </div>
 
         <nav
           className="flex-1 min-h-0 overflow-y-auto py-5 px-3 flex flex-col gap-1"
           aria-label="Main navigation"
         >
+          <p className="nav-label">Workspace</p>
           {NAV_ITEMS.map(renderItem)}
+          <div className="my-3 mx-3 border-t border-border" />
+          <p className="nav-label">Manage</p>
+          {TOOL_ITEMS.map(renderItem)}
         </nav>
 
-        {/* Settings, pinned. The sidebar is a full-height flex column and only
-            the list above scrolls, so this footer stays on screen at any scroll
-            position or zoom level; `sticky bottom-0` and a solid background are
-            belt and braces in case the column ever becomes the scroller. It is
-            the whole admin section: brands, team and performance are its tabs.
-            The account name, email and sign-out live in the avatar menu. */}
         {isAdmin && (
           <div className="sticky bottom-0 shrink-0 border-t border-border bg-bg2 px-3 py-3" role="group" aria-labelledby="sidebar-admin-heading">
             <p id="sidebar-admin-heading" className="mb-1 px-3 text-xs font-medium uppercase tracking-wide text-muted">

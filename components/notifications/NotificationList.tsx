@@ -65,7 +65,7 @@ export function NotificationList({
   }
 
   if (notifications.length === 0) {
-    return <EmptyState icon="🔔" title={emptyTitle} description={emptyDescription} />
+    return <EmptyState icon="bell" title={emptyTitle} description={emptyDescription} />
   }
 
   return (

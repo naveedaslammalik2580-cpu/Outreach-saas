@@ -1,25 +1,18 @@
-﻿.outreach-workspace > div:first-child {
-  flex-wrap: wrap;
-  border: none;
-  margin-bottom: 1.35rem;
+/* Keep all four admin tabs visible at phone widths and high zoom. */
+@media (max-width: 510px) {
+  .outreach-sections > div > [role=tablist]:has([role=tab]:nth-child(4)) {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    width:100%;
+  }
+  .outreach-sections > div > [role=tablist] > button { padding-inline:6px }
 }
-.outreach-workspace [role=tablist] {
-  border: 1px solid rgb(var(--color-border));
-  background: rgb(var(--color-bg2));
-  border-radius: 14px;
-  max-width: 100%;
-  padding: 4px;
-  box-shadow: 0 1px 2px #1e154008;
-}
-.outreach-workspace [role=tab] { margin:0; border:0; border-radius:10px; padding:9px 16px }
-.outreach-workspace [role=tab][aria-selected=true] { color: rgb(var(--color-accent)); background: rgb(var(--color-bg3)); font-weight:600 }
-.outreach-workspace [role=tab]:focus-visible { outline-offset:-2px }
 .outreach-ledger {
   background: rgb(var(--color-bg2));
   border:1px solid rgb(var(--color-border));
-  border-radius:18px;
+  border-radius:16px;
   overflow:hidden;
-  box-shadow:0 3px 5px #211a4803,0 10px 32px -18px #25194720;
+  box-shadow:0 1px 3px rgb(25 35 56 / 4%);
 }
 .outreach-line {
   display:grid; align-items:center; grid-template-columns: minmax(0,1.35fr) minmax(0,1fr) minmax(0,.8fr) minmax(0,1fr) 16px;
@@ -39,7 +32,7 @@
 .outreach-tag:is([data-tone=SCHEDULED],[data-tone=APPROVED]) { color:rgb(var(--color-accent));background:rgb(var(--color-bg3)) }
 .outreach-tag:is([data-tone=warning],[data-tone^=PAUSED]) { color:rgb(var(--color-warning));background:rgb(var(--color-gold)/.14) }
 .outreach-meter { overflow:hidden; height:6px; margin-top:8px; border-radius:20px; background:rgb(var(--color-border)/.75) }
-.outreach-meter div { height:100%; border-radius:20px; background:linear-gradient(90deg,rgb(var(--color-accent)),#9474f7) }
+.outreach-meter div { height:100%; border-radius:20px; background:rgb(var(--color-accent)) }
 .outreach-arrow { color:rgb(var(--color-muted)) }
 .outreach-blank { display:flex; flex-direction:column; align-items:center; gap:16px; text-align:center; padding:clamp(2rem,6vw,5rem) 20px; border-top:1px solid rgb(var(--color-border)); background:radial-gradient(ellipse at top,rgb(var(--color-bg3)/.65),transparent 68%) }
 .outreach-blank svg { color:rgb(var(--color-accent)) }
@@ -54,6 +47,4 @@
 @media(max-width:620px) {
   .outreach-entry { grid-template-columns:minmax(0,1fr); gap:14px; padding:20px }
   .outreach-entry>div:first-child { padding-right:24px }
-  .outreach-workspace [role=tab] { padding:9px 11px }
-  .outreach-workspace > div:first-child > div:last-child { padding:0; margin-left:auto }
 }

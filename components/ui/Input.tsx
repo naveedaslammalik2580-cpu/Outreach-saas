@@ -5,6 +5,7 @@ import { useId, useState } from 'react'
 interface InputProps {
   label?: string
   error?: string
+  hint?: string
   placeholder?: string
   type?: string
   value: string
@@ -51,6 +52,7 @@ function EyeIcon({ off }: { off: boolean }) {
 export function Input({
   label,
   error,
+  hint,
   placeholder,
   type = 'text',
   value,
@@ -69,6 +71,8 @@ export function Input({
   const inputId = id ?? generatedId
   const errorId = error ? `${inputId}-error` : undefined
 
+  const hintId = hint ? inputId + '-hint' : undefined
+
   // Hidden by default, always. The toggle only affects this field's own input,
   // and the state is never lifted or persisted.
   const [revealed, setRevealed] = useState(false)
@@ -77,7 +81,7 @@ export function Input({
   return (
     <div className="flex flex-col gap-1.5">
       {label && (
-        <label htmlFor={inputId} className="text-xs font-medium text-muted uppercase tracking-wide">
+        <label htmlFor={inputId} className="text-sm font-medium text-ink">
           {label}
           {required && <span className="text-danger ml-1">*</span>}
         </label>
@@ -97,7 +101,7 @@ export function Input({
         min={min}
         max={max}
         aria-invalid={Boolean(error)}
-        aria-describedby={errorId}
+        aria-describedby={[hintId, errorId].filter(Boolean).join(' ') || undefined}
         className={`
           w-full px-3 py-2.5 rounded-lg text-base sm:text-sm font-sans
           bg-bg2 text-ink placeholder-muted focus:ring-2 focus:ring-accent/15
@@ -127,6 +131,7 @@ export function Input({
         </button>
       )}
       </div>
+      {hint && <p id={hintId} className="text-xs leading-relaxed text-muted">{hint}</p>}
       {error && <p id={errorId} role="alert" className="text-xs text-danger">{error}</p>}
     </div>
   )

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { pageMetadata } from '@/lib/marketing/metadata'
 import { ContactForm } from '@/components/marketing/ContactForm'
+import { SiteNav } from '@/components/marketing/SiteNav'
 import { Footer } from '@/components/marketing/Footer'
 
 export const metadata: Metadata = pageMetadata({
@@ -13,6 +14,7 @@ export default function ContactPage() {
   const supportEmail = process.env.SUPPORT_EMAIL?.trim()
   return (
     <>
+      <SiteNav />
       <main className="pricing-page">
         <div className="pricing-inner contact-inner">
           <p className="pricing-eyebrow">CONTACT</p>

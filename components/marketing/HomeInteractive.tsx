@@ -1,46 +1,7 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import Link from 'next/link'
+import { useState } from 'react'
 import { BatchRows, type BatchRow } from '@/components/batches/BatchRows'
-import { LandingNavActions } from './LandingNavActions'
-
-const links = [
-  ['#features', 'Features'], ['#how-it-works', 'How it works'], ['#safety', 'Sending controls'], ['#faq', 'FAQ'],
-] as const
-
-export function SiteNav() {
-  const [open, setOpen] = useState(false)
-  const toggle = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { setOpen(false); toggle.current?.focus() }
-    }
-    document.addEventListener('keydown', close)
-    return () => document.removeEventListener('keydown', close)
-  }, [open])
-  return <header className="tm-nav">
-    <div className="tm-wrap">
-      <Link href="/" aria-label="Tetramagnet home" className="tm-brand" onClick={() => setOpen(false)}>
-        <svg viewBox="0 0 34 34" width="33" height="33" aria-hidden="true">
-          <rect width="34" height="34" rx="10" fill="#6834d9"/>
-          <path d="M8 10h18l-4 5h-3v9l-5 3V15H8z" fill="white"/>
-          <path d="M23 20h5l-4 5h-5z" fill="#ffca58"/>
-        </svg>
-        Tetra<span>magnet</span>
-      </Link>
-      <button type="button" className="tm-menu" ref={toggle} aria-controls="tm-links" aria-expanded={open} aria-label={open ? 'Close navigation' : 'Open navigation'} onClick={() => setOpen(!open)}>
-        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d={open ? 'M5 5l14 14M5 19 19 5' : 'M3 6h18M3 12h18M3 18h18'}/></svg>
-      </button>
-      <nav id="tm-links" data-open={open} aria-label="Homepage">
-        {links.map(([href, label]) => <a key={href} href={href} onClick={() => setOpen(false)}>{label}</a>)}
-        <Link href="/login" className="tm-mobile-login" onClick={() => setOpen(false)}>Sign in</Link>
-      </nav>
-      <LandingNavActions />
-    </div>
-  </header>
-}
 
 const common = { ownerName: 'Avery', senderName: 'Avery Chen', senderEmail: 'avery@example.com',
   dailyRemaining: 12, dailyThreshold: 50, failedCount: 0, steps: { length: 3 } }
@@ -60,6 +21,9 @@ export function ProductTour() {
   const [batch, setBatch] = useState(samples[0]!)
   const [step, setStep] = useState(0)
   return <section className="tm-tour tm-wrap" id="features" aria-label="Interactive product preview">
+    <p className="tm-kicker">Interactive demo</p>
+    <h2>See outreach in action</h2>
+    <p className="tm-tour-intro">Select a batch to read its emails, then see what happens when someone replies.</p>
     <div className="tm-frame">
       <div className="tm-screen">
         <div className="tm-bar">
@@ -89,7 +53,7 @@ export function ProductTour() {
           </div> :
           <div className="tm-sequence">
             <div>
-              <h3>Daniel Smith</h3><p>Design studio partners</p>
+              <h3>Daniel Smith</h3><p>{batch.name}</p>
               <span className="outreach-tag" data-tone="COMPLETED">Replied</span>
             </div>
             <article>

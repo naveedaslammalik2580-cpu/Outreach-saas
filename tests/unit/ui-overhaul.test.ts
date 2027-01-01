@@ -78,7 +78,7 @@ test('follow-ups is one automated list; manual tasks live on the dashboard', () 
   assert.ok(!/My tasks|Automated emails/.test(panel), 'inner tabs are still in Follow-ups')
   assert.ok(!/approved sequences send|They are not tasks/.test(list), 'explanatory lines are still there')
   assert.match(list, /aria-label="Search follow-ups"/)
-  const dashboard = read('app', 'dashboard', 'page.tsx')
+  const dashboard = read('app', 'dashboard', 'tasks', 'page.tsx')
   assert.match(dashboard, /<MyTasksPanel\b/)
 })
 
@@ -112,7 +112,7 @@ test('no explanatory empty-state lines; settings explains its disabled fields', 
     assert.ok(!/description=/.test(source), `${file}: an explanatory description line is still there`)
   }
   const replies = read('app', 'replies', 'page.tsx')
-  assert.match(replies, /justify-between[^>]*>\s*<div role="tablist" aria-label="Reply views"/, 'Responsible user filter is not in the tabs row')
+  assert.match(replies, /justify-between[^>]*>\s*<TabStrip<Tab> label="Reply views"/, 'Responsible user filter is not in the tabs row')
   const settings = read('components', 'settings', 'WorkspaceSettingsPanel.tsx')
   assert.match(settings, /Loading workspace settings/, 'disabled settings fields have no explanation')
   assert.match(settings, /disabled=\{workspaceLoading\}/, 'settings fields are disabled for a reason other than loading')
@@ -243,7 +243,7 @@ test('an empty reconciliation list renders nothing', () => {
   assert.ok(source.indexOf('return null') < source.indexOf('How to resolve one'))
 })
 
-test('email history is chips, stats and cards with no explanatory lines', () => {
+test('email history combines counts and filters above the message cards', () => {
   const panel = read('components', 'emails', 'EmailHistoryPanel.tsx')
   assert.ok(!/All emails sent across your team/.test(panel), 'the subtitle line is still rendered')
   assert.ok(!/TabPanelHeader/.test(panel), 'the panel header row is still used')
@@ -251,7 +251,8 @@ test('email history is chips, stats and cards with no explanatory lines', () => 
     assert.match(panel, new RegExp(`label: '${label}'`), `the ${label} filter chip is missing`)
   }
   assert.match(panel, /aria-label="Filter email history by member"/)
-  assert.match(panel, /placeholder="Search email\.\.\."/)
+  assert.match(panel, /placeholder="Search name, email or subject"/)
+  assert.match(panel, /emails\.length : stats\[f\.value\]/)
   assert.match(panel, /stats\[bucketOf\(e\)\] \+= 1/, 'stats are not computed from the loaded emails')
 })
 
@@ -259,7 +260,7 @@ test('email history is chips, stats and cards with no explanatory lines', () => 
 
 test('unmatched replies live in an admin-only tab of the Replies page', () => {
   const page = read('app', 'replies', 'page.tsx')
-  assert.match(page, /\.\.\.\(isAdmin \? \[\{ value: 'unmatched' as Tab, label: 'Unmatched' \}\] : \[\]\)/)
+  assert.match(page, /\.\.\.\(isAdmin \? \[\{ id: 'unmatched' as Tab, label: 'Unmatched' \}\] : \[\]\)/)
   assert.match(page, /const activeTab: Tab = tab === 'unmatched' && !isAdmin \? 'attention' : tab/)
   assert.match(page, /activeTab === 'unmatched' \? <UnmatchedRepliesPanel \/>/)
   assert.ok(!exists('app', 'admin', 'unmatched-replies', 'page.tsx'), 'the separate admin page still exists')

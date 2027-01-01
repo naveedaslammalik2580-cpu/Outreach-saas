@@ -1,7 +1,8 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { pageMetadata, SITE_URL } from '@/lib/marketing/metadata'
-import { SiteNav, ProductTour } from '@/components/marketing/HomeInteractive'
+import { SiteNav } from '@/components/marketing/SiteNav'
+import { ProductTour } from '@/components/marketing/HomeInteractive'
 import { FAQ } from '@/components/marketing/FAQ'
 import { Footer } from '@/components/marketing/Footer'
 import { Hero } from '@/components/marketing/Hero'
@@ -47,7 +48,7 @@ const JSON_LD = {
 const workflow = [
   ['Connect Gmail', 'Choose your sending address and sign in with Google. You decide when to enable sending.'],
   ['Bring in your leads', 'Upload a spreadsheet, check for duplicates and preview the message each person will receive.'],
-  ['Approve your sequence', 'Pick the days and hours that suit your audience. Approve once and let the queue handle each follow-up.'],
+  ['Approve your sequence', 'Choose a sending window and review the sequence. Once you approve it, follow-ups run on schedule.'],
 ]
 
 export default function HomePage() {
@@ -72,8 +73,8 @@ export default function HomePage() {
           <div className="tm-wrap">
             <div>
               <p className="tm-kicker">Sending controls</p>
-              <h2 id="tm-safety">Your mailbox.<br />Your rules.</h2>
-              <p>Set the pace for each Gmail account. Pause a batch whenever you need to change course.</p>
+              <h2 id="tm-safety">You control the pace.</h2>
+              <p>Set a daily limit for each Gmail account. Pause a batch whenever you need to change course.</p>
               <Link href="/register" className="tm-action">Create workspace <span aria-hidden="true">&rarr;</span></Link>
             </div>
             <ul>

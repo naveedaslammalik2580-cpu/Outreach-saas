@@ -1,160 +1,163 @@
 'use client'
 
-import { useState } from 'react'
-import useSWR from 'swr'
 import Link from 'next/link'
+import useSWR from 'swr'
+import { useState } from 'react'
 import { DashboardLayout } from '@/components/layout/DashboardLayout'
 import { PageHeader } from '@/components/ui/PageHeader'
-import { StatCardSkeleton } from '@/components/ui/Skeleton'
-import { RecentActivity } from '@/components/activity/RecentActivity'
-import { MyPerformance } from '@/components/dashboard/MyPerformance'
-import { MyTasksPanel } from '@/components/followups/MyTasksPanel'
-import { useAuth } from '@/lib/context/auth-context'
+import { LineIcon, type IconName } from '@/components/ui/LineIcon'
+import { NewEmail } from '@/components/dashboard/NewEmail'
 import { useBrands } from '@/lib/context/brand-context'
-import { getUserMetrics, getAdminOverview } from '@/lib/client/metrics'
-import type { UserMetrics, AdminOverview } from '@/lib/db/types'
+import { useAuth } from '@/lib/context/auth-context'
+import { apiRequest } from '@/lib/client/api'
+import { getRepliesCount } from '@/lib/client/leads'
 import { OVERVIEW_POLLING } from '@/lib/client/polling'
+import type { getToday } from '@/lib/server/today'
 
-const stages = [
-  ['NEW', 'New', '#8462e5'],
-  ['CONTACTED', 'Contacted', '#4338ca'],
-  ['REPLIED', 'Replied', '#0d9488'],
-  ['MEETING', 'Meeting', '#e9a620'],
-  ['CLOSED', 'Closed', '#64748b'],
-] as const
-const number = new Intl.NumberFormat('en-US')
-const panel = 'min-w-0 rounded-2xl border border-border bg-bg2 p-5 shadow-sm'
-const shortcut = 'rounded-lg bg-white/10 px-3 py-2 text-sm font-medium ring-1 ring-inset ring-white/20 hover:bg-white/20 focus-visible:outline-white'
+type Today = Awaited<ReturnType<typeof getToday>>
+const panel = 'min-w-0 rounded-2xl border border-border bg-bg2 p-5 shadow-sm sm:p-6'
+const heading = 'text-lg font-semibold text-ink'
+const link = 'text-sm font-semibold text-accent hover:underline'
+const row = 'group flex items-center gap-3 py-4 text-sm font-medium hover:text-accent'
+const primary = 'inline-flex items-center rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-white hover:bg-accent2'
 
-function Rate({ label, value, color }: { label: string; value: number; color: string }) {
-  return (
-    <div>
-      <div className="flex justify-between text-sm text-muted">
-        {label}<span className="font-semibold tabular-nums text-ink">{value.toFixed(1)}%</span>
-      </div>
-      <div aria-hidden="true" className="mt-2 h-1.5 rounded-full bg-bg3">
-        <div className="h-full rounded-full" style={{ width: `${Math.min(value, 100)}%`, background: color }} />
-      </div>
-    </div>
-  )
+function Mark({ icon }: { icon: IconName }) {
+  const color = icon === 'warning' ? 'bg-amber-50 text-warning' : icon === 'check' ? 'bg-emerald-50 text-success' : 'bg-[#f1eeff] text-accent'
+  return <span className={'grid h-9 w-9 shrink-0 place-items-center rounded-xl ' + color}><LineIcon name={icon} /></span>
 }
 
-function MetricsContent({ metrics, admin }: { metrics: UserMetrics; admin?: AdminOverview }) {
-  const total = stages.reduce((sum, [key]) => sum + metrics.leadsPerStage[key], 0)
+function Summary({ data, refresh }: { data: Today; refresh: () => void }) {
+  const { activeBrand, brands, selectedId } = useBrands()
+  const { isAdmin, user } = useAuth()
+  const skipKey = 'today:skip:' + user?.id + ':' + selectedId
+  const [skip, setSkip] = useState(() => {
+    try { return sessionStorage.getItem(skipKey) === '1' } catch { return false }
+  })
+  function showDashboard() {
+    setSkip(true)
+    try { sessionStorage.setItem(skipKey, '1') } catch { /* Storage is optional. */ }
+  }
+  const { data: inbox, error } = useSWR('replies-count', getRepliesCount, { refreshInterval: 60_000 })
+  const count = inbox?.data?.count
+  const { mailbox, leads, delayed, drafts, due, upcoming, zone } = data
+  const active = selectedId === 'all' ? brands.some(b => b.status === 'ACTIVE') : !!activeBrand
+  const action = !active ? (isAdmin
+    ? <Link className={primary} href="/settings?tab=brands">Manage brands</Link>
+    : <p className="text-sm text-muted">Ask your admin for access to an active brand.</p>)
+    : !mailbox ? <Link className={primary} href="/resources?tab=senders">Set up Gmail</Link>
+    : !leads ? <Link className={primary} href="/leads">Add a lead</Link>
+    : <NewEmail refresh={refresh} />
+  if (!skip && data.firstVisit && count === 0) {
+    const steps = [
+      { label: 'Create your workspace', done: true },
+      { label: 'Select an active brand', done: active },
+      { label: 'Connect and enable Gmail', done: !!mailbox },
+      { label: 'Add your first lead', done: leads > 0 },
+      { label: 'Write and send your first email', done: false },
+    ]
+    return (
+      <section className={panel + ' mx-auto mt-4 max-w-xl sm:mt-12'}>
+        <p className="text-sm font-medium text-accent">{steps.filter(s => s.done).length} of {steps.length} complete</p>
+        <h2 className="mt-2 text-2xl font-semibold">Set up your outreach</h2>
+        <p className="mt-2 text-sm text-muted">You’ll review your first email before sending it.</p>
+        <ol className="my-5 divide-y divide-border">
+          {steps.map(({ label, done }, i) => (
+            <li key={label} className={'flex items-center gap-3 py-3 text-sm ' + (done ? 'text-muted' : 'font-medium')}>
+              {done ? <><Mark icon="check" /><span className="sr-only">Complete</span></> : <span className="grid h-9 w-9 place-items-center rounded-xl bg-bg3">{i + 1}</span>}
+              {label}
+            </li>
+          ))}
+        </ol>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          {action}<button className={link} onClick={showDashboard}>View dashboard</button>
+        </div>
+      </section>
+    )
+  }
+  const format = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: zone })
+  const date = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: zone })
+  const clear = !delayed && !due && !drafts && count === 0 && !error && !inbox?.error
   return (
-    <div className="mt-4 grid gap-4 lg:grid-cols-2">
-      <section className={panel}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold">Lead pipeline</h2>
-          <Link href="/leads" className="text-sm font-medium text-accent hover:underline">View leads →</Link>
+    <div className="mx-auto max-w-6xl">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-semibold">{date.format(new Date(data.asOf))}</h2>
+          <p className="mt-1 text-sm text-muted">{activeBrand?.name ?? (selectedId === 'all' ? 'All brands' : 'No active brand')} · {zone}</p>
         </div>
-        <p className="my-4 text-sm text-muted"><strong className="mr-2 text-3xl tracking-tight text-ink">{number.format(metrics.totalLeads)}</strong>Total leads</p>
-        {total ? (
-          <>
-            <div aria-hidden="true" className="mb-5 flex h-3 overflow-hidden rounded-full">
-              {stages.map(([key, , color]) => (
-                <span key={key} style={{ flex: metrics.leadsPerStage[key], background: color }} />
-              ))}
+        {action}
+      </div>
+      <div className="grid items-start gap-5 xl:grid-cols-[1.8fr_1fr]">
+        <div className="grid min-w-0 gap-5">
+          <section className={panel}>
+            <h2 className={heading}>Needs attention</h2>
+            <div className="mt-2 divide-y divide-border [&>*:last-child]:pb-0">
+              {!!delayed && <Link className={row} href="/outreach?tab=scheduled"><Mark icon="warning" /><span className="flex-1">{delayed} scheduled {delayed === 1 ? 'email is' : 'emails are'} over 5 minutes late</span><LineIcon name="arrow" /></Link>}
+              {(error || inbox?.error) ? <Link className={row} href="/replies"><Mark icon="warning" />Couldn’t refresh replies. Open inbox</Link>
+                : count === undefined ? <p className="py-4 text-sm text-muted">Checking replies…</p>
+                : count > 0 && <Link className={row} href="/replies"><Mark icon="replies" /><span className="flex-1">{count} {isAdmin && 'team '}{count === 1 ? 'reply needs' : 'replies need'} review</span><LineIcon name="arrow" /></Link>}
+              {!!due && <Link className={row} href="/dashboard/tasks"><Mark icon="tasks" /><span className="flex-1">{due} {isAdmin && 'team '}{due === 1 ? 'task' : 'tasks'} due</span><LineIcon name="arrow" /></Link>}
+              {!!drafts && <Link className={row} href="/outreach?tab=batches"><Mark icon="outreach" /><span className="flex-1">{drafts} {drafts === 1 ? 'batch' : 'batches'} awaiting review</span><LineIcon name="arrow" /></Link>}
+              {clear && <p className="flex items-center gap-3 py-4 text-sm text-muted"><Mark icon="check" />You’re caught up. No pending reviews or tasks.</p>}
             </div>
-            <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2">
-              {stages.map(([key, label, color]) => (
-                <div key={key} className="flex items-center justify-between gap-1">
-                  <dt className="flex items-center gap-2 text-muted"><span className="size-2 rounded-full" style={{ background: color }} />{label}</dt>
-                  <dd className="font-semibold tabular-nums">{number.format(metrics.leadsPerStage[key])}</dd>
-                </div>
+          </section>
+          <section className={panel}>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className={heading}>Coming up</h2>
+              <Link className={link} href="/outreach?tab=scheduled">Scheduled emails</Link>
+            </div>
+            <div className="mt-2 divide-y divide-border [&>*:last-child]:pb-0">
+              {upcoming.map(item => (
+                <Link key={item.id} className={row} href={item.batch ? '/outreach?tab=batches' : '/outreach?tab=scheduled'}>
+                  <Mark icon={item.batch ? 'outreach' : 'clock'} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">{item.title || 'Untitled'}</span>
+                    <span className="text-xs font-normal text-muted">{item.batch ? 'Batch' : 'Email'} · {format.format(new Date(item.at))}</span>
+                  </span>
+                  <LineIcon name="arrow" />
+                </Link>
               ))}
+              {!upcoming.length && <p className="py-4 text-sm leading-6 text-muted">No upcoming emails or batches. Choose a send time when composing an email or approving a batch.</p>}
+            </div>
+          </section>
+        </div>
+        <aside className="grid min-w-0 gap-5">
+          <section className={panel}>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className={heading}>My Gmail</h2>
+              <Link className={link} href="/resources?tab=senders">Manage</Link>
+            </div>
+            {mailbox ? <>
+              <p className="mt-4 flex items-center gap-2 text-sm"><span className="h-2 w-2 shrink-0 rounded-full bg-success" /><span className="sr-only">Connected</span><span className="truncate">{mailbox.email}</span></p>
+              <p className="mt-5 text-sm text-muted"><strong className="mr-1 text-3xl font-semibold tracking-tight text-ink">{Math.max(0, mailbox.limit - mailbox.used)}</strong> sends left today</p>
+              <div className="mb-2 mt-4 h-2 overflow-hidden rounded-full bg-bg3"><div className="h-full rounded-full bg-accent" style={{ width: Math.min(100, mailbox.used / Math.max(mailbox.limit, 1) * 100) + '%' }} /></div>
+              <p className="text-xs text-muted">{mailbox.used} of {mailbox.limit} used, including reservations</p>
+            </> : <p className="mt-4 text-sm text-muted">Connect or enable a Gmail mailbox for this brand to start sending.</p>}
+          </section>
+          <section className={panel}>
+            <h2 className={heading}>My last 7 days</h2>
+            <dl className="my-5 grid grid-cols-2 gap-4">
+              {[['Emails sent', data.emails], ['Replies', data.replies]].map(([label, value]) => <div key={label}><dt className="text-sm text-muted">{label}</dt><dd className="mt-1 text-2xl font-semibold">{value}</dd></div>)}
             </dl>
-          </>
-        ) : (
-          <div className="rounded-xl bg-bg3 p-4 text-sm">
-            <p className="mb-3 font-medium">Start with one lead or import a list.</p>
-            <div className="flex flex-wrap gap-4 font-semibold text-accent">
-              <Link href="/leads" className="hover:underline">Add a lead →</Link>
-              <Link href="/outreach?tab=batches" className="hover:underline">Import leads →</Link>
-            </div>
-          </div>
-        )}
-      </section>
-      <section className={panel}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold">Email engagement</h2>
-          <Link href="/outreach?tab=scheduled" className="text-sm font-medium text-accent hover:underline">Scheduled →</Link>
-        </div>
-        <p className="my-4 text-sm text-muted"><strong className="mr-2 text-3xl tracking-tight text-ink">{number.format(metrics.totalEmailsSent)}</strong>Emails sent</p>
-        {metrics.totalEmailsSent ? (
-          <div className="space-y-3">
-            <Rate label="Open Rate" value={metrics.openRate} color="#7040ce" />
-            <Rate label="Click Rate" value={metrics.clickRate} color="#4338ca" />
-            <Rate label="Reply Rate" value={metrics.replyRate} color="#0d9488" />
-            <p className="text-xs text-muted">Opens, clicks and unique replying leads per 100 delivered emails.</p>
-          </div>
-        ) : (
-          <div className="rounded-xl bg-bg3 p-4 text-sm">
-            <p className="mb-3 font-medium">Check your sender before your first email.</p>
-            <Link href="/resources?tab=senders" className="font-semibold text-accent hover:underline">Manage mailboxes →</Link>
-          </div>
-        )}
-      </section>
-      {admin && (
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-border bg-bg2 px-5 py-3 text-sm text-muted lg:col-span-2">
-          <Link href="/settings?tab=performance" className="font-semibold text-accent hover:underline">Team performance →</Link>
-          <span>Workspace users <b className="text-ink">{admin.totalUsers}</b></span>
-          <span>Bounce rate <b className="text-ink">{admin.totalEmailsSent ? admin.bounceRate.toFixed(1) + '%' : '—'}</b></span>
-          {admin.topPerformer && <span className="break-all">Most emails sent <b className="text-ink">{admin.topPerformer.name} · {number.format(admin.topPerformer.emailCount)}</b></span>}
-        </div>
-      )}
+            <Link className={link} href="/dashboard/reports">View reports →</Link>
+          </section>
+        </aside>
+      </div>
     </div>
   )
 }
 
 export default function DashboardPage() {
-  const { user, isAdmin } = useAuth()
-  const { activeBrand, selectedId } = useBrands()
-  const [taskTab, setTaskTab] = useState<'pending' | 'completed'>('pending')
-  const { data: metricsData, error, isLoading, isValidating, mutate } = useSWR(
-    ['metrics', isAdmin ? 'admin' : 'member'],
-    () => (isAdmin ? getAdminOverview() : getUserMetrics()),
+  const { data, error, isLoading, mutate } = useSWR(
+    'today',
+    () => apiRequest<Today>('GET', '/api/dashboard/today'),
     OVERVIEW_POLLING,
   )
-  const metrics = metricsData?.data
-  const name = user?.name.trim().split(/\s+/)[0]
-
   return (
-    <DashboardLayout title="Dashboard">
-      <PageHeader title="Dashboard" />
-      <div className="mx-auto max-w-7xl">
-        <section className="relative isolate overflow-hidden rounded-2xl bg-gradient-to-r from-[#211d4d] to-[#503298] p-5 text-white shadow-sm sm:p-6">
-          <svg aria-hidden="true" viewBox="0 0 320 190" className="absolute -right-6 -top-3 -z-10 hidden h-52 opacity-70 xl:block">
-            <circle cx="210" cy="94" r="119" fill="none" stroke="#ffffff28" />
-            <circle cx="210" cy="94" r="83" fill="#ffffff08" stroke="#ffffff28" />
-            <path d="M0 164Q155 191 164 132C170 85 104 117 144 143Q177 163 209 95" fill="none" stroke="white" strokeDasharray="5 6" />
-            <path d="M157 74L262 36 224 130 207 91Z" fill="#ffc740" />
-            <path d="M207 91L262 36 195 86Z" fill="#fff1be" />
-          </svg>
-          <p className="truncate text-xs font-semibold uppercase tracking-widest text-amber-300">{isAdmin ? 'Team overview' : 'Personal overview'} · {selectedId === 'all' ? 'All brands' : activeBrand?.name || 'No brand selected'} · All time</p>
-          <h2 className="my-3 break-words text-2xl font-semibold tracking-tight sm:text-3xl xl:max-w-[70%]">Welcome back{name ? ', ' + name : ''}</h2>
-          <nav aria-label="Dashboard shortcuts" className="flex flex-wrap gap-2">
-            <Link href="/outreach?tab=batches" className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-[#211d4d] hover:bg-amber-300 focus-visible:outline-white">Open batches →</Link>
-            <Link href="/replies" className={shortcut}>Replies</Link>
-            <Link href="/resources?tab=senders" className={shortcut}>Mailboxes</Link>
-            <a href="#tasks" onClick={() => setTaskTab('pending')} className={shortcut}>Tasks{metrics ? ' · ' + number.format(metrics.followUpsDue) + ' due' : ''}</a>
-          </nav>
-          {metrics && metrics.followUpsOverdue > 0 && (
-            <p className="mt-3 text-sm text-amber-200">Includes {number.format(metrics.followUpsOverdue)} due before today.</p>
-          )}
-        </section>
-        {isLoading && <div aria-label="Loading overview" className="mt-4 grid gap-4 lg:grid-cols-2"><StatCardSkeleton /><StatCardSkeleton /></div>}
-        {(error || metricsData?.error) && (
-          <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-bg2 p-4 text-sm">
-            {metrics ? 'Could not refresh the overview. Showing previous figures.' : 'Could not load the overview.'}
-            <button type="button" disabled={isValidating} onClick={() => void mutate()} className="font-semibold text-accent hover:underline">Retry</button>
-          </div>
-        )}
-        {metrics && <MetricsContent metrics={metrics} admin={isAdmin ? metrics as AdminOverview : undefined} />}
-        <MyTasksPanel tab={taskTab} setTab={setTaskTab} isAdmin={isAdmin} refreshMetrics={() => void mutate()} />
-        {!isAdmin && <MyPerformance />}
-        <RecentActivity />
-      </div>
+    <DashboardLayout title="Today">
+      <PageHeader title="Today" />
+      {isLoading && <div role="status" className={panel + ' animate-pulse text-sm text-muted'}>Loading your day…</div>}
+      {(error || data?.error) && <p role="alert" className={panel + ' mb-4 text-sm'}>Couldn’t refresh Today. <button className={link} onClick={() => void mutate()}>Retry</button></p>}
+      {data?.data && <Summary data={data.data} refresh={() => void mutate()} />}
     </DashboardLayout>
   )
 }

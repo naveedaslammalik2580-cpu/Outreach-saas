@@ -20,8 +20,8 @@ export function TopBar({ title, pageHeader, onMenuClick, menuOpen = false }: Top
   const heading = pageHeader?.title ?? title
 
   return (
-    <header className="flex items-center justify-between gap-3 px-4 md:px-8 h-14 border-b border-border bg-bg/90 backdrop-blur-sm">
-      <div className="flex items-center gap-3 min-w-0">
+    <header className="flex items-center justify-between gap-2 px-3 md:px-5 lg:px-8 h-16 border-b border-border bg-bg2">
+      <div className="flex items-center gap-1 md:gap-3 min-w-0">
         {/* Hamburger — visible only below md */}
         <button
           onClick={onMenuClick}
@@ -42,11 +42,11 @@ export function TopBar({ title, pageHeader, onMenuClick, menuOpen = false }: Top
         {/* The page name lives in this top row, registered by the page's
             PageHeader, so content starts immediately under the bar. */}
         {heading && (
-          <h1 className="text-lg md:text-xl font-semibold tracking-tight text-ink truncate">{heading}</h1>
+          <h1 className="text-lg md:text-xl font-semibold tracking-[-.035em] text-ink truncate">{heading}</h1>
         )}
       </div>
 
-      <div className="flex items-center gap-2 md:gap-3 shrink-0">
+      <div className="flex items-center gap-1 sm:gap-3 shrink-0">
         <BrandSelector />
         {/* The bell polls brand-scoped counts, so it waits for a brand. */}
         {brandsReady && <NotificationBell />}

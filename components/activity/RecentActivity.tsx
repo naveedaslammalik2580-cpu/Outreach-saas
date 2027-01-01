@@ -94,7 +94,7 @@ export function RecentActivity() {
 
       {!isLoading && !loadError && entries.length === 0 && (
         <EmptyState
-          icon="📋"
+          icon="clock"
           title="No activity yet"
         />
       )}

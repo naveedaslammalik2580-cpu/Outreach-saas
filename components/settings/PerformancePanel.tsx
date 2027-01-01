@@ -126,7 +126,7 @@ export function PerformancePanel() {
           {error}
         </div>
       ) : rows.length === 0 ? (
-        <EmptyState icon="📊" title="No results" />
+        <EmptyState icon="reports" title="No results" />
       ) : (
         <div className="rounded-xl border border-border bg-bg2 overflow-x-auto">
           <table className="w-full text-xs">

@@ -51,11 +51,13 @@ function validateField(name: string, value: string): string {
 }
 
 
-/** The Senders tab of the Resources page. */
+type MailboxView = 'mine' | 'team'
 export function SenderAccountsPanel() {
   const { user, isAdmin } = useAuth()
   const { activeBrand, selectedId, ready, brands } = useBrands()
   const hasActiveBrand = brands.some(b => b.status === 'ACTIVE')
+  const [selectedView, setSelectedView] = useState<MailboxView>('mine')
+  const view = isAdmin ? selectedView : 'mine'
   const [page, setPage] = useState(1)
   const [modalOpen, setModalOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -91,13 +93,11 @@ export function SenderAccountsPanel() {
   }, [])
   const [testingIds, setTestingIds] = useState<ReadonlySet<string>>(new Set())
 
-  // Keyed by the selected brand and gated on brand readiness: without the
-  // brand in the key, an empty list fetched before the brand context settled
-  // (or under another filter) stayed cached and All Brands showed no senders.
+  // Never retain rows across users, brands or personal/team view changes.
   const { data, error, isLoading, mutate } = useSWR(
-    ready ? ['sender-accounts', selectedId, page] : null,
-    () => listSenderAccounts(page),
-    { keepPreviousData: true },
+    ready ? ['sender-accounts', selectedId, user?.id, view, page] : null,
+    () => listSenderAccounts(page, 20, view),
+    { keepPreviousData: false },
   )
   // The fetcher resolves with { data: null, error } instead of throwing, so
   // SWR's own error is undefined on an API failure and the panel used to show
@@ -127,7 +127,7 @@ export function SenderAccountsPanel() {
     () => <Button onClick={openCreateOwn}>Connect Gmail</Button>,
     [openCreateOwn],
   )
-  useTabActions(hasActiveBrand && data?.data?.items.length ? addSenderButton : null)
+  useTabActions(view === 'mine' && hasActiveBrand && data?.data?.items.length ? addSenderButton : null)
 
   const openEdit = (account: SenderAccount) => {
     setEditingId(account.id)
@@ -228,7 +228,7 @@ export function SenderAccountsPanel() {
     void mutate()
   }
 
-  const accounts = data?.data?.items ?? []
+  const accounts = (data?.data?.items ?? []).filter(a => view === 'team' || a.ownerId === user?.id)
 
   // Text inputs only. `signatureId` is nullable and has its own control.
   const field = (k: 'brandId' | 'email' | 'name' | 'dailyLimit') => ({
@@ -240,10 +240,24 @@ export function SenderAccountsPanel() {
 
   return (
     <>
+      {isAdmin && (
+        <div role="group" aria-label="Mailbox view" className="mb-5 inline-flex max-w-full rounded-xl border border-border bg-bg2 p-1 shadow-sm">
+          {(['mine', 'team'] as const).map(option => (
+            <button key={option} type="button" aria-pressed={view === option}
+              onClick={() => { setMenuId(null); setPage(1); setSelectedView(option) }}
+              className={'min-h-10 rounded-lg px-3 text-sm font-medium ' +
+                (view === option ? 'bg-[#efecff] text-accent' : 'text-muted hover:bg-bg3 hover:text-ink')}>
+              {option === 'mine' ? 'My mailboxes' : 'Team mailboxes'}
+            </button>
+          ))}
+        </div>
+      )}
       {loadError && <LoadError subject="mailboxes" retry={() => void mutate()} />}
 
-      {isLoading ? (
+      {!ready || isLoading ? (
         <p className="text-muted text-sm">Loading sender accounts…</p>
+      ) : !loadError && !accounts.length && view === 'team' ? (
+        <p className="rounded-2xl border border-border bg-bg2 px-5 py-10 text-center text-sm text-muted">No team mailboxes for the selected brands.</p>
       ) : !loadError && accounts.length === 0 ? (
         <div className="rounded-2xl bg-bg2 border border-border shadow-sm overflow-hidden">
           <div className="bg-gradient-to-br from-bg3 to-bg2 p-5 sm:p-8">
@@ -263,12 +277,19 @@ export function SenderAccountsPanel() {
         <div className="space-y-3">
           {accounts.map((a) => {
             const connected = a.mailboxConnection?.status === 'CONNECTED'
+            const brandName = brands.find(b => b.id === a.brandId)?.name
             const canManage = isAdmin || a.ownerId === user?.id
             return (
-              <div key={a.id} className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-2xl border border-border bg-bg2 px-5 py-4">
+              <div key={a.id} className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-2xl border border-border bg-bg2 px-5 py-5 shadow-sm">
                 <div className="min-w-0 break-words flex-1 basis-48">
+                  {view === 'team' && (
+                    <p className="mb-1 text-xs font-medium text-muted">
+                      {a.ownerId === user?.id ? 'You' : a.owner?.name || 'Team member'}
+                      {brandName && ' · ' + brandName}
+                    </p>
+                  )}
                   <div className="font-semibold text-ink">{a.name?.trim() || a.email}</div>
-                  <div className="text-sm text-muted">{a.email}</div>
+                  {a.name?.trim() && a.name.trim() !== a.email && <div className="text-sm text-muted">{a.email}</div>}
                 </div>
                 <div className="text-sm text-muted">
                   <span className="font-semibold text-ink">{a.dailySent}/{effectiveSenderDailyLimit(a)}</span> used today

@@ -1,5 +1,7 @@
 ﻿'use client'
 
+import { LineIcon } from '@/components/ui/LineIcon'
+import { LoadError } from '@/components/ui/LoadError'
 import Link from 'next/link'
 import { useScheduleClock } from '@/lib/client/useScheduleClock'
 import { useState } from 'react'
@@ -43,7 +45,7 @@ export function ScheduledPanel() {
   const [busy, setBusy] = useState(false)
   const { data: workspace } = useSWR('workspace', getWorkspace)
   const zone = resolveScheduleZone(workspace?.data?.timezone, browserTimeZone())
-  const { data, mutate } = useSWR(ready && user ? ['scheduled', user.id, selectedId, page] : null,
+  const { data, mutate, error } = useSWR(ready && user ? ['scheduled', user.id, selectedId, page] : null,
     () => apiRequest<{ items: Item[]; more: boolean; worker: keyof typeof health; lastCheck: string | null }>('GET', '/api/emails/scheduled?page=' + page),
     { refreshInterval: 30000 })
   async function submit() {
@@ -61,13 +63,13 @@ export function ScheduledPanel() {
     <header className="px-5 py-5 border-b border-border">
       <h2 className="font-semibold tracking-tight text-lg text-ink">Scheduled emails</h2>
       <p className="text-sm text-muted mt-1">Your individual emails in {zone}. Manage sequences under Batches.</p>
-      {data?.data && <p role="status" className={'mt-2 text-sm ' +
-        (['completed', 'running'].includes(data.data.worker) ? 'text-muted' : 'text-warning')}>
+      {data?.data && <p role="status" className={'mt-3 rounded-lg px-3 py-2 text-sm ' +
+        (['completed', 'running'].includes(data.data.worker) ? 'bg-bg3 text-muted' : 'bg-amber-50 text-warning font-medium')}>
         {health[data.data.worker]}
         {data.data.lastCheck && ' Last check ' + formatInZone(new Date(data.data.lastCheck), zone) + '.'}
       </p>}
     </header>
-    {!data ? <p role="status" className="p-6 text-sm text-muted">Loading your schedule...</p> :
+    {error ? <LoadError subject="scheduled emails" retry={() => void mutate()} /> : !data ? <p role="status" className="p-6 text-sm text-muted">Loading your schedule...</p> :
       data.error ? <p className="p-6 text-danger" role="alert">{data.error} <button onClick={() => void mutate()}>Retry</button></p> :
       data.data?.items.length ? data.data.items.map(item =>
         <article key={item.id} className="flex flex-wrap gap-4 p-5 border-b border-border last:border-0 items-center">
@@ -78,7 +80,7 @@ export function ScheduledPanel() {
           </div>
           <div className="basis-60 text-sm">
             <p className="font-medium text-ink">{formatInZone(new Date(item.runAfter), zone)}</p>
-            <p className={item.state === 'PENDING' ? 'text-accent' : 'text-muted'}>{item.overdueMinutes >= 5 ? 'Overdue by ' + item.overdueMinutes + ' min' : item.deferred && item.state === 'PENDING' ? 'Waiting to retry' : labels[item.state]}</p>
+            <p className={item.state === 'FAILED' ? 'text-danger font-medium' : item.overdueMinutes >= 5 || item.state === 'UNCERTAIN' ? 'text-warning font-medium' : item.state === 'PENDING' ? 'text-accent' : 'text-muted'}>{item.state === 'PENDING' && item.overdueMinutes >= 5 ? 'Overdue by ' + item.overdueMinutes + ' min' : item.deferred && item.state === 'PENDING' ? 'Waiting to retry' : labels[item.state]}</p>
             {item.reason && <p className="mt-1 text-xs text-muted">{item.reason}</p>}
           </div>
           {item.state === 'PENDING' && <div className="flex gap-2">
@@ -86,9 +88,11 @@ export function ScheduledPanel() {
             <Button size="sm" variant="warning" onClick={() => setAction({ item, method: 'DELETE' })}>Cancel</Button>
           </div>}
         </article>) :
-        <div className="text-center px-6 py-14"><h3 className="font-semibold text-ink">No scheduled emails here</h3>
-          <p className="text-sm text-muted mt-2">Open a deal, compose an email and choose Schedule for later.</p>
-          <Link className="mt-4 inline-block text-accent font-medium text-sm" href="/leads">Browse deals &rarr;</Link></div>}
+        <div className="text-center px-6 py-12">
+          <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-[#f1eeff] text-accent"><LineIcon name="clock" size={23} /></div>
+          <h3 className="text-lg font-semibold text-ink">No scheduled emails</h3>
+          <p className="text-sm text-muted mt-2">Open a lead, compose an email and choose Schedule for later.</p>
+          <Link className="mt-4 inline-block text-accent font-medium text-sm" href="/leads">Browse leads &rarr;</Link></div>}
     {(page > 1 || data?.data?.more) && <div className="flex gap-3 justify-end p-4">
       <Button disabled={page === 1} variant="ghost" onClick={() => setPage(page - 1)}>Previous</Button>
       <Button disabled={!data?.data?.more} variant="ghost" onClick={() => setPage(page + 1)}>Next</Button>

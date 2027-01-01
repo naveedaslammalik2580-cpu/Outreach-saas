@@ -53,13 +53,12 @@ export async function serializeBatch(
   const workspace = await ctx.memo(`tz:${batch.workspaceId}`, () =>
     prisma.workspace.findUnique({ where: { id: batch.workspaceId }, select: { timezone: true } }),
   )
-  const senderAccountId = batch.senderAccountId
-
-  // The sender's whole day, shared across users, against its enforced limit
-  // (min of dailyLimit and the warmup ramp) — not this batch owner's slice.
-  const senderLimit = batch.senderAccount
-    ? effectiveSenderDailyLimit(batch.senderAccount)
-    : WARMUP_DAILY_CAPS.COLD
+  // Older batches may still point at another brand member's sender.
+  // Never read its quota or include its details in the batch response.
+  const sender = batch.senderAccount?.ownerId === batch.ownerId &&
+    batch.senderAccount.id === batch.senderAccountId ? batch.senderAccount : null
+  const senderAccountId = sender?.id ?? null
+  const senderLimit = sender ? effectiveSenderDailyLimit(sender) : WARMUP_DAILY_CAPS.COLD
   const usage = senderAccountId
     ? await ctx.memo(`usage:${batch.workspaceId}:${senderAccountId}`, () =>
         readSenderUsage(
@@ -85,7 +84,8 @@ export async function serializeBatch(
     (n: number, r: { steps: Array<{ state: string }> }) => n + r.steps.filter((step: { state: string }) => step.state === 'PENDING').length,
     0,
   )
-  const mailboxConnected = batch.senderAccount?.mailboxConnection?.status === 'CONNECTED'
+  const mailboxConnected = sender?.mailboxConnection?.status === 'CONNECTED' &&
+    sender.mailboxConnection.ownerId === batch.ownerId
   const nextWork = batch.workItems?.[0]
   const quotaWake = nextWork && nextWork.runAfter.getTime() > Date.now() &&
     (nextWork.lastError === 'SENDER_THRESHOLD_REACHED' || nextWork.lastError === 'GMAIL_DAILY_LIMIT')
@@ -184,15 +184,15 @@ export async function serializeBatch(
       subject: s.subject,
       body: s.body,
     })),
-    senderAccountId: batch.senderAccountId,
-    senderName: batch.senderAccount?.name ?? null,
-    senderEmail: batch.senderAccount?.email ?? null,
-    senderActive: batch.senderAccount?.isActive ?? false,
+    senderAccountId,
+    senderName: sender?.name ?? null,
+    senderEmail: sender?.email ?? null,
+    senderActive: sender?.isActive ?? false,
     scheduledAt: batch.scheduledAt?.toISOString() ?? null,
     approvedAt: batch.approvedAt?.toISOString() ?? null,
     approvedById: batch.approvedById,
     approvalVersion: batch.approvalVersion,
-    approvedSnapshot: batch.approvedSnapshot,
+    approvedSnapshot: batch.senderAccountId && !sender ? null : batch.approvedSnapshot,
     needsReapproval,
     pausedReason: batch.pausedReason,
     stateLabel:

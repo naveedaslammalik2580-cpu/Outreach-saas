@@ -128,7 +128,7 @@ export const batchInclude = {
   },
   steps: { orderBy: { stepNumber: 'asc' } },
   recipients: { include: { steps: { orderBy: { stepNumber: 'asc' } } } },
-  senderAccount: { select: { id: true, name: true, email: true, isActive: true, dailyLimit: true, warmupStatus: true, mailboxConnection: { select: { status: true } } } },
+  senderAccount: { select: { id: true, ownerId: true, name: true, email: true, isActive: true, dailyLimit: true, warmupStatus: true, mailboxConnection: { select: { status: true, ownerId: true } } } },
   owner: { select: { id: true, name: true, defaultSenderAccountId: true } },
   brand: { select: { id: true, name: true, slug: true, status: true } },
 } satisfies Prisma.OutreachBatchInclude

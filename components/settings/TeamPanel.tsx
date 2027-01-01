@@ -68,7 +68,7 @@ export function TeamPanel() {
   // MemberSenderSelect narrows this list to the member's connected mailboxes.
   const { data: sendersData, mutate: mutateSenders } = useSWR(
     isAdmin ? 'settings-senders' : null,
-    () => listSenderAccounts(1, 100),
+    () => listSenderAccounts(1, 100, 'team'),
   )
   const senderAccounts = sendersData?.data?.items ?? []
 
@@ -206,7 +206,7 @@ export function TeamPanel() {
         <LoadError subject="team members" retry={() => void mutateMembers()} />
       ) : !membersLoading && memberRows.length === 0 ? (
         <EmptyState
-          icon="👥"
+          icon="leads"
           title="No team members yet"
         />
       ) : (

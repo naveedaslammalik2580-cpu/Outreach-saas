@@ -1,5 +1,6 @@
 'use client'
 
+import { LineIcon } from '@/components/ui/LineIcon'
 import { AccountFrame } from '@/components/ui/AccountFrame'
 
 import { clientFetch } from '@/lib/client/http'
@@ -59,14 +60,14 @@ function VerifyEmailContent() {
 
         {status === 'success' && (
           <>
-            <div className="text-4xl">✓</div>
+            <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-success/10 text-success"><LineIcon name="check" size={24} /></div>
             <p className="text-sm font-semibold text-success">Email verified!</p>
             <p className="text-xs text-muted">{message}</p>
             <Link
               href="/dashboard"
               className="inline-block mt-2 px-4 py-2 bg-accent text-white text-sm font-semibold rounded-lg hover:bg-accent2 transition-colors"
             >
-              Go to Dashboard
+              Go to dashboard
             </Link>
           </>
         )}

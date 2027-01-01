@@ -38,7 +38,7 @@ export function BatchRecipients({ batchId }: { batchId: string }) {
 
   const rows = data?.data?.items ?? []
   if (rows.length === 0) {
-    return <EmptyState icon="👤" title="No recipients" description="This batch has no leads." />
+    return <EmptyState icon="leads" title="No recipients" description="This batch has no leads." />
   }
 
   return (

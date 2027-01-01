@@ -1,3 +1,4 @@
+import type { Actor } from '@/lib/server/authz'
 import { withDailyUsage } from '@/lib/server/quota'
 import { principalBrandAccessWithin } from '@/lib/server/brandAccess'
 import { DatabaseUnavailableError, isDatabaseUnavailable } from './availability'
@@ -71,20 +72,30 @@ export async function getSenderAccountById(id: string) {
  * brand assignments, and is why it is passed explicitly rather than defaulted.
  */
 export async function getSenderAccountsPage(
-  workspaceId: string,
+  actor: Pick<Actor, 'workspaceId' | 'userId' | 'isAdmin'>,
   skip: number,
   take: number,
   brandIds: string[],
+  team = false,
 ) {
   try {
-    const where = { workspaceId, brandId: { in: brandIds } }
+    const { workspaceId } = actor
+    const includeTeam = team && actor.isAdmin
+    const where = {
+      workspaceId,
+      brandId: { in: brandIds },
+      ...(includeTeam ? {} : { ownerId: actor.userId }),
+    }
     const [items, total] = await Promise.all([
       prisma.senderAccount.findMany({
         where,
         skip,
         take,
-        select: SENDER_SAFE_SELECT,
-        orderBy: { createdAt: 'desc' },
+        select: {
+          ...SENDER_SAFE_SELECT,
+          ...(includeTeam ? { owner: { select: { name: true } } } : {}),
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       }),
       prisma.senderAccount.count({ where }),
     ])

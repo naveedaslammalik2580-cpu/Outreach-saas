@@ -11,7 +11,8 @@ export interface SenderAccount {
   dailySent: number
   isActive: boolean
   warmupStatus: string
-  /** Who created this sender. It does not limit use: every member of its brand may send through it. */
+  /** Owner name is included only in the admin team view. */
+  owner?: { name: string }
   ownerId: string
   workspaceId: string
   /**
@@ -49,8 +50,9 @@ export interface UpdateSenderAccountData {
   signatureId?: string | null
 }
 
-export function listSenderAccounts(page = 1, limit = 20): Promise<ApiResponse<PaginatedResult<SenderAccount>>> {
+export function listSenderAccounts(page = 1, limit = 20, view: 'mine' | 'team' = 'mine'): Promise<ApiResponse<PaginatedResult<SenderAccount>>> {
   const url = new URL(API_ROUTES.senderAccounts.list, typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000')
+  url.searchParams.set('view', view)
   url.searchParams.set('page', String(page))
   url.searchParams.set('limit', String(limit))
   return apiRequest<PaginatedResult<SenderAccount>>('GET', url.pathname + url.search)

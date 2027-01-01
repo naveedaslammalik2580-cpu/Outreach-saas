@@ -2,6 +2,7 @@
 
 import { Suspense, createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { TabStrip } from './TabStrip'
 import type { Route } from 'next'
 
 export interface TabDefinition {
@@ -106,29 +107,9 @@ function TabLayoutInner({ tabs, ariaLabel, storageKey, defaultTab }: TabLayoutPr
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4 border-b border-border">
-      <div role="tablist" aria-label={ariaLabel} className="flex max-w-full gap-1 overflow-x-auto overflow-y-hidden">
-        {tabs.map((tab) => {
-          const selected = tab.id === activeId
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              id={`tab-${tab.id}`}
-              aria-selected={selected}
-              aria-controls={`tabpanel-${tab.id}`}
-              onClick={() => select(tab.id)}
-              className={`px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors border-b-2 -mb-px ${
-                selected ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-ink'
-              }`}
-            >
-              {tab.label}
-            </button>
-          )
-        })}
-      </div>
-      {tabActions && <div className="flex max-w-full flex-wrap items-center gap-2 pb-1.5">{tabActions}</div>}
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <TabStrip label={ariaLabel} tabs={tabs} active={activeId} onSelect={select} />
+        {tabActions && <div className="flex max-w-full flex-wrap items-center gap-2">{tabActions}</div>}
       </div>
 
       {active && (

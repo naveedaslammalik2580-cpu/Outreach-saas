@@ -1,0 +1,66 @@
+.email-history { container: history / inline-size }
+
+.history-toolbar,
+.history-fields,
+.history-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.history-statuses {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.history-statuses button:last-child { grid-column: span 2 }
+
+.history-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.history-meta > span { white-space: normal }
+.history-meta time { flex: none }
+
+@container history (min-width: 480px) {
+  .history-fields { grid-template-columns: minmax(0, 1fr) minmax(140px, 32%) }
+  .history-statuses { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+}
+
+@container history (min-width: 700px) {
+  .history-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) 180px;
+    gap: 24px;
+  }
+  .history-meta {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    text-align: right;
+  }
+}
+
+@container history (min-width: 820px) {
+  .history-toolbar {
+    grid-template-columns: minmax(0, 1fr) minmax(465px, 48%);
+    gap: 24px;
+  }
+}
+
+@container history (min-width: 720px) {
+  .history-statuses { display: flex; flex-wrap: wrap }
+}
+
+@container history (min-width: 720px) and (max-width: 860px) {
+  .history-statuses button { padding-inline: 8px; gap: 5px }
+}
+
+@container history (min-width: 940px) {
+  .history-meta { flex-direction: row; text-align: left }
+  .history-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) 278px }
+}

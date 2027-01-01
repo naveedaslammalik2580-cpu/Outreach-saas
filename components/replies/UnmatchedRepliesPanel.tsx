@@ -108,7 +108,7 @@ export function UnmatchedRepliesPanel() {
         </div>
       ) : rows.length === 0 && !loadError ? (
         <EmptyState
-          icon="📭"
+          icon="replies"
           title="Nothing to review"
         />
       ) : (

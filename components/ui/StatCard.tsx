@@ -26,21 +26,14 @@ export function StatCard({
 }: StatCardProps) {
   return (
     <div
-      className={`bg-bg2 border border-border rounded-card ${compact ? 'p-3 h-full' : 'p-5'} relative overflow-hidden transition-colors duration-150 hover:bg-bg3`}
-    >
-      {/* Gradient top border: full accent → 40% opacity fade */}
-      <div
-        className="absolute top-0 left-0 right-0 h-[2px]"
-        style={{
-          background: `linear-gradient(90deg, ${accentColor} 0%, color-mix(in srgb, ${accentColor} 40%, transparent) 60%, transparent 100%)`,
-        }}
-      />
+      className={`bg-bg2 border border-border rounded-2xl shadow-sm ${compact ? 'p-3 h-full' : 'p-5'}`}>
       <div className={`flex items-start justify-between ${compact ? 'mb-2' : 'mb-3'}`}>
         <p className={`text-xs font-medium uppercase tracking-wide text-muted ${compact ? 'leading-tight min-h-[2em]' : ''}`}>{label}</p>
         {icon && <span className="text-muted">{icon}</span>}
       </div>
       <p
-        className={`${compact ? 'text-xl' : 'text-3xl'} font-extrabold tracking-tight leading-none text-ink`}
+        className={`${compact ? 'text-xl' : 'text-3xl'} font-semibold tabular-nums tracking-tight leading-none`}
+        style={{ color: value === 0 ? undefined : accentColor }}
       >
         {value}
       </p>

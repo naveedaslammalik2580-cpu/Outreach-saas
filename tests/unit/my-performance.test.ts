@@ -115,7 +115,7 @@ test('the route serves only the caller, over the caller’s brand scope', () => 
 })
 
 test('the dashboard shows My Performance to members only, above Recent Activity', () => {
-  const dashboard = read('app', 'dashboard', 'page.tsx')
+  const dashboard = read('app', 'dashboard', 'reports', 'page.tsx')
   assert.match(dashboard, /\{!isAdmin && <MyPerformance \/>\}/)
   assert.ok(dashboard.indexOf('<MetricsContent') < dashboard.indexOf('<MyPerformance />'), 'it belongs below the metrics')
   assert.ok(dashboard.indexOf('<MyPerformance />') < dashboard.indexOf('<RecentActivity />'), 'Recent Activity stays below it')

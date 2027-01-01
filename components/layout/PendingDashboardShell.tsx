@@ -9,6 +9,9 @@ import { TopBar } from './TopBar'
 
 /** "/sender-accounts/abc" → "Sender Accounts". Only a placeholder until the page mounts. */
 function titleFor(pathname: string): string {
+  if (pathname === '/dashboard') return 'Today'
+  if (pathname.startsWith('/dashboard/')) return pathname.endsWith('/tasks') ? 'Tasks' : 'Reports'
+  if (pathname === '/resources') return 'Email tools'
   const segment = pathname.split('/').filter(Boolean)[0] ?? 'dashboard'
   return segment.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
 }
@@ -29,11 +32,11 @@ export function PendingDashboardShell() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
   return (
-    <div className="min-h-screen bg-bg text-ink">
+    <div className="workspace-shell min-h-screen bg-bg text-ink">
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="md:ml-[220px] flex flex-col min-h-screen">
         <TopBar title={titleFor(pathname)} menuOpen={sidebarOpen} onMenuClick={() => setSidebarOpen(true)} />
-        <main className="flex-1 px-4 py-4 md:px-8 md:py-5">
+        <main className="mx-auto w-full max-w-[1460px] min-w-0 flex-1 px-4 py-5 lg:px-8 lg:py-7">
           <div role={error ? 'alert' : 'status'} aria-live="polite" className="flex items-center gap-3 text-sm text-muted">
             {error ? (
               <>

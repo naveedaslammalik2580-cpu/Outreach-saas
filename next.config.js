@@ -42,7 +42,7 @@ const nextConfig = {
       { source: '/brands', destination: '/settings?tab=brands', permanent: true },
       { source: '/team-performance', destination: '/settings?tab=performance', permanent: true },
       // The activity feed is a section of the dashboard.
-      { source: '/activity', destination: '/dashboard', permanent: true },
+      { source: '/activity', destination: '/dashboard/reports', permanent: true },
     ]
   },
 }

@@ -35,7 +35,10 @@ test('live-bug routes retry and log instead of bare catch', () => {
 test('senders panel surfaces API error, not the empty state', () => {
   const source = readFileSync(join(process.cwd(), 'components/sender-accounts/SenderAccountsPanel.tsx'), 'utf8')
   assert.match(source, /const loadError = error \|\| data\?\.error/)
-  assert.match(source, /keepPreviousData: true/)
+  assert.match(source, /loadError && <LoadError subject="mailboxes"/)
+  assert.match(source, /!loadError && accounts.length === 0/)
+  assert.match(source, /'sender-accounts', selectedId, user\?\.id, view, page/)
+  assert.match(source, /keepPreviousData: false/, 'do not show the previous user or team list while loading')
 })
 
 test('gmail test send increments daily usage', () => {

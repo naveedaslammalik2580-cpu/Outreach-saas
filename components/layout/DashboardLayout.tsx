@@ -56,11 +56,11 @@ export function DashboardLayout({ title, children }: DashboardLayoutProps) {
   if (!user) return null
 
   return (
-    <div className="min-h-screen bg-bg text-ink">
+    <div className="workspace-shell min-h-screen bg-bg text-ink">
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="md:ml-[220px] flex flex-col min-h-screen">
         <TopBar title={title} pageHeader={pageHeader} menuOpen={sidebarOpen} onMenuClick={() => setSidebarOpen(true)} />
-        <main className="flex-1 px-4 py-4 md:px-8 md:py-5">
+        <main className="mx-auto w-full max-w-[1460px] min-w-0 flex-1 px-4 py-5 lg:px-8 lg:py-7">
           <PageHeaderSlotContext.Provider value={registerPageHeader}>
             {children}
           </PageHeaderSlotContext.Provider>

@@ -112,16 +112,15 @@ function AcceptInviteContent() {
           />
           <Input
             label="Password"
-            type="password" autoComplete="new-password"
+            type="password" autoComplete="new-password" hint="Use 8–128 characters, including an uppercase letter and a number."
             revealable
             value={password}
             onChange={setPassword}
             placeholder="••••••••"
             required
           />
-          <p className="text-xs leading-relaxed text-muted">Use 8–128 characters, including an uppercase letter and a number.</p>
           <Input
-            label="Confirm Password"
+            label="Confirm password"
             type="password" autoComplete="new-password"
             revealable
             value={confirm}
